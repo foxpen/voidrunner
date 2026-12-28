@@ -7,8 +7,8 @@
 //   tlukot srdce ────────────────────────────┘           ├→ master → limiter → softclip → výstup
 //   sfx hlasy → sfxBus (+ krátký dozvuk) ────────────────┘
 //
-// Hudba: Interstellar styl — varhany, hluboké drony, reverb, pomalé akordy
-// Am–F–C–G. Podle intenzity se přidávají vrstvy: bas, arpeggio, bubny, žestě.
+// Hudba: několik soundtracků v TRACKS. Každý má svoje akordy, tempo, nástroje a vrstvy,
+// které se přidávají podle intenzity (kolo → boss).
 
 const Audio = (() => {
   let ctx = null;
@@ -158,6 +158,33 @@ const Audio = (() => {
     } else if (!session) startMusic();
   }
 
+  // ── Výběr soundtracku ──
+  let _preview = 0;
+  function _switchTo(id) {
+    if (id === track && session) return;
+    const i = intensity, d = danger, was = !!session;
+    if (was) stopMusic();
+    track = id; intensity = i; setDanger(d);
+    if (was) startMusic(true);
+  }
+  // Volba hráče. preview = zahrát hned i s bubny, ať je slyšet, jak zní uprostřed hry
+  function setTrack(id, preview) {
+    if (id !== 'mix' && !TRACKS[id]) return;
+    choice = id;
+    try { localStorage.setItem('vr_track', id); } catch (e) { /* soukromý režim */ }
+    init();
+    if (preview) {
+      const back = _preview ? 0 : intensity;
+      intensity = Math.max(intensity, 0.75);
+      clearTimeout(_preview); _preview = setTimeout(() => { _preview = 0; if (intensity === 0.75) intensity = back; }, 14000);
+    }
+    _switchTo(id === 'mix' ? _other() : id);
+    if (!session) startMusic(true);
+    if (preview && ctx) try { ctx.resume()?.catch?.(() => {}); } catch (e) {}   // v pauze hraje jen hudba, efekty dál mlčí
+  }
+  // Nový let nebo poražený boss: při volbě STŘÍDAT nasadí jiná skladba
+  function nextTrack() { if (choice === 'mix') _switchTo(_other()); }
+
   // Ztlumení hudby pod mluveným slovem
   function voiceDuck(on) {
     if (musicBus && ctx) musicBus.gain.setTargetAtTime(on ? 0.2 : 0.55, ctx.currentTime, on ? 0.15 : 0.5);
@@ -173,9 +200,77 @@ const Audio = (() => {
     [65.41, 130.81, 164.81, 196],    // C  — C2 C3 E3 G3
     [98, 123.47, 146.83, 196],       // G  — G2 B2 D3 G3
   ];
-  const BAR = 16, CHORD_STEPS = 64;             // akord = 4 takty po 16 šestnáctinách
-  const BPM_CALM = 80, BPM_BOSS = 92;           // při 80 BPM trvá akord 12 s
+  const BAR = 16;                               // takt = 16 šestnáctin
   const ARP = [0, 2, 3, 2, 1, 2, 3, 1];
+  const _hz = m => 440 * Math.pow(2, (m - 69) / 12);          // MIDI nota → Hz
+  const _ch = rows => rows.map(r => r.map(_hz));
+
+  // ── SOUNDTRACKY ───────────────────────────────────────────────────────────
+  // bpm: [klid, boss], bars: taktů na akord, gain: srovnání hlasitosti mezi skladbami
+  // pad: držený akord { wave, vol, sub, att, lp }, layers: jméno → [od intenzity, hlasitost, filtr, Hz, Q]
+  // play(c): co zahrát v jednom kroku (šestnáctině); c.n = tón, c.h = šum, c.d = buben
+  const TRACKS = {
+    organ: {
+      name: 'VARHANY', desc: 'Pomalé, velké a filmové', bpm: [80, 92], bars: 4, gain: 1, chords: CHORDS,
+      drone: [[55, 'sine', 1], [82.41, 'triangle', 0.16], [110, 'triangle', 0.1]],
+      pad: { wave: 'organ', vol: 1, sub: 0.12, att: 1.1 },
+      layers: {
+        bass: [0.20, 0.26, 'lowpass', 420, 1.5], arp: [0.45, 0.18, 'lowpass', 3800], tick: [0.45, 0.08, 'highpass', 5200],
+        drums: [0.70, 0.75], brass: [0.94, 0.24, 'lowpass', 260, 1.2],
+      },
+      play: _playOrgan,
+    },
+    night: {
+      name: 'NOČNÍ LET', desc: 'Svižné syntezátory s melodií', bpm: [104, 120], bars: 2, gain: 1.35,
+      chords: _ch([[40, 59, 64, 67], [36, 60, 64, 67], [43, 59, 62, 67], [38, 57, 62, 66], [40, 59, 64, 67], [36, 60, 64, 67], [45, 57, 60, 64], [47, 59, 63, 66]]),
+      drone: [[82.41, 'sine', 0.35]],
+      pad: { wave: 'sawtooth', vol: 0.75, sub: 0, att: 0.25, lp: 1200 },
+      layers: {
+        bass: [-1, 0.42, 'lowpass', 620, 2], drums: [0.10, 0.62], arp: [0.20, 0.075, 'lowpass', 2600, 1.5], snare: [0.32, 0.30, 'bandpass', 1900, 0.6],
+        tick: [0.32, 0.055, 'highpass', 7000], lead: [0.42, 0.15, 'lowpass', 2900, 1], high: [0.94, 0.08, 'lowpass', 4200],
+      },
+      play: _playNight,
+    },
+    hunt: {
+      name: 'LOV', desc: 'Smyčce, velké bubny a napětí', bpm: [98, 128], bars: 2, gain: 1.1,
+      chords: _ch([[38, 57, 62, 65], [38, 57, 62, 65], [34, 58, 62, 65], [34, 58, 62, 65], [43, 58, 62, 67], [43, 58, 62, 67], [45, 57, 61, 64], [45, 55, 61, 64]]),
+      drone: [[73.42, 'sine', 0.6], [36.71, 'triangle', 0.5]],
+      pad: { wave: 'sawtooth', vol: 0.45, sub: 0, att: 0.7, lp: 800 },
+      layers: {
+        str: [-1, 0.30, 'lowpass', 1700, 1], drums: [0.06, 0.85], bass: [0.24, 0.28, 'lowpass', 380, 1.2], brass: [0.40, 0.19, 'lowpass', 900, 1],
+        tick: [0.55, 0.12, 'bandpass', 3400, 1.4], trem: [0.72, 0.07, 'lowpass', 3600],
+      },
+      play: _playHunt,
+    },
+    deep: {
+      name: 'HLUBINA', desc: 'Klidná a snová, bez velkých bubnů', bpm: [66, 78], bars: 4, gain: 1,
+      chords: _ch([[41, 60, 64, 69], [40, 59, 62, 67], [38, 60, 65, 69], [36, 59, 64, 67]]),
+      drone: [[65.41, 'sine', 0.45], [130.81, 'sine', 0.12]],
+      pad: { wave: 'triangle', vol: 1.25, sub: 0.1, att: 2.6, lp: 1500 },
+      layers: {
+        bell: [-1, 0.17], air: [-1, 0.05, 'bandpass', 900, 0.8], pluck: [0.22, 0.13, 'lowpass', 1800], bass: [0.45, 0.30, 'lowpass', 300],
+        drums: [0.62, 0.5], glow: [0.90, 0.1, 'lowpass', 2400],
+      },
+      play: _playDeep,
+    },
+    forge: {
+      name: 'STROJOVNA', desc: 'Tvrdé, rychlé a mechanické', bpm: [132, 148], bars: 2, gain: 1.3,
+      chords: _ch([[31, 55, 58, 62], [31, 55, 58, 62], [39, 55, 58, 63], [41, 57, 60, 65]]),
+      drone: [[49, 'sine', 0.5]],
+      pad: { wave: 'sawtooth', vol: 0.16, sub: 0, att: 0.4, lp: 520 },
+      layers: {
+        drums: [-1, 0.72], acid: [-1, 0.2, 'lowpass', 520, 7], tick: [0.12, 0.075, 'highpass', 6500], clang: [0.26, 0.09, 'bandpass', 2200, 2],
+        snare: [0.38, 0.32, 'bandpass', 1700, 0.6], stab: [0.55, 0.13, 'lowpass', 2000, 2],
+      },
+      play: _playForge,
+    },
+  };
+  const TRACK_IDS = Object.keys(TRACKS);
+  let choice = 'organ';     // volba hráče: id skladby, nebo 'mix' = střídat
+  let track  = 'organ';     // co hraje
+  try { const c = localStorage.getItem('vr_track'); if (c === 'mix' || TRACKS[c]) choice = c; } catch (e) { /* soukromý režim */ }
+  const _other = () => { const l = TRACK_IDS.filter(k => k !== track); return l[Math.random() * l.length | 0]; };
+  track = choice === 'mix' ? TRACK_IDS[Math.random() * TRACK_IDS.length | 0] : choice;
 
   let session = null;       // právě hrající hudba; každá má vlastní uzly
   let sessionsAlive = 0;    // včetně doznívajících
@@ -199,7 +294,7 @@ const Audio = (() => {
     const g = _gain(0);
     if (node) { g.connect(node); node.connect(s.out); } else g.connect(s.out);
     s.fixed.push(g); if (node) s.fixed.push(node);
-    s.layers[name] = { g, thr, vol, on: false, until: 0 };
+    s.layers[name] = { g, thr, vol, node, on: false, until: 0 };
     return g;
   }
 
@@ -209,27 +304,24 @@ const Audio = (() => {
     return f;
   }
 
-  function startMusic() {
+  function startMusic(quick) {
     if (!ctx || session || !musicEnabled) return;
-    const now = ctx.currentTime;
+    const now = ctx.currentTime, T = TRACKS[track];
     const s = session = {
-      out: _gain(0), level: _gain(0.85), live: new Set(), fixed: [], layers: {},
+      T, out: _gain(0), level: _gain(0.85 * T.gain), live: new Set(), fixed: [], layers: {},
       stopped: false, chord: null, chordNo: -1, bar: -1,
-      step: 0, next: now + 0.1, dur: 60 / BPM_CALM / 4, lvl: 0, timer: 0,
-      brassLP: null,
+      step: 0, next: now + 0.1, dur: 60 / T.bpm[0] / 4, lvl: quick ? intensity : 0, timer: 0,
+      padOut: null,
     };
     sessionsAlive++;
     s.out.gain.setValueAtTime(0, now);
-    s.out.gain.setTargetAtTime(1, now, 1.3);      // cca 4s náběh
+    s.out.gain.setTargetAtTime(1, now, quick === true ? 0.25 : 1.3);   // při přepnutí hned, jinak cca 4s náběh
     s.out.connect(s.level); s.level.connect(musicIn);
     s.fixed.push(s.out, s.level);
 
-    _layer(s, 'bass',  0.20, 0.26, _filter('lowpass', 420, 1.5));
-    _layer(s, 'arp',   0.45, 0.18, _filter('lowpass', 3800));
-    _layer(s, 'tick',  0.45, 0.08, _filter('highpass', 5200));
-    _layer(s, 'drums', 0.70, 0.75);
-    s.brassLP = _filter('lowpass', 260, 1.2);
-    _layer(s, 'brass', 0.94, 0.24, s.brassLP);
+    for (const k in T.layers) { const [thr, vol, type, f, q] = T.layers[k]; _layer(s, k, thr, vol, type ? _filter(type, f, q) : null); }
+    s.padOut = T.pad.lp ? _filter('lowpass', T.pad.lp, 0.6) : _gain(1);
+    s.padOut.connect(s.out); s.fixed.push(s.padOut);
 
     _startDrone(s);
     _tick();
@@ -258,7 +350,7 @@ const Audio = (() => {
     lfo.connect(lg); lfo.start();
     _own(s, lfo, [lg]);
     s.fixed.push(dg);
-    [[55, 'sine', 1], [82.41, 'triangle', 0.16], [110, 'triangle', 0.1]].forEach(([f, type, v]) => {
+    s.T.drone.forEach(([f, type, v]) => {
       const o = ctx.createOscillator(), g = _gain(v);
       o.type = type; o.frequency.value = f;
       lg.connect(o.frequency);
@@ -274,22 +366,23 @@ const Audio = (() => {
       old.g.gain.setTargetAtTime(0, t, 0.55);
       old.src.forEach(o => { try { o.stop(t + 3.5); } catch (e) {} });
     }
-    const notes = CHORDS[idx % CHORDS.length];
+    const P = s.T.pad, notes = s.T.chords[idx % s.T.chords.length];
     const g = _gain(0);
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(1, t + 1.1);
-    g.connect(s.out);
+    g.gain.linearRampToValueAtTime(P.vol, t + P.att);
+    g.connect(s.padOut);
     const src = [];
     const add = (f, v, det) => {
       const o = ctx.createOscillator(), og = _gain(v);
-      o.setPeriodicWave(organWave);
+      if (P.wave === 'organ') o.setPeriodicWave(organWave); else o.type = P.wave;
       o.frequency.value = f; o.detune.value = det;
       o.connect(og); og.connect(g); o.start(t);
       src.push(o);
       return [o, og];
     };
     const made = notes.map((f, i) => add(f, i === 0 ? 0.10 : 0.055 - i * 0.008, _rnd(-4, 4)));
-    made.push(add(notes[0] / 2, 0.12, 0));        // pedál o oktávu níž
+    if (P.sub) made.push(add(notes[0] / 2, P.sub, 0));        // pedál o oktávu níž
+    if (P.wave === 'sawtooth') notes.slice(1).forEach(f => made.push(add(f, 0.035, 9)));   // rozladěná dvojice = širší zvuk
     made.forEach(([o, og], i) => _own(s, o, i === 0 ? [og, g] : [og]));
     s.chord = { g, src };
   }
@@ -321,13 +414,13 @@ const Audio = (() => {
     const bar = Math.floor(step / BAR), pos = step % BAR;
     if (bar !== s.bar) {                       // tempo se mění jen na začátku taktu
       s.bar = bar;
-      s.dur = 60 / (s.lvl > 0.94 ? BPM_BOSS : BPM_CALM) / 4;
+      s.dur = 60 / s.T.bpm[s.lvl > 0.94 ? 1 : 0] / 4;
     }
-    const chordNo = Math.floor(step / CHORD_STEPS);
+    const chordNo = Math.floor(step / (s.T.bars * BAR));
     if (chordNo !== s.chordNo) { s.chordNo = chordNo; _playChord(s, chordNo, t); }
 
     if (pos % 4 === 0) {                       // vrstvy se přepínají na dobu
-      s.level.gain.setTargetAtTime(0.85 + 0.4 * s.lvl, t, 0.8);
+      s.level.gain.setTargetAtTime((0.85 + 0.4 * s.lvl) * s.T.gain, t, 0.8);
       for (const k in s.layers) {
         const L = s.layers[k];
         const want = s.lvl > (L.on ? L.thr - 0.04 : L.thr);
@@ -338,8 +431,21 @@ const Audio = (() => {
       }
     }
 
-    const ch   = CHORDS[chordNo % CHORDS.length];
-    const act  = k => s.layers[k].on || t < s.layers[k].until;
+    s.T.play({
+      s, step, pos, t, bar, ch: s.T.chords[chordNo % s.T.chords.length], inChord: step % (s.T.bars * BAR), chordNo,
+      act: k => s.layers[k].on || t < s.layers[k].until, boss: s.lvl > 0.92,
+      n: (layer, type, f, dur, vel, att = 0.006, at = 0) => _note(s, layer, type, f, t + at, dur, vel, att),
+      h: (layer, dur, vel, at = 0) => _hiss(s, layer, t + at, dur, vel),
+      d: (f0, f1, dur, vel) => _drum(s, t, f0, f1, dur, vel),
+    });
+
+    if (danger && pos % 8 === 0) {             // pomalý tlukot: buch-buch
+      _heart(s, t, 1); _heart(s, t + 0.24, 0.65);
+    }
+  }
+
+  // ── VARHANY ──
+  function _playOrgan({ s, step, pos, t, ch, act }) {
     const boss = s.layers.brass.on;
     const root = ch[0];
 
@@ -366,16 +472,100 @@ const Audio = (() => {
     if (act('brass') && (pos === 0 || pos === 3 || pos === 6 || pos === 10)) {
       const acc = pos === 0 ? 1 : 0.7, len = s.dur * (pos === 10 ? 5 : 2.6);
       const r = root > 100 ? root / 2 : root;     // co nejníž, ale v tónině
-      s.brassLP.frequency.setTargetAtTime(500 + 550 * acc, t, 0.03);
-      s.brassLP.frequency.setTargetAtTime(220, t + 0.12, 0.16);
+      s.layers.brass.node.frequency.setTargetAtTime(500 + 550 * acc, t, 0.03);
+      s.layers.brass.node.frequency.setTargetAtTime(220, t + 0.12, 0.16);
       _note(s, 'brass', 'sawtooth', r * 1.004, t, len, acc, 0.03);
       _note(s, 'brass', 'sawtooth', r * 1.994, t, len, acc * 0.7, 0.03);
       _note(s, 'brass', 'sawtooth', r * 3,     t, len, acc * 0.35, 0.03);
     }
+  }
 
-    if (danger && pos % 8 === 0) {             // pomalý tlukot: buch-buch
-      _heart(s, t, 1); _heart(s, t + 0.24, 0.65);
+  // ── NOČNÍ LET: běžící bas, rovný kopák, dvoudílná melodie ──
+  // Melodie: krok v osmitaktové frázi → [nota, délka v krocích]
+  const NIGHT_LEAD = (() => {
+    const m = {}, put = (bar, l) => l.forEach(([p, n, d]) => { m[bar * 16 + p] = [_hz(n), d]; });
+    put(0, [[0, 71, 6], [6, 76, 6], [12, 74, 4]]);  put(1, [[0, 71, 10], [12, 67, 4]]);
+    put(2, [[0, 72, 6], [6, 76, 6], [12, 79, 4]]);  put(3, [[0, 76, 12]]);
+    put(4, [[0, 74, 6], [6, 71, 6], [12, 67, 4]]);  put(5, [[0, 71, 10], [12, 69, 4]]);
+    put(6, [[0, 69, 6], [6, 74, 6], [12, 78, 4]]);  put(7, [[0, 74, 12]]);
+    put(8, [[0, 79, 6], [6, 76, 6], [12, 71, 4]]);  put(9, [[0, 76, 12]]);
+    put(10, [[0, 79, 6], [6, 81, 6], [12, 83, 4]]); put(11, [[0, 79, 12]]);
+    put(12, [[0, 76, 6], [6, 72, 6], [12, 69, 4]]); put(13, [[0, 72, 8], [8, 76, 8]]);
+    put(14, [[0, 75, 6], [6, 78, 6], [12, 83, 4]]); put(15, [[0, 78, 14]]);
+    return m;
+  })();
+  function _playNight({ s, step, pos, bar, ch, act, boss, n, h, d }) {
+    const D = s.dur, r = ch[0];
+    if (pos % 2 === 0) n('bass', 'sawtooth', pos % 8 === 6 ? r * 2 : r, D * 1.7, pos % 4 === 0 ? 0.75 : 1, 0.008);
+    if (act('drums') && (pos % 4 === 0 || (boss && pos === 14))) d(130, 44, 0.3, 0.9);
+    if (act('snare') && (pos === 4 || pos === 12)) { h('snare', 0.19, 1); n('snare', 'triangle', 190, 0.12, 0.5, 0.002); }
+    if (act('tick') && (boss || pos % 2 === 0)) h('tick', pos % 4 === 2 ? 0.09 : 0.03, pos % 4 === 2 ? 1 : 0.5);
+    if (act('arp')) n('arp', 'square', ch[[1, 2, 3, 2][step % 4]] * (pos % 8 > 3 ? 2 : 1), D * 1.4, pos % 4 === 0 ? 1 : 0.65);
+    const m = NIGHT_LEAD[step % 256];
+    if (m && act('lead') && Math.floor(bar / 16) % 3 !== 2) {   // každé třetí opakování si melodie odpočine
+      n('lead', 'sawtooth', m[0], D * m[1], 0.7, 0.02); n('lead', 'sawtooth', m[0] * 1.005, D * m[1], 0.5, 0.02);
+      n('lead', 'sine', m[0], D * m[1], 0.35, 0.02, D * 3);     // ozvěna
+      if (act('high')) n('high', 'square', m[0] * 2, D * m[1] * 0.8, 0.8, 0.01);
     }
+  }
+
+  // ── LOV: smyčce v rytmu 3+3+2, obří bubny ──
+  function _playHunt({ s, step, pos, bar, ch, act, boss, n, h, d }) {
+    const D = s.dur, acc = pos === 0 || pos === 3 || pos === 6 || pos === 8 || pos === 11 || pos === 14;
+    if (pos % 2 === 0 || acc || boss) {
+      const f = ch[acc ? 1 : 2 + (step >> 1) % 2];
+      n('str', 'sawtooth', f, D * (acc ? 1.7 : 1.1), acc ? 1 : 0.5, 0.012); n('str', 'sawtooth', f * 1.006, D * (acc ? 1.7 : 1.1), acc ? 0.8 : 0.4, 0.012);
+    }
+    if (act('drums')) {
+      if (pos === 0) d(92, 34, 0.7, 1);
+      if (pos === 6 || pos === 11) d(110, 46, 0.45, 0.6);
+      if (bar % 4 === 3 && pos >= 12) d(150 - (pos - 12) * 12, 62, 0.25, 0.4 + (pos - 12) * 0.12);   // přechod
+      if (boss && (pos === 3 || pos === 8 || pos === 14)) d(140, 58, 0.3, 0.7);
+      if (boss && pos % 2) d(210, 120, 0.1, 0.22);
+    }
+    if (act('bass') && acc) n('bass', 'sawtooth', ch[0] < 55 ? ch[0] * 2 : ch[0], D * 2.2, pos === 0 ? 1 : 0.7, 0.015);
+    if (act('brass') && bar % 2 === 0 && (pos === 0 || pos === 6 || pos === 8)) {
+      const L = D * (pos === 8 ? 9 : pos ? 1.6 : 4.5), up = pos === 8 ? 1.5 : 1;
+      [1, 1.004, 2.003].forEach((k, i) => n('brass', 'sawtooth', ch[0] * 2 * k * up, L, [1, 0.8, 0.45][i], 0.04));
+    }
+    if (act('tick') && (pos === 4 || pos === 12 || (boss && pos === 15))) h('tick', 0.07, 1);
+    if (act('trem')) n('trem', 'sawtooth', ch[3] * 2 * (bar % 4 === 3 ? 1.0595 : 1), D * 0.9, step % 2 ? 0.55 : 1, 0.01);
+  }
+
+  // ── HLUBINA: zvonky z pentatoniky, každý takt jinak, ale pořád v tónině ──
+  const DEEP_BELL = [72, 74, 76, 79, 81, 84, 86, 88].map(_hz);
+  const _pick = k => { const x = Math.sin(k * 127.1 + 3.7) * 43758.5; return x - Math.floor(x); };
+  function _playDeep({ s, step, pos, bar, ch, act, boss, n, h, d }) {
+    const D = s.dur;
+    if (pos % 2 === 0 && _pick(step % 1024) < (act('pluck') ? 0.34 : 0.24)) {
+      const f = DEEP_BELL[_pick(step % 1024 + 9999) * DEEP_BELL.length | 0], v = 0.5 + _pick(step + 77) * 0.5;
+      n('bell', 'sine', f, 2.8, v, 0.004); n('bell', 'sine', f * 2.76, 0.7, v * 0.16, 0.002); n('bell', 'sine', f, 2.2, v * 0.3, 0.01, D * 3);
+    }
+    if (pos === 0 && bar % 2 === 0) h('air', 4.5, 1);
+    if (act('pluck') && pos % 4 === 2) n('pluck', 'triangle', ch[1 + (step >> 2) % 3] * 2, 0.8, pos === 2 ? 1 : 0.65);
+    if (act('bass') && (pos === 0 || pos === 7 || pos === 10)) n('bass', 'triangle', ch[0], D * (pos ? 2.5 : 6), pos ? 0.6 : 1, 0.03);
+    if (act('drums')) {
+      if (pos === 0 || (boss && pos === 8)) d(80, 38, 0.55, 0.85);
+      if (pos === 3 || (boss && pos === 11)) d(70, 40, 0.35, 0.45);
+      if (boss && (pos === 6 || pos === 14)) d(120, 70, 0.22, 0.35);
+    }
+    if (act('glow') && pos % 2 === 0) n('glow', 'triangle', ch[1 + (step >> 1) % 3] * 4, 0.5, pos % 8 === 0 ? 1 : 0.6);
+  }
+
+  // ── STROJOVNA: kopák, kyselý bas s otevíracím se filtrem, údery do plechu ──
+  const FORGE_RIFF = [0, -1, 0, 12, -1, 0, 3, -1, 0, -1, 10, 0, -1, 12, 7, -1];
+  function _playForge({ s, step, pos, t, bar, ch, chordNo, act, boss, n, h, d }) {
+    const D = s.dur, r = FORGE_RIFF[pos] + (FORGE_RIFF[pos] === 3 && chordNo % 4 > 1 ? 1 : 0);   // nad durovým akordem velká tercie
+    if (r >= 0) {
+      const open = 380 + 900 * (0.5 - 0.5 * Math.cos(step / 128 * Math.PI * 2)) * (0.35 + s.lvl * 0.65), F = s.layers.acid.node.frequency;
+      F.setTargetAtTime(open * (pos % 4 === 0 ? 2 : 1.4), t, 0.008); F.setTargetAtTime(open * 0.6, t + 0.04, 0.06);
+      n('acid', 'sawtooth', ch[0] * 2 * Math.pow(2, r / 12), D * 1.1, pos % 4 === 0 ? 1 : 0.75, 0.004);
+    }
+    if (boss ? pos === 0 || pos === 3 || pos === 8 || pos === 10 || pos === 14 : pos % 4 === 0) d(150, 42, 0.26, 1);
+    if (act('tick')) h('tick', pos % 4 === 2 ? 0.08 : 0.025, pos % 4 === 2 ? 1 : 0.45);
+    if (act('snare') && (pos === 4 || pos === 12 || (boss && (pos === 7 || pos === 15)))) h('snare', 0.16, pos % 4 ? 0.45 : 1);
+    if (act('clang') && (pos === 6 || (bar % 2 && pos === 13))) [523, 791, 1187].forEach((f, i) => n('clang', 'square', f, 0.32, 0.8 - i * 0.2, 0.002));
+    if (act('stab') && bar % 2 === 0 && (pos === 0 || pos === 3 || pos === 6)) ch.slice(1).forEach(f => n('stab', 'sawtooth', f, D * 1.3, 0.7, 0.005));
   }
 
   function _env(p, t, a, peak, dur) {
@@ -469,6 +659,7 @@ const Audio = (() => {
     legendary:  { fn: _sfxLegendary,  gap: 0.05,  max: 2, pri: 2 },
     dash:       { fn: _sfxDash,       gap: 0.05,  max: 3, pri: 2 },
     blink:      { fn: _sfxBlink,      gap: 0.08,  max: 2, pri: 2 },
+    horde:      { fn: _sfxHorde,      gap: 0.5,   max: 1, pri: 3 },
     charge:     { fn: _sfxCharge,     gap: 0.15,  max: 2, pri: 3 },
     beam:       { fn: _sfxBeam,       gap: 0.1,   max: 2, pri: 3 },
     bossIntro:  { fn: _sfxBossIntro,  gap: 0.5,   max: 1, pri: 3 },
@@ -779,6 +970,14 @@ const Audio = (() => {
     _burst(v, 'white', t, 0.36, 0.30, 0.003, { type: 'bandpass', f0: 2800, f1: 420, q: 0.8 });
   }
 
+  // Dvojí zatroubení z dálky: horda je na cestě
+  function _sfxHorde(v, t) {
+    _verb(v, 0.5); _duckMusic(0.5, 1.2);
+    [[0, 0.55], [0.7, 1.0]].forEach(([d, l]) => [98, 98.8, 147, 196].forEach((f, i) =>
+      _tone(v, 'sawtooth', f * 0.97, f, t + d, l, [0.2, 0.2, 0.12, 0.07][i], 0.07, { f0: 420, f1: 1100, q: 1 })));
+    _tone(v, 'sine', 60, 38, t, 1.4, 0.35, 0.03);
+  }
+
   function _sfxDash(v, t) {
     _burst(v, 'white', t, 0.24, 0.2, 0.01, { type: 'bandpass', f0: 2600, f1: 420, q: 1.4 });
     _tone(v, 'sine', 190, 55, t, 0.2, 0.26);
@@ -830,7 +1029,9 @@ const Audio = (() => {
 
   return {
     init, resume, suspend, startMusic, stopMusic, setIntensity, setDanger, sfx, duck: voiceDuck,
-    setMusic, setSfx,
+    setMusic, setSfx, setTrack, nextTrack,
+    get tracks() { return [...TRACK_IDS.map(id => ({ id, name: TRACKS[id].name, desc: TRACKS[id].desc })), { id: 'mix', name: 'STŘÍDAT', desc: 'Po každém bossovi jiná hudba' }]; },
+    get choice() { return choice; }, get track() { return track; },
     get playing()       { return !!session; },
     get musicEnabled()  { return musicEnabled; },
     get sfxEnabled()    { return sfxEnabled; },

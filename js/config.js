@@ -72,6 +72,9 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
     BOSS_HP: { cruiser: 1.0, crystal: 1.8, guardian: 2.3 },
   },
 
+  // Horda: časy ve snímcích, počet = COUNT + kolo × PER_ROUND, od kola TWO_SIDES ze dvou stran
+  HORDE: { MIN_ROUND: 3, AT: 420, WARN: 120, RUSH: 260, CALM: 150, COUNT: 28, PER_ROUND: 6, MAX: 85, TWO_SIDES: 5, HP: 0.5, SPEED: 2.6, CAP: 95, CRYSTALS: 5 },
+
   // Strop počtu nepřátel na mapě — chrání FPS (žádný object pooling)
   MAX_ENEMIES: 70,
 
@@ -81,7 +84,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       id: 'basic',
       name: 'ZÁKLADNÍ LASER',
       icon: '🔫',
-      color: '#5cd6c0',
+      color: '#3fe3c0',
       damage: 1,
       fireRate: 12,       // frames mezi výstřely (5/s — tempo!)
       speed: 12,
@@ -93,7 +96,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       id: 'spread',
       name: 'BROKOVNICE',
       icon: '🌟',
-      color: '#8fdcf0',
+      color: '#f4ec6a',
       damage: 1,
       fireRate: 24,
       speed: 11,
@@ -105,7 +108,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       id: 'orbit',
       name: 'ORBIT BOLA',
       icon: '⚪',
-      color: '#a4ecdc',
+      color: '#f3ead6',
       damage: 2,
       fireRate: 0,        // continuous orbit
       speed: 0,
@@ -117,7 +120,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       id: 'missile',
       name: 'NAVÁDĚCÍ STŘELA',
       icon: '🚀',
-      color: '#7cbcf0',
+      color: '#4d8dff',
       damage: 3,
       fireRate: 50,
       speed: 6,
@@ -129,7 +132,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       id: 'ring',
       name: 'PLAZMOVÝ PRSTEN',
       icon: '💥',
-      color: '#86e6d6',
+      color: '#74e070',
       damage: 2,
       fireRate: 75,
       speed: 4,
@@ -141,7 +144,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       id: 'tesla',
       name: 'TESLA OBLOUK',
       icon: '⚡',
-      color: '#6db7d8',
+      color: '#a6ecff',
       damage: 2,
       fireRate: 45,       // auto-výboj ~1.3/s
       speed: 0,
@@ -154,7 +157,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       id: 'salvo',
       name: 'RAKETOVÁ SALVA',
       icon: '🚀',
-      color: '#9cccf2',
+      color: '#c3a8f5',
       damage: 2,
       fireRate: 360,      // dávka každých 6s
       speed: 7,
@@ -166,7 +169,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       id: 'rail',
       name: 'RAILGUN',
       icon: '🎯',
-      color: '#d8f6f4',
+      color: '#ffffff',
       damage: 6,
       fireRate: 150,      // výstřel každé 2.5s
       speed: 0,
@@ -221,28 +224,28 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
 
     // ── Zbraně — odemykají se postupně ──
     { id: 'unlock_basic',   rarity: 'common',    type: 'weapon',  minRound: 1, weight: 10, price: 200,
-      name: 'ZÁKLADNÍ LASER',    desc: 'Střílí tam, kam se loď dívá',        icon: '🔫', color: '#5cd6c0', weaponId: 'basic',
+      name: 'ZÁKLADNÍ LASER',    desc: 'Střílí tam, kam se loď dívá',        icon: '🔫', color: '#3fe3c0', weaponId: 'basic',
       tags: ['kinetic'], category: 'safe' },
     { id: 'unlock_spread',  rarity: 'common',    type: 'weapon',  minRound: 2, weight: 6,  price: 200,
-      name: 'BROKOVNICE',        desc: '5 broků ve vějíři — devastace zblízka', icon: '🌟', color: '#f0c24a', weaponId: 'spread',
+      name: 'BROKOVNICE',        desc: '5 broků ve vějíři — devastace zblízka', icon: '🌟', color: '#f4ec6a', weaponId: 'spread',
       tags: ['kinetic'], category: 'safe' },
     { id: 'unlock_orbit',   rarity: 'rare',      type: 'weapon',  minRound: 4, weight: 4,  price: 380,
-      name: 'ORBIT BOLA',        desc: 'Kuličky obíhají kolem lodi',          icon: '⚪', color: '#f0953c', weaponId: 'orbit',
+      name: 'ORBIT BOLA',        desc: 'Kuličky obíhají kolem lodi',          icon: '⚪', color: '#f3ead6', weaponId: 'orbit',
       tags: ['kinetic'], category: 'synergy' },
     { id: 'unlock_missile', rarity: 'rare',      type: 'weapon',  minRound: 5, weight: 3,  price: 380,
-      name: 'NAVÁDĚCÍ STŘELA',   desc: 'Samonaváděcí střela, 3× škoda',      icon: '🚀', color: '#e2604c', weaponId: 'missile',
+      name: 'NAVÁDĚCÍ STŘELA',   desc: 'Samonaváděcí střela, 3× škoda',      icon: '🚀', color: '#4d8dff', weaponId: 'missile',
       tags: ['explosive'], category: 'risk' },
     { id: 'unlock_ring',    rarity: 'legendary', type: 'weapon',  minRound: 5, weight: 2,  price: 900,
-      name: 'PLAZMOVÝ PRSTEN',   desc: 'Krátký nábojový pulz → výbušná vlna',  icon: '💥', color: '#e88a6a', weaponId: 'ring',
+      name: 'PLAZMOVÝ PRSTEN',   desc: 'Krátký nábojový pulz → výbušná vlna',  icon: '💥', color: '#74e070', weaponId: 'ring',
       tags: ['explosive'], category: 'risk' },
     { id: 'unlock_tesla',   rarity: 'rare',      type: 'weapon',  minRound: 4, weight: 4,  price: 380,
-      name: 'TESLA OBLOUK',      desc: 'Auto-výboj na nejbližšího do 260 px', icon: '⚡', color: '#6db7d8', weaponId: 'tesla',
+      name: 'TESLA OBLOUK',      desc: 'Auto-výboj na nejbližšího do 260 px', icon: '⚡', color: '#a6ecff', weaponId: 'tesla',
       tags: ['electric'], category: 'synergy' },
     { id: 'unlock_salvo',   rarity: 'rare',      type: 'weapon',  minRound: 5, weight: 3,  price: 380,
-      name: 'RAKETOVÁ SALVA',    desc: 'Každých 6 s dávka 4 naváděcích raket', icon: '🚀', color: '#e8835c', weaponId: 'salvo',
+      name: 'RAKETOVÁ SALVA',    desc: 'Každých 6 s dávka 4 naváděcích raket', icon: '🚀', color: '#c3a8f5', weaponId: 'salvo',
       tags: ['explosive'], category: 'risk' },
     { id: 'unlock_rail',    rarity: 'legendary', type: 'weapon',  minRound: 5, weight: 2,  price: 900,
-      name: 'RAILGUN',           desc: 'Průrazný paprsek přes celou obrazovku', icon: '🎯', color: '#bfe6dc', weaponId: 'rail',
+      name: 'RAILGUN',           desc: 'Průrazný paprsek přes celou obrazovku', icon: '🎯', color: '#ffffff', weaponId: 'rail',
       tags: ['kinetic'], category: 'risk' },
 
     // ── Common stat upgrady (kola 1–10) ──

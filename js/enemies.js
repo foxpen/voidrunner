@@ -239,6 +239,19 @@ const Enemies = (() => {
     });
   }
 
+  // Člen hordy: malý, slabý, letí v proudu z jedné strany
+  function spawnMinion(W, H, dir, difficulty, slow) {
+    const B = CFG.BALANCE, C = CFG.HORDE, r = Rounds.current, nar = Utils.clamp(W / 800, 0.74, 1);
+    const size = (12 + Math.random() * 4) * nar, spd = C.SPEED * (0.85 + Math.random() * 0.35) * Math.sqrt(difficulty) * nar;
+    const hp = Math.max(1, Math.round(C.HP * (1 + (r - 1) * B.ENEMY_HP + (r - 1) * (r - 1) * B.ENEMY_HP_SQ)));
+    const a = dir + (Math.random() - 0.5) * 0.75, c = Math.cos(a), s = Math.sin(a), pad = 50 + Math.random() * 120;
+    const t = Math.min((W * 0.55 + pad) / (Math.abs(c) || 1e-6), (H * 0.55 + pad) / (Math.abs(s) || 1e-6));
+    const e = { x: W / 2 + c * t, y: H / 2 + s * t }, v = _inward(e, spd, 0.5), k = slow ? 0.35 : 1;
+    const vertices = []; for (let i = 0; i < 6; i++) { const q = i / 6 * Math.PI * 2, l = size * (0.6 + Math.random() * 0.4); vertices.push({ x: Math.cos(q) * l, y: Math.sin(q) * l }); }
+    list.push({ ..._baseLootFields(), x: e.x, y: e.y, vx: v.vx * k, vy: v.vy * k, baseVx: v.vx, baseVy: v.vy, initSpd: spd,
+      size, vertices, tier: 1, hue: 12, role: 'chaser', hp, maxHp: hp, _lastHp: hp, minion: true });
+  }
+
   // Spawn a small fragment (used by bomber/splitter death)
   function _spawnFragment(x, y, ang, sizeOverride, hueOverride) {
     const sz  = sizeOverride || (8 + Math.random() * 6);
@@ -381,7 +394,13 @@ const Enemies = (() => {
       }
 
       // ── Enemy AI per role/tier — scaled by slowMult ──
-      if (o.tier === 1 || o.role === 'asteroid') {
+      if (o.minion) {
+        // Horda: valí se za lodí v houfu, zatáčí pomalu, takže se dá obletět
+        const dx = Player.x - o.x, dy = Player.y - o.y, d = Math.hypot(dx, dy) || 1, k = o.initSpd;
+        o.sway = (o.sway || Math.random() * 6) + 0.05 * slowMult;
+        const w = Math.sin(o.sway) * 0.35, turn = 0.03 * slowMult;
+        o.baseVx += ((dx / d - dy / d * w) * k - o.baseVx) * turn; o.baseVy += ((dy / d + dx / d * w) * k - o.baseVy) * turn;
+      } else if (o.tier === 1 || o.role === 'asteroid') {
         // Tier 1 asteroids: straight flight, no steering
       } else if (o.role === 'tank') {
         // Tank: slow hunt — steers toward player lazily
@@ -975,7 +994,7 @@ const Enemies = (() => {
     list.forEach(o => {
       if (o.role === 'cargo')     _drawCargo(ctx, o);
       else if (o.role === 'fuel') _drawFuel(ctx, o);
-      else if (o.tier === 1)      _drawAsteroid(ctx, o);
+      else if (o.tier === 1 && !o.minion) _drawAsteroid(ctx, o);
       else                        _drawEnemyShip(ctx, o);
     });
     crystals.forEach(c => _drawCrystal(ctx, c));
@@ -1224,7 +1243,7 @@ const Enemies = (() => {
     get pickups()  { return pickups; },
     get bullets() { return enemyBullets; },
     shift, edge, endRound, collectGems, collectChests, spawnElite,
-    clear, spawnObstacle, spawnPickupItem, triggerEMP,
+    clear, spawnObstacle, spawnMinion, spawnPickupItem, triggerEMP,
     spawnCrystalRock, spawnCargoDrone, spawnFuelTank,
     update, checkPlayerCollision, checkPickupCollision, checkCrystalCollision,
     checkEnemyBulletCollision, checkBomberExplosion,

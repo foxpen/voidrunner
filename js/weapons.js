@@ -640,7 +640,9 @@ const Weapons = (() => {
         // Elongated laser bolt
         const speed = Math.hypot(proj.vx, proj.vy) || 1;
         const nx    = proj.vx / speed, ny = proj.vy / speed;
-        const boltLen = proj.size * 5 + speed * 1.8;
+        // Každá zbraň má kromě barvy i tvar: laser je čára, brok kulka, raketa šipka s dlouhou stopou
+        const pellet = proj.weaponId === 'spread', rocket = proj.homing;
+        const boltLen = pellet ? proj.size * 3 : proj.size * 5 + speed * (rocket ? 3.4 : 1.8);
 
         // Těsně u lodi jsou vlastní střely slabé, ať nezakryjí její tvar
         const near = Utils.clamp((Utils.dist(proj.x, proj.y, Player.x, Player.y) - 45) / 90, 0.15, 1);
@@ -662,12 +664,21 @@ const Weapons = (() => {
         Glow.draw(ctx, proj.x, proj.y, proj.size * 3.6 * thin, proj.color, 0.6 * near);
 
         // Bright core
-        ctx.strokeStyle = '#eafcff';
-        ctx.lineWidth   = proj.size * 0.6 * thin;
-        ctx.beginPath();
-        ctx.moveTo(proj.x - nx * boltLen * 0.4, proj.y - ny * boltLen * 0.4);
-        ctx.lineTo(proj.x, proj.y);
-        ctx.stroke();
+        if (rocket) {
+          const L = proj.size * 1.9, B = proj.size * 0.95;
+          ctx.beginPath(); ctx.moveTo(proj.x + nx * L, proj.y + ny * L);
+          ctx.lineTo(proj.x - nx * L * 0.7 - ny * B, proj.y - ny * L * 0.7 + nx * B);
+          ctx.lineTo(proj.x - nx * L * 0.3, proj.y - ny * L * 0.3);
+          ctx.lineTo(proj.x - nx * L * 0.7 + ny * B, proj.y - ny * L * 0.7 - nx * B); ctx.closePath();
+          ctx.fillStyle = proj.color; ctx.fill(); ctx.strokeStyle = 'rgba(240,248,255,0.85)'; ctx.lineWidth = 1.2; ctx.stroke();
+        } else {
+          ctx.strokeStyle = '#eafcff';
+          ctx.lineWidth   = proj.size * (pellet ? 0.7 : 0.45) * thin;
+          ctx.beginPath();
+          ctx.moveTo(proj.x - nx * boltLen * (pellet ? 0.1 : 0.4), proj.y - ny * boltLen * (pellet ? 0.1 : 0.4));
+          ctx.lineTo(proj.x, proj.y);
+          ctx.stroke();
+        }
 
         ctx.lineCap = 'butt';
         ctx.globalAlpha = 1;
@@ -677,7 +688,7 @@ const Weapons = (() => {
 
   // Cooldown lišty těžkých zbraní (railgun/salva/prsten) = jejich "nabíjení".
   // Základní zbraně střílejí nonstop, ty se tu nezobrazují.
-  const HEAVY = { rail: '#d8f6f4', salvo: '#9cccf2', ring: '#86e6d6' };
+  const HEAVY = Object.fromEntries(['rail', 'salvo', 'ring'].map(id => [id, CFG.WEAPONS[id].color]));
 
   function drawMagHUD(ctx, W, H, frameCount) {
     const heavies = equipped.filter(id => HEAVY[id]);

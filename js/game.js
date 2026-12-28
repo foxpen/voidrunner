@@ -139,7 +139,7 @@ function startGame() {
   Player.reset(W, H); _follow.vx = _follow.vy = 0;
   Weapons.reset();
   if (typeof Ultimate !== 'undefined') Ultimate.reset();
-  Abilities.reset(); _dashHits.clear();
+  Abilities.reset(); Horde.reset(); _dashHits.clear();
   Hangar.applyBonuses();   // after resetStats + Weapons.reset — so bonuses stick
   if (typeof Synergies !== 'undefined') Synergies.reset();
   Enemies.clear();
@@ -158,6 +158,7 @@ function startGame() {
     Audio.stopMusic();
     setTimeout(() => Audio.startMusic(), 400);
   }
+  Audio.nextTrack();   // při volbě STŘÍDAT začne let jinou skladbou
 
   UI.showGame();
   UI.updateHighScore(highScore);
@@ -226,7 +227,7 @@ function goToMenu() {
   paused = false;
   document.getElementById('pause-screen').classList.remove('visible');
   Player.reset(W, H);
-  Weapons.reset(); Ultimate.reset(); Abilities.reset(); Upgrades.reset(); Synergies.reset();
+  Weapons.reset(); Ultimate.reset(); Abilities.reset(); Horde.reset(); Upgrades.reset(); Synergies.reset();
   Enemies.clear(); Hazards.clear(); Boss.clear(); Particles.clear(); BG.clear();
   activePU = { shield: 0, slow: 0, speed: 0, magnet: 0, double: 0, emp: 0 };
   shakeTime = 0; slowmo = 0; warpFlash = 0; empFlash = 0;
@@ -292,6 +293,7 @@ function update() {
     roundTargetHit  = false;
     hitThisRound    = false;
     eliteSpawned    = false;
+    Horde.newRound();
   }
   if (_curPhase === 'BOSS' && lastRoundsPhase !== 'BOSS') _bossDefeatedHandled = false;
   if (_curPhase === 'PLAYING' || _curPhase === 'BOSS') runFrames++;
@@ -344,11 +346,12 @@ function update() {
     // Menší plocha = řidší vlny, jinak by na telefonu nebylo kam uhnout
     const room = Utils.clamp(Math.sqrt(W * H / 1024000) * (W < 560 ? 0.85 : 1), 0.45, 1);
     const spawnRate = Rounds.getSpawnRate() / room;
-    if (frameCount % Math.floor(spawnRate) === 0 && Enemies.list.length < cap) {
+    const horde = Horde.update(W, H, room, activePU.slow > 0);
+    if (!horde && frameCount % Math.floor(spawnRate) === 0 && Enemies.list.length < cap) {
       Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), activePU.slow > 0);
     }
     // Vlna každých ~5s: obstacleCount nepřátel naráz — masakr ve špičkách
-    if (frameCount > 0 && frameCount % 300 === 0) {
+    if (!Horde.phase && frameCount > 0 && frameCount % 300 === 0) {
       const burst = Math.min(Math.round(Rounds.getObstacleCount() * room), cap - Enemies.list.length);
       for (let i = 0; i < burst; i++) {
         Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), activePU.slow > 0);
@@ -468,6 +471,7 @@ function update() {
     // Spawn boss crystal reward when defeated
     if (Boss.defeated && !_bossDefeatedHandled) {
       _bossDefeatedHandled = true;
+      Audio.nextTrack();
       Enemies.spawnBossCrystals(_bossAt.x, _bossAt.y);
       const won = Utils.loadJSON('vr_bosses', {}); won[_bossAt.kind] = (won[_bossAt.kind] || 0) + 1;   // trofej do hangáru
       try { localStorage.setItem('vr_bosses', JSON.stringify(won)); } catch (e) { /* soukromý režim */ }
@@ -769,7 +773,7 @@ function draw() {
     camOff();
     Weapons.drawMagHUD(ctx, W, H, frameCount);
     if (typeof Ultimate !== 'undefined') Ultimate.drawHUD(ctx, W, H, frameCount);
-    Abilities.drawHUD(ctx, W, H);
+    Abilities.drawHUD(ctx, W, H); Horde.drawHUD(ctx, W, H);
     UI.drawSynergiesHUD(ctx, W, H, frameCount);
     UI.drawLoadoutHUD(ctx, W, H);
     Input.drawStick(ctx);
