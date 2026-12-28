@@ -6,6 +6,8 @@ const CFG = {
 
   // Player
   PLAYER: {
+    ARMOR_MAX: 4,          // nejvíc pancéřových desek z karet
+    ARMOR_REGEN: 1200,     // snímků na obnovení jedné desky (20 s)
     W: 17, H: 23,            // menší loď — víc prostoru v poli, férovější hitbox
     SPEED: 7.2,              // max rychlost v px/frame (target-velocity model)
     RESPONSE: 0.32,          // jak rychle loď dosáhne cílové rychlosti (1 = okamžitě)
@@ -242,9 +244,15 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       tags: ['tech'], category: 'safe' },
 
     // ── Rare stat upgrady (kola 4+) ──
-    { id: 'hp_up',     rarity: 'rare',      type: 'stat', minRound: 4, weight: 5, price: 380,
-      name: 'ŠTÍTOVÝ MODUL',      desc: '+2 životy',                     icon: '❤️',  color: '#e2604c', stat: 'lives',     value: 2,
+    { id: 'hp_up',     rarity: 'rare',      type: 'stat', minRound: 2, weight: 6, price: 380,
+      name: 'ŽIVOTY NAVÍC',       desc: '+2 životy na celý let',                     icon: '❤️',  color: '#e2604c', stat: 'lives',     value: 2,
       tags: ['armor'], category: 'safe' },
+    { id: 'armor_up',  rarity: 'rare',      type: 'stat', minRound: 1, weight: 6, price: 300,
+      name: 'PANCÍŘ',             desc: 'Zachytí 1 zásah, za 20 s se obnoví', icon: '🛡',  color: '#6db7d8', stat: 'armor',     value: 1,
+      tags: ['armor'], category: 'safe' },
+    { id: 'repair',    rarity: 'common',    type: 'stat', minRound: 1, weight: 9, price: 150,
+      name: 'OPRAVA TRUPU',       desc: 'Doplní všechny životy',              icon: '🔧',  color: '#7fcf9a', stat: 'repair',    value: true,
+      tags: ['tech'], category: 'safe' },
     { id: 'proj_up',   rarity: 'rare',      type: 'stat', minRound: 4, weight: 4, price: 380,
       name: 'DUAL FIRE',          desc: 'Laser střílí ze dvou hlavní',        icon: '🔱',  color: '#4aa6c9', stat: 'dualFire',  value: true,
       tags: ['kinetic'], category: 'synergy' },
@@ -306,7 +314,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
     { id: 'hull',      name: 'ZÁLOŽNÍ REAKTOR', desc: 'Začínáš s +1 životem',        icon: '❤️',  costs: [30, 55],     maxLevel: 2, color: '#e2604c' },
     { id: 'cannon',    name: 'DVOJITÁ HLAVEŇ',  desc: 'Laser střílí ze dvou hlavní od startu', icon: '🔱', costs: [50], maxLevel: 1, color: '#5cd6c0' },
     { id: 'engine',    name: 'LODNÍ MOTOR',     desc: '+9% rychlost startu / level',  icon: '💨',  costs: [25, 38, 55], maxLevel: 3, color: '#7fcf9a' },
-    { id: 'armor',     name: 'PANCÍŘ',          desc: '+1 život navíc / level',       icon: '🛡',  costs: [40, 65],     maxLevel: 2, color: '#6db7d8' },
+    { id: 'armor',     name: 'PANCÍŘ',          desc: '+1 deska: zachytí zásah, za 20 s se obnoví',       icon: '🛡',  costs: [40, 65],     maxLevel: 2, color: '#6db7d8' },
     { id: 'scavenger', name: 'SBĚRAČ',          desc: '+17,5 % spawn power-upů / level',icon:'🧲', costs: [35, 58],     maxLevel: 2, color: '#f0953c' },
     { id: 'warhead',   name: 'BOJOVÁ HLAVICE',  desc: '+1 poškození zbraní / level',  icon: '💥',  costs: [45, 72],     maxLevel: 2, color: '#e88a6a' },
   ],

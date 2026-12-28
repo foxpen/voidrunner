@@ -172,6 +172,15 @@ function takeDamage() {
     return;
   }
 
+  if (Player.absorbHit()) {
+    Player.invincible = 90;
+    shakeTime = 10; shakeIntensity = 5;
+    Particles.spawn(Player.x, Player.y, '#6db7d8', 22);
+    UI.showNotify('PANCÍŘ ZACHYTIL ZÁSAH', '#6db7d8');
+    Audio.sfx('shieldDown');
+    return;
+  }
+
   Player.lives -= 1;
   hitThisRound = true;
   comboCount = 0; comboTimer = 0;
@@ -616,6 +625,11 @@ function _drawCrosshair() {
 // ─── DRAW ──────────────────────────────────────────────────────────────────
 function draw() {
   ctx.clearRect(0, 0, W, H);
+  if (Lobby.showing) {   // hangár má vlastní 3D plátno pod tímhle
+    Lobby.frame();
+    if (Hangar.showing) Hangar.draw(ctx, W, H, frameCount); else Input.drawStick(ctx);
+    return;
+  }
 
   let sx = 0, sy = 0;
   if (shakeTime > 0) {
@@ -817,6 +831,15 @@ function draw() {
         ctx.fillStyle = !on ? 'rgba(239,230,214,0.14)' : lives <= 1 ? '#e2604c' : '#efe6d6';
         ctx.fillText('♥', hx + (i - (full - 1) / 2) * step, valueY);
       }
+    }
+
+    // Pancéřové desky nad životy; ta, co se obnovuje, se plní zleva
+    for (let i = 0; i < Player.armorMax; i++) {
+      const w = 20, h = 7, ax = hx + (i - Player.armorMax / 2) * (w + 4) + 2, ay = hudY - 12;
+      ctx.fillStyle = 'rgba(6,16,20,0.8)'; ctx.fillRect(ax - 2, ay - 2, w + 4, h + 4);
+      ctx.fillStyle = 'rgba(109,183,216,0.22)'; ctx.fillRect(ax, ay, w, h);
+      const fill = i < Player.armor ? 1 : i === Player.armor ? Player.armorPct : 0;
+      ctx.fillStyle = fill === 1 ? '#6db7d8' : '#4a7f96'; ctx.fillRect(ax, ay, w * fill, h);
     }
 
     // Progress bar
@@ -1038,10 +1061,11 @@ let _acc = 0;
 
 function _stepGame() {
   if (Hangar.showing) Hangar.padInput(Input.pad);
+  else if (Lobby.showing) Lobby.padInput(Input.pad);
 
   // Enter / mezerník / gamepad: start z menu a restart po konci runu.
   // Z menu jen když je opravdu vidět (ne pod onboardingem).
-  if (Input.isStartPressed() && !Hangar.showing) {
+  if (Input.isStartPressed() && !Hangar.showing && !Lobby.showing) {
     const menuVisible = !document.getElementById('start-screen').classList.contains('hidden');
     if ((state === STATE.MENU && menuVisible) || (state === STATE.DEAD && deadFrames > 45)) startGame();
   }

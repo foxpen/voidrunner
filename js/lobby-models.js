@@ -1,0 +1,276 @@
+// ─── VOID RUNNER — MODELY HANGÁRU ───────────────────────────────────────────
+// Místnost, vybavení a pilot, vše složené v kódu. Jednotka = metr, z míří nahoru.
+// Vrchol: pozice(3) normála(3) barva(3) materiál(1)
+
+const LM = { PAINT: 0, METAL: 1, FLOOR: 2, GLOW: 3, GLASS: 4, WINDOW: 5, SUIT: 6, FLICKER: 7 };
+
+const LobbyModels = (() => {
+  const { cos, sin, PI, hypot, abs, sign, pow, max, min } = Math;
+
+  // ── Stavebnice: hladké řezy + kvádry se zkosenou hranou ─────────────────────
+  function mesh() {
+    const v = [];
+    let T = p => p, N = n => n;
+    const push = (p, n, c, m) => { const a = T(p), b = N(n); v.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], m); };
+    function face(pts, c, m, out) {   // plochý mnohoúhelník, normála ven od `out`
+      const [a, b, d] = pts, u = b.map((k, i) => k - a[i]), w = d.map((k, i) => k - a[i]);
+      let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      const l = hypot(...n) || 1; n = n.map(k => k / l);
+      if (out && n[0] * (a[0] - out[0]) + n[1] * (a[1] - out[1]) + n[2] * (a[2] - out[2]) < 0) n = n.map(k => -k);
+      for (let i = 1; i < pts.length - 1; i++) [a, pts[i], pts[i + 1]].forEach(p => push(p, n, c, m));
+    }
+    // Kvádr od rohu x,y,z s rozměry; bevel = zkosení svislých hran a horní hrany
+    function box(x, y, z, w, d, h, c, m = LM.PAINT, bev = 0.04) {
+      const b = Math.min(bev, w / 3, d / 3, h / 3), o = [x + w / 2, y + d / 2, z + h / 2];
+      const ring = (i, zz) => [[x + i, y + b + i], [x + b + i, y + i], [x + w - b - i, y + i], [x + w - i, y + b + i], [x + w - i, y + d - b - i], [x + w - b - i, y + d - i], [x + b + i, y + d - i], [x + i, y + d - b - i]].map(p => [p[0], p[1], zz]);
+      const A = ring(0, z), B = ring(0, z + h - b), C = ring(b, z + h);
+      for (let i = 0; i < 8; i++) { const j = (i + 1) % 8; face([A[i], A[j], B[j], B[i]], c, m, o); face([B[i], B[j], C[j], C[i]], c, m, o); }
+      face(C, c, m, o); face(A, c, m, o);
+    }
+    // Hladké těleso z řezů kolem osy z: { z, x: poloměr, y: poloměr, ox, oy, q: hranatost }
+    function lathe(rings, c, m = LM.PAINT, n = 16, col) {
+      const P = rings.map(r => Array.from({ length: n }, (_, i) => {
+        const a = i / n * PI * 2, q = r.q || 1, ca = cos(a), sa = sin(a);
+        return [(r.ox || 0) + sign(ca) * pow(abs(ca), q) * r.x, (r.oy || 0) + sign(sa) * pow(abs(sa), q) * (r.y === undefined ? r.x : r.y), r.z];
+      }));
+      const R = P.length, nr = P.map((ring, k) => ring.map((p, i) => {
+        const e = ring[(i + 1) % n], w = ring[(i + n - 1) % n], u = P[Math.min(R - 1, k + 1)][i], d = P[Math.max(0, k - 1)][i];
+        let a = e.map((q, j) => q - w[j]), b = u.map((q, j) => q - d[j]);
+        if (hypot(...a) < 1e-4) return [0, 0, k ? 1 : -1];
+        const t = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], l = hypot(...t);
+        return l < 1e-6 ? [0, 0, k ? 1 : -1] : t.map(q => q / l);
+      }));
+      for (let k = 0; k < R - 1; k++) for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, cc = col ? col(rings[k], (i + 0.5) / n * PI * 2, k) || c : c, mm = cc[3] === undefined ? m : cc[3];
+        [[k, i], [k, j], [k + 1, i], [k, j], [k + 1, j], [k + 1, i]].forEach(([r, s]) => push(P[r][s], nr[r][s], cc, mm));
+      }
+      [[0, -1], [R - 1, 1]].forEach(([k, s]) => { for (let i = 1; i < n - 1; i++) [P[k][0], P[k][i], P[k][i + 1]].forEach(p => push(p, [0, 0, s], c, m)); });
+    }
+    const ball = (x, y, z, rx, ry, rz, c, m, n = 14) => lathe(Array.from({ length: 9 }, (_, i) => { const a = -PI / 2 + PI * i / 8; return { z: z + sin(a) * rz, x: Math.max(1e-5, cos(a) * rx), y: Math.max(1e-5, cos(a) * ry), ox: x, oy: y }; }), c, m, n);
+    // Trubka podél bodů
+    function pipe(pts, r, c, m = LM.PAINT, n = 8) {
+      const rings = pts.map((p, i) => {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], d = b.map((k, j) => k - a[j]), l = hypot(...d), t = d.map(k => k / l);
+        const up = abs(t[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+        let s = [t[1] * up[2] - t[2] * up[1], t[2] * up[0] - t[0] * up[2], t[0] * up[1] - t[1] * up[0]]; const sl = hypot(...s); s = s.map(k => k / sl);
+        const u = [s[1] * t[2] - s[2] * t[1], s[2] * t[0] - s[0] * t[2], s[0] * t[1] - s[1] * t[0]];
+        return Array.from({ length: n }, (_, k) => { const g = k / n * PI * 2, no = s.map((q, j) => q * cos(g) + u[j] * sin(g)); return { p: p.map((q, j) => q + no[j] * r), n: no }; });
+      });
+      for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n; [rings[k][i], rings[k][j], rings[k + 1][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]].forEach(q => push(q.p, q.n, c, m));
+      }
+      [rings[0], rings[rings.length - 1]].forEach((R, k) => face(R.map(q => q.p), c, m, pts[k ? pts.length - 2 : 1]));
+    }
+    // Hadice po zemi: plynulá křivka zadanými body
+    function hose(pts, r, c, m, n) {
+      const o = [], g = i => pts[max(0, min(pts.length - 1, i))];
+      for (let i = 0; i < pts.length - 1; i++) for (let k = 0; k < 7; k++) { const t = k / 7, [a, b, d, e] = [g(i - 1), g(i), g(i + 1), g(i + 2)]; o.push([0, 1, 2].map(j => 0.5 * (2 * b[j] + (d[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * d[j] - e[j]) * t * t + (3 * b[j] - a[j] - 3 * d[j] + e[j]) * t * t * t))); }
+      o.push(pts[pts.length - 1]); pipe(o, r, c, m, n);
+    }
+    // Prověšený kabel
+    const cable = (a, b, sag, r, c) => pipe(Array.from({ length: 13 }, (_, i) => { const t = i / 12; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t - sag * 4 * t * (1 - t)]; }), r, c, LM.PAINT, 6);
+    function at(x, y, z, rz, fn) {   // skupina posunutá a otočená kolem z
+      const T0 = T, N0 = N, c = cos(rz), s = sin(rz);
+      T = p => T0([x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c, z + p[2]]); N = n => N0([n[0] * c - n[1] * s, n[0] * s + n[1] * c, n[2]]);
+      fn(); T = T0; N = N0;
+    }
+    return { v, face, box, lathe, ball, pipe, hose, cable, at, done: () => new Float32Array(v) };
+  }
+
+  // ── Barvy (lineární) ────────────────────────────────────────────────────────
+  const C = {
+    steel: [0.06, 0.07, 0.08], dark: [0.035, 0.042, 0.05], wall: [0.05, 0.068, 0.08], petrol: [0.012, 0.062, 0.082], petrolHi: [0.02, 0.1, 0.13],
+    amber: [0.6, 0.2, 0.025], coral: [0.45, 0.075, 0.035], cream: [0.55, 0.47, 0.35], rubber: [0.02, 0.022, 0.025], brass: [0.42, 0.27, 0.1],
+    lamp: [5.5, 2.6, 0.85], cyan: [0.14, 0.8, 1.0], red: [3, 0.35, 0.15], screen: [0.15, 1.0, 1.1], white: [0.8, 0.8, 0.78],
+  };
+
+  const ROOM = { x0: -12, x1: 12, y0: -9, y1: 9, h: 7.4 };
+  // Svítidla: poloha, barva, dosah. První dvě patří jeřábu nad lodí.
+  const LIGHTS = [
+    { p: [-7.6, 8.2, 5.7], c: [9, 4.1, 1.3], r: 9 }, { p: [4.4, 8.2, 5.7], c: [9, 4.1, 1.3], r: 9 },
+    { p: [11.2, 3.6, 5.6], c: [9, 4.1, 1.3], r: 9 }, { p: [11.2, -5.4, 5.6], c: [9, 4.1, 1.3], r: 9 },
+    { p: [-1.7, 7.7, 3.4], c: [0.8, 2.6, 3.2], r: 9 }, { p: [9.0, 6.7, 1.9], c: [3.4, 6.2, 9.5], r: 6, weld: true },
+    { p: [-3.2, 2.9, 2.1], c: [7, 3.6, 1.4], r: 7 }, { p: [-10.6, -2.6, 1.8], c: [0.7, 3.4, 3.8], r: 6 },
+  ];
+  // Překážky pro chůzi: kruh [x, y, r] nebo obdélník [x0, y0, x1, y1]. Loď má vlastní otisk (footprint).
+  const BLOCK = [[6.6, 6.2, 12, 9], [-12, 5.4, -8.4, 9], [9.9, -8.2, 12, -3.4], [-12, -4.4, -10.0, -0.9], [-7.6, 7.4, -5.9, 9], [5.0, 0.2, 6.6, 1.5], [-3.6, 3.3, 0.45], [10.8, 4.4, 12, 6.4], [-2.9, -0.2, 0.3], [-6.3, -6.9, -4.3, -5.3]];
+
+  function room() {
+    const b = mesh(), R = ROOM;
+    // Podlaha
+    b.face([[R.x0, R.y0, 0], [R.x1, R.y0, 0], [R.x1, R.y1, 0], [R.x0, R.y1, 0]], C.steel, LM.FLOOR, [0, 0, -1]);
+    b.box(R.x0, R.y0 - 0.3, -1.2, 24, 0.3, 1.24, C.dark, LM.PAINT); b.box(R.x0 - 0.3, R.y0 - 0.3, -1.2, 0.3, 18.3, 1.24, C.dark, LM.PAINT);
+    for (let i = 0; i < 24; i++) b.box(R.x0 + i + 0.1, R.y0 - 0.34, -0.2, 0.5, 0.06, 0.16, C.amber, LM.PAINT, 0.01);
+
+    // ── Zadní stěna s oknem do vesmíru ──
+    const wx0 = -8.2, wx1 = 4.8, wz0 = 1.5, wz1 = 5.3, yb = R.y1;
+    b.box(R.x0, yb, 0, 24, 0.5, wz0, C.wall, LM.PAINT); b.box(R.x0, yb, wz1, 24, 0.5, R.h - wz1, C.wall, LM.PAINT);
+    b.box(R.x0, yb, wz0, wx0 - R.x0, 0.5, wz1 - wz0, C.wall, LM.PAINT); b.box(wx1, yb, wz0, R.x1 - wx1, 0.5, wz1 - wz0, C.wall, LM.PAINT);
+    b.box(wx0 - 0.3, yb - 0.22, wz0 - 0.3, wx1 - wx0 + 0.6, 0.4, 0.34, C.petrol, LM.METAL); b.box(wx0 - 0.3, yb - 0.22, wz1, wx1 - wx0 + 0.6, 0.4, 0.34, C.petrol, LM.METAL);
+    for (let i = 0; i <= 4; i++) b.box(wx0 + (wx1 - wx0) * i / 4 - 0.13, yb - 0.2, wz0, 0.26, 0.42, wz1 - wz0, C.petrol, LM.METAL);
+    b.box(wx0 - 0.1, yb - 0.27, wz0 - 0.12, wx1 - wx0 + 0.2, 0.06, 0.07, C.cyan, LM.GLOW, 0.01);
+    // Sloupy, soklová deska, trubky
+    [-11.6, -8.9, 5.4, 8.6, 11.0].forEach(x => { b.box(x, yb - 0.45, 0, 0.55, 0.5, R.h, C.steel, LM.METAL, 0.1); b.box(x - 0.1, yb - 0.55, 0, 0.75, 0.6, 0.5, C.dark, LM.METAL, 0.08); });
+    b.box(R.x0, yb - 0.1, 0, 24, 0.12, 0.35, C.amber, LM.PAINT);
+    [[6.35, 0.13, C.petrolHi], [6.75, 0.09, C.coral], [7.02, 0.07, C.brass]].forEach(([z, r, c]) => b.pipe([[R.x0, yb - 0.28, z], [R.x1 - 0.3, yb - 0.28, z], [R.x1 - 0.3, R.y0, z]], r, c, LM.METAL, 10));
+
+    // ── Pravá stěna: vrata do vesmíru ──
+    const xb = R.x1;
+    b.box(xb, R.y0, 0, 0.5, 18.5, R.h, C.wall, LM.PAINT);
+    b.box(xb - 0.16, -3.0, 0, 0.3, 6.2, 5.0, C.petrol, LM.METAL, 0.06);
+    for (let i = 0; i < 6; i++) b.box(xb - 0.26, -2.9, 0.25 + i * 0.78, 0.14, 6.0, 0.6, i % 2 ? C.petrol : C.petrolHi, LM.METAL, 0.05);
+    [-3.35, 3.15].forEach(y => { b.box(xb - 0.5, y, 0, 0.5, 0.45, 5.4, C.steel, LM.METAL, 0.08); for (let i = 0; i < 7; i++) b.box(xb - 0.54, y - 0.01, 0.2 + i * 0.7, 0.05, 0.47, 0.34, C.amber, LM.PAINT, 0.01); });
+    b.box(xb - 0.6, -3.35, 5.1, 0.6, 6.95, 0.5, C.steel, LM.METAL, 0.08);
+    [-2.2, 0.1, 2.4].forEach(y => b.box(xb - 0.66, y - 0.25, 5.24, 0.08, 0.5, 0.16, C.red, LM.GLOW, 0.02));
+    [-8.7, -6.0, 6.0].forEach(y => { b.box(xb - 0.45, y, 0, 0.5, 0.55, R.h, C.steel, LM.METAL, 0.1); b.box(xb - 0.55, y - 0.1, 0, 0.6, 0.75, 0.5, C.dark, LM.METAL, 0.08); });
+
+    // Nástěnné lampy: rameno, stínidlo, svítící vložka
+    LIGHTS.slice(0, 4).forEach(L => {
+      const [x, y, z] = L.p, wallY = y > 8;
+      b.pipe(wallY ? [[x, 9, z + 0.5], [x, y, z + 0.5], [x, y, z + 0.25]] : [[12, y, z + 0.5], [x, y, z + 0.5], [x, y, z + 0.25]], 0.05, C.dark, LM.METAL);
+      b.lathe([{ z: z - 0.05, x: 0.42, ox: x, oy: y }, { z: z + 0.2, x: 0.2, ox: x, oy: y }, { z: z + 0.32, x: 0.1, ox: x, oy: y }], C.amber, LM.METAL);
+      b.lathe([{ z: z - 0.1, x: 0.24, ox: x, oy: y }, { z: z - 0.02, x: 0.3, ox: x, oy: y }], C.lamp, LM.GLOW);
+    });
+
+    // ── Dílna v rohu ──
+    b.box(7.0, 7.3, 0.86, 4.4, 1.15, 0.12, C.brass, LM.METAL); b.box(7.1, 7.45, 0, 1.2, 0.95, 0.86, C.petrol, LM.PAINT); b.box(10.0, 7.45, 0, 1.3, 0.95, 0.86, C.petrol, LM.PAINT);
+    for (let i = 0; i < 3; i++) { b.box(7.2, 7.41, 0.1 + i * 0.25, 1.0, 0.05, 0.2, C.petrolHi, LM.PAINT, 0.02); b.box(7.55, 7.37, 0.18 + i * 0.25, 0.3, 0.05, 0.03, C.cream, LM.METAL, 0.01); }
+    b.box(7.0, 8.4, 1.3, 4.4, 0.1, 1.9, C.dark, LM.PAINT);
+    [[7.3, 0.7], [7.65, 0.5], [7.95, 0.85], [8.3, 0.6], [10.6, 0.75], [10.95, 0.5]].forEach(([x, l], i) => { b.box(x, 8.32, 2.9 - l, 0.08, 0.05, l, i % 2 ? C.cream : C.brass, LM.METAL, 0.02); b.box(x - 0.05, 8.3, 2.8, 0.18, 0.08, 0.14, C.coral, LM.PAINT, 0.02); });
+    b.box(8.75, 8.25, 1.55, 1.5, 0.12, 0.95, C.dark, LM.METAL); b.face([[8.83, 8.24, 1.62], [10.17, 8.24, 1.62], [10.17, 8.24, 2.42], [8.83, 8.24, 2.42]], C.screen, LM.FLICKER, [9, 9, 2]);
+    b.box(8.7, 7.45, 0.98, 0.5, 0.4, 0.3, C.steel, LM.METAL); b.lathe([{ z: 1.0, x: 0.16, ox: 9.65, oy: 7.7 }, { z: 1.25, x: 0.12, ox: 9.65, oy: 7.7 }, { z: 1.32, x: 0.05, ox: 9.65, oy: 7.7 }], C.coral, LM.METAL);
+    b.pipe([[7.5, 7.7, 0.98], [7.45, 7.75, 1.5], [7.8, 7.6, 1.85]], 0.035, C.dark, LM.METAL); b.lathe([{ z: 1.7, x: 0.16, ox: 7.86, oy: 7.58 }, { z: 1.88, x: 0.06, ox: 7.86, oy: 7.58 }], C.amber, LM.METAL);
+    b.at(8.9, 6.6, 0, 0.3, () => { b.box(-0.42, -0.3, 0.42, 0.84, 0.6, 0.12, C.steel, LM.METAL); [[-0.36, -0.24], [0.28, -0.24], [-0.36, 0.16], [0.28, 0.16]].forEach(p => b.box(p[0], p[1], 0, 0.08, 0.08, 0.42, C.dark, LM.METAL, 0.01)); b.lathe([{ z: 0.54, x: 0.28 }, { z: 0.72, x: 0.3 }, { z: 1.0, x: 0.16 }, { z: 1.06, x: 0.12 }], C.brass, LM.METAL); });
+
+    // ── Zásoby v levém rohu ──
+    const crate = (x, y, z, w, h, c, r) => b.at(x, y, z, r, () => {
+      b.box(-w / 2, -w / 2, 0, w, w, h, c, LM.PAINT, 0.06);
+      [-1, 1].forEach(s => { b.box(s * w * 0.3 - 0.06, -w / 2 - 0.03, 0, 0.12, w + 0.06, h + 0.03, C.steel, LM.METAL, 0.02); });
+      b.box(-w * 0.16, -w / 2 - 0.02, h * 0.35, w * 0.32, 0.03, h * 0.3, C.cream, LM.PAINT, 0.01);
+    });
+    crate(-10.6, 7.4, 0, 1.7, 1.3, C.petrol, 0.05); crate(-10.4, 7.5, 1.33, 1.3, 1.0, C.coral, -0.2); crate(-9.1, 6.4, 0, 1.15, 0.95, C.amber, 0.25); crate(-11.1, 6.0, 0, 1.0, 0.85, C.steel, -0.12);
+    const barrel = (x, y, c) => { b.lathe([{ z: 0, x: 0.36 }, { z: 0.05, x: 0.4 }, { z: 0.38, x: 0.4 }, { z: 0.42, x: 0.43 }, { z: 0.46, x: 0.4 }, { z: 0.8, x: 0.4 }, { z: 0.84, x: 0.43 }, { z: 0.88, x: 0.4 }, { z: 1.15, x: 0.4 }, { z: 1.19, x: 0.34 }].map(r => ({ ...r, ox: x, oy: y })), c, LM.METAL, 18, r => r.z > 0.44 && r.z < 0.8 ? C.cream : null); };
+    barrel(-6.4, 8.1, C.coral); barrel(-7.2, 8.2, C.petrolHi);
+    // Nádrž s hadicí k lodi
+    b.at(11, -5.8, 0, 0, () => { b.lathe([{ z: 0.15, x: 0.7 }, { z: 0.35, x: 0.85 }, { z: 2.6, x: 0.85 }, { z: 2.95, x: 0.6 }, { z: 3.05, x: 0.2 }], C.cream, LM.METAL, 22, r => r.z > 0.3 && r.z < 0.5 ? C.amber : null); [0.9, 2.1].forEach(z => b.lathe([{ z, x: 0.9 }, { z: z + 0.12, x: 0.9 }], C.dark, LM.METAL, 22)); });
+    barrel(10.8, -7.5, C.petrolHi); barrel(11.4, -4.2, C.coral);
+    b.hose([[10.2, -5.4, 0.5], [9.6, -5.2, 0.1], [8.6, -4.5, 0.06], [7.4, -4.4, 0.06], [6.2, -3.2, 0.06], [5.0, -1.0, 0.06], [3.8, 0.4, 0.06], [2.8, 1.6, 0.1], [2.3, 2.0, 0.55], [1.9, 1.9, 1.0]], 0.075, C.rubber, LM.PAINT, 10);
+    // Holografický stůl s mapou
+    b.at(-11, -2.6, 0, 0, () => { b.lathe([{ z: 0, x: 0.75, y: 1.5, q: 0.6 }, { z: 0.15, x: 0.7, y: 1.45, q: 0.6 }, { z: 0.8, x: 0.55, y: 1.25, q: 0.6 }, { z: 0.92, x: 0.8, y: 1.6, q: 0.6 }, { z: 1.0, x: 0.8, y: 1.6, q: 0.6 }], C.petrol, LM.METAL, 24); b.lathe([{ z: 1.0, x: 0.62, y: 1.35, q: 0.6 }, { z: 1.02, x: 0.6, y: 1.32, q: 0.6 }], C.cyan.map(k => k * 0.35), LM.FLICKER, 24); });
+    // Vozík s nářadím u lodi a bedna v popředí
+    b.at(5.8, 0.85, 0, 0.35, () => { b.box(-0.5, -0.32, 0.18, 1.0, 0.64, 0.75, C.coral, LM.PAINT); for (let i = 0; i < 3; i++) b.box(-0.44, -0.36, 0.25 + i * 0.22, 0.88, 0.05, 0.17, C.dark, LM.METAL, 0.02); b.box(-0.5, -0.32, 0.93, 1.0, 0.64, 0.05, C.steel, LM.METAL, 0.02); [[-0.4, -0.25], [0.4, -0.25], [-0.4, 0.25], [0.4, 0.25]].forEach(p => b.ball(p[0], p[1], 0.09, 0.09, 0.09, 0.09, C.rubber, LM.PAINT, 8)); b.box(-0.3, -0.1, 0.98, 0.5, 0.12, 0.07, C.cream, LM.METAL, 0.02); b.lathe([{ z: 0.98, x: 0.09, ox: 0.32 }, { z: 1.16, x: 0.09, ox: 0.32 }], C.amber, LM.METAL, 10); });
+    crate(-5.3, -6.1, 0, 1.3, 0.8, C.petrol, 0.4);
+
+    // Pracovní světlo na stojanu, kabely po zemi, nářadí a hadry kolem lodi
+    b.at(-3.6, 3.3, 0, -0.6, () => { [0, 2.1, 4.2].forEach(a => b.pipe([[0, 0, 0.5], [cos(a) * 0.5, sin(a) * 0.5, 0.02]], 0.03, C.dark, LM.METAL, 6)); b.pipe([[0, 0, 0.4], [0, 0, 1.9]], 0.035, C.dark, LM.METAL, 6); b.box(-0.35, -0.08, 1.85, 0.7, 0.16, 0.36, C.amber, LM.METAL, 0.04); b.box(-0.3, -0.11, 1.9, 0.27, 0.05, 0.26, C.lamp, LM.GLOW, 0.02); b.box(0.03, -0.11, 1.9, 0.27, 0.05, 0.26, C.lamp, LM.GLOW, 0.02); });
+    b.hose([[-3.6, 3.4, 0.05], [-4.2, 4.6, 0.04], [-3.4, 5.6, 0.04], [-4.4, 6.8, 0.04], [-4.0, 8.5, 0.05], [-4.0, 8.8, 0.6]], 0.035, C.rubber, LM.PAINT, 6);
+    b.hose([[5.4, 1.2, 0.05], [4.6, 2.6, 0.04], [5.6, 4.0, 0.04], [6.2, 5.6, 0.04], [6.4, 8.4, 0.04]], 0.03, C.coral, LM.PAINT, 6);
+    b.at(-2.9, -0.2, 0, 0.5, () => { b.box(-0.3, -0.16, 0, 0.6, 0.32, 0.24, C.coral, LM.PAINT); b.pipe([[-0.2, 0, 0.24], [-0.2, 0, 0.34], [0.2, 0, 0.34], [0.2, 0, 0.24]], 0.018, C.steel, LM.METAL, 6); });
+    [[-2.2, 0.5, 0.4], [-3.4, -0.9, 1.4], [3.2, -0.5, 2.2]].forEach(([x, y, r]) => b.at(x, y, 0, r, () => { b.box(-0.2, -0.025, 0, 0.4, 0.05, 0.03, C.cream, LM.METAL, 0.01); b.box(0.16, -0.06, 0, 0.1, 0.12, 0.035, C.cream, LM.METAL, 0.01); }));
+    // Police na pravé stěně
+    b.at(11.3, 5.4, 0, 0, () => { [0.1, 0.9, 1.7, 2.5].forEach(z => b.box(-0.5, -0.9, z, 1.0, 1.8, 0.07, C.steel, LM.METAL, 0.02)); [-0.88, 0.82].forEach(y => b.box(-0.48, y, 0, 0.07, 0.07, 2.9, C.amber, LM.METAL, 0.01)); [[-0.5, 0.17, C.petrolHi], [0.2, 0.17, C.coral], [-0.7, 0.97, C.cream], [0.05, 0.97, C.petrol], [-0.45, 1.77, C.amber], [0.3, 1.77, C.petrolHi]].forEach(([y, z, c]) => b.box(-0.35, y, z, 0.6, 0.5, 0.42, c, LM.PAINT)); });
+    b.box(R.x1 - 0.12, -8.2, 2.2, 0.14, 1.7, 1.5, C.dark, LM.METAL); b.face([[11.87, -8.1, 2.3], [11.87, -6.6, 2.3], [11.87, -6.6, 3.6], [11.87, -8.1, 3.6]], C.screen, LM.FLICKER, [20, -7, 3]);
+
+    // Jeřáb podél zadní stěny a kabely
+    b.box(-9, 7.5, 6.2, 15.5, 0.35, 0.4, C.amber, LM.METAL, 0.05); b.box(-3.6, 7.2, 5.7, 1.0, 0.95, 0.55, C.dark, LM.METAL, 0.08); b.pipe([[-3.1, 7.6, 5.7], [-3.1, 7.6, 4.6]], 0.03, C.steel, LM.METAL, 6);
+    b.pipe([[-3.1, 7.6, 4.62], [-3.1, 7.6, 4.45], [-2.95, 7.6, 4.3], [-3.1, 7.6, 4.15], [-3.27, 7.6, 4.27]], 0.055, C.amber, LM.METAL, 8);
+    b.cable([-8.6, 8.6, 5.9], [-0.8, 8.5, 6.1], 0.7, 0.04, C.rubber); b.cable([-0.8, 8.5, 6.1], [5.7, 8.5, 5.8], 0.9, 0.05, C.rubber); b.cable([8.9, 8.4, 6.1], [11.5, 6.3, 6.2], 0.8, 0.045, C.rubber); b.cable([11.6, 6.0, 5.8], [11.6, 3.4, 5.9], 0.6, 0.04, C.coral); b.cable([11.6, -3.4, 5.8], [11.6, -8.4, 6.0], 1.0, 0.05, C.rubber);
+    return b.done();
+  }
+
+  // Venek za oknem: opravdový prostor, ne obrázek. Vidět je jen skrz sklo (ořez dělá shader).
+  function outside() {
+    const b = mesh(), y0 = 9.55;
+    b.face([[-90, 70, -110], [90, 70, -110], [90, 70, 40], [-90, 70, 40]], C.white, LM.WINDOW, [0, 90, 0]);
+    // Přistávací lávka podél okna se zábradlím a světly
+    b.box(-14, y0, -0.35, 24, 3.4, 0.3, C.steel, LM.METAL, 0.08); for (let i = 0; i < 12; i++) b.box(-13.9 + i * 2, y0 + 3.0, -0.05, 1.0, 0.3, 0.04, C.amber, LM.PAINT, 0.01);
+    for (let i = 0; i < 13; i++) b.pipe([[-14 + i * 2, y0 + 3.3, -0.1], [-14 + i * 2, y0 + 3.3, 1.0]], 0.045, C.amber, LM.METAL, 6);
+    [0.5, 1.0].forEach(z => b.pipe([[-14, y0 + 3.3, z], [10, y0 + 3.3, z]], 0.035, C.amber, LM.METAL, 6)); for (let i = 0; i < 7; i++) b.box(-12.6 + i * 4, y0 + 3.2, 1.0, 0.2, 0.2, 0.16, i % 2 ? C.red : C.cyan, LM.GLOW, 0.03);
+    // Bližší hvězdy v různých hloubkách: při pohybu kamery ujíždějí před vzdálenou mlhovinou
+    for (let i = 0; i < 420; i++) { const h = k => { const q = sin(i * 12.9898 + k * 78.233) * 43758.5453; return q - Math.floor(q); }, y = 28 + h(1) * 34, r = 0.035 + 0.09 * pow(h(2), 5), x = (h(3) - 0.5) * y * 2.6 - 4, z = 10 - h(4) * y * 1.5, w = 0.5 + h(5) * 1.2, t = h(6); b.box(x - r / 2, y, z, r, r, r, [w * (1.1 + t * 0.5), w * 1.15, w * (1.5 - t * 0.6)], LM.GLOW, 0.001); }
+    return b.done();
+  }
+  // Asteroid: hrubý tvar, hrany a krátery s vyvýšeným okrajem
+  function rock(seed) {
+    const b = mesh(), h = k => { const q = sin(seed * 91.7 + k * 47.31) * 43758.5453; return q - Math.floor(q); }, unit = d => { const l = hypot(...d) || 1; return d.map(k => k / l); };
+    const pits = Array.from({ length: 11 }, (_, i) => ({ d: unit([h(i) - 0.5, h(i + 20) - 0.5, h(i + 40) - 0.5]), r: 0.16 + 0.34 * h(i + 60) })), cut = Array.from({ length: 7 }, (_, i) => unit([h(i + 80) - 0.5, h(i + 90) - 0.5, h(i + 100) - 0.5])), sx = 0.75 + h(3) * 0.35, sz = 0.6 + h(4) * 0.25;
+    const at = (u, w) => {
+      const d = [cos(u) * cos(w), sin(u) * cos(w), sin(w)]; let r = 1; cut.forEach((c, i) => { const k = d[0] * c[0] + d[1] * c[1] + d[2] * c[2]; if (k > 0.55) r = min(r, (0.72 + 0.03 * i) / max(k, 0.55)); });
+      r += 0.05 * sin(d[0] * 9 + seed) * cos(d[1] * 8) + 0.03 * sin(d[2] * 17 + d[0] * 13 + seed) + 0.018 * sin(d[1] * 31 + d[2] * 27);
+      pits.forEach(p => { const a = Math.acos(max(-1, min(1, d[0] * p.d[0] + d[1] * p.d[1] + d[2] * p.d[2]))) / p.r; if (a < 1.35) r += p.r * (a < 1 ? -0.26 * (1 - a * a) + 0.07 * a * a : 0.07 * (1.35 - a) / 0.35); }); return [d[0] * r * sx, d[1] * r, d[2] * r * sz];
+    };
+    const n = 40, m = 24, c = [0.12, 0.085, 0.065], V = (i, j) => { const u = i / n * PI * 2, w = -PI / 2 + 0.001 + (PI - 0.002) * j / m, p = at(u, w), a = at(u + 0.03, w), e = at(u, min(w + 0.03, PI / 2 - 0.0005)), f = at(u, max(w - 0.03, -PI / 2 + 0.0005)), x = a.map((k, q) => k - p[q]), y = e.map((k, q) => k - f[q]); let o = unit([x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]); if (o[0] * p[0] + o[1] * p[1] + o[2] * p[2] < 0) o = o.map(k => -k); return { p, o, k: 0.65 + 0.5 * hypot(p[0] / sx, p[1], p[2] / sz) }; };
+    const grid = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, j) => V(i, j)));
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) [[i, j], [i + 1, j], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i, j + 1]].forEach(([q, w]) => { const g = grid[q][w]; b.v.push(...g.p, ...g.o, c[0] * g.k, c[1] * g.k, c[2] * g.k, LM.PAINT); });
+    return b.done();
+  }
+  // Meteor: tenká zářivá čára, vzadu mizí do špičky
+  function meteor() { const b = mesh(); b.at(0, 0, 0, 0, () => { b.pipe([[0, 0, 0], [-0.8, 0, 0]], 0.05, [4, 3, 2.2], LM.GLOW, 6); b.pipe([[-0.8, 0, 0], [-5, 0, 0]], 0.022, [1.2, 0.75, 0.45], LM.GLOW, 5); }); return b.done(); }
+
+  // Loď na podvozku. Herní model má čumák v −y a vršek v +z, jen se převede formát a barvy.
+  function ship(id, hull, trim, s, z) {
+    const src = Models.build[id](), b = mesh(), out = [];
+    const col = { [MAT.HULL]: [hull, LM.METAL], [MAT.DARK]: [C.steel, LM.METAL], [MAT.ACCENT]: [trim, LM.PAINT], [MAT.GLASS]: [[0.03, 0.07, 0.09], LM.GLASS], [MAT.GLOW]: [C.cyan, LM.GLOW], [MAT.HOT]: [[0.05, 0.35, 0.5], LM.GLOW] };
+    for (let i = 0; i < src.length; i += 7) { const [c, m] = col[src[i + 6]] || col[0]; out.push(src[i] * s, src[i + 1] * s, src[i + 2] * s + z, src[i + 3], src[i + 4], src[i + 5], c[0], c[1], c[2], m); }
+    [[0, -1.75], [0.85, 0.95], [-0.85, 0.95]].forEach(([x, y]) => {
+      b.pipe([[x, y, z - 0.1], [x, y + 0.08, z * 0.5], [x, y, 0.16]], 0.075, C.cream, LM.METAL); b.pipe([[x, y + 0.45, z - 0.15], [x, y + 0.04, z * 0.45]], 0.045, C.dark, LM.METAL);
+      b.box(x - 0.24, y - 0.3, 0, 0.48, 0.6, 0.13, C.dark, LM.METAL, 0.05);
+    });
+    // Schůdky ke kokpitu
+    [-0.24, 0.24].forEach(q => b.pipe([[-1.5, -1.05 + q, 0], [-0.4, -0.8 + q, z + 0.3]], 0.035, C.amber, LM.METAL)); for (let i = 1; i < 6; i++) { const t = i / 6; b.pipe([[-1.5 + 1.1 * t, -1.29 + 0.25 * t, t * (z + 0.3)], [-1.5 + 1.1 * t, -0.81 + 0.25 * t, t * (z + 0.3)]], 0.028, C.cream, LM.METAL, 6); }
+    const extra = b.done(), all = new Float32Array(out.length + extra.length); all.set(out); all.set(extra, out.length); return all;
+  }
+
+  // Otisk lodi na zemi: kudy pilot neprojde, protože by hlavou nebo tělem prošel trupem. Mřížka 8×8 m po 10 cm.
+  function footprint(m) {
+    const N = 80, g = new Uint8Array(N * N), r = 3.4, mark = (x, y) => { for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (i * i + j * j <= r * r) { const a = Math.floor((x + 4) * 10) + i, b = Math.floor((y + 4) * 10) + j; if (a >= 0 && b >= 0 && a < N && b < N) g[b * N + a] = 1; } };
+    for (let i = 0; i < m.length; i += 30) {
+      const p = [0, 10, 20].map(k => [m[i + k], m[i + k + 1], m[i + k + 2]]), n = max(1, Math.ceil(max(hypot(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]), hypot(p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2])) / 0.12));
+      for (let a = 0; a <= n; a++) for (let b = 0; b <= n - a; b++) { const q = [0, 1, 2].map(k => p[0][k] + (p[1][k] - p[0][k]) * a / n + (p[2][k] - p[0][k]) * b / n); if (q[2] < 1.95) mark(q[0], q[1]); }
+    }
+    return (x, y) => { const a = Math.floor((x + 4) * 10), b = Math.floor((y + 4) * 10); return a >= 0 && b >= 0 && a < N && b < N && g[b * N + a] === 1; };
+  }
+
+  // ── Pilot: každý díl v souřadnicích svého kloubu (končetiny visí do −z, dopředu je +y) ──
+  const BODY = { hip: 0.93, hipW: 0.105, thigh: 0.45, shin: 0.43, ankle: 0.09, chest: 0.24, shoulder: 0.245, shoulderZ: 0.29, neck: 0.4, upper: 0.29, fore: 0.26 };
+  function pilot() {
+    const S = [0.62, 0.55, 0.43], D = [0.045, 0.06, 0.07], P = C.petrolHi, A = C.amber, K = LM.SUIT, part = fn => { const b = mesh(); fn(b); return b.done(); };
+    const limb = (len, r0, r1, r2, c, band) => part(b => {
+      const g = [[0.055, 0.35], [0.03, 0.8], [0, 1]].map(([z, k]) => ({ z, x: r0 * k })), n = 7;
+      for (let i = 1; i <= n; i++) { const t = i / n, r = t < 0.4 ? r0 + (r1 - r0) * t / 0.4 : r1 + (r2 - r1) * (t - 0.4) / 0.6; g.push({ z: -len * t, x: r * (i % 2 ? 1 : 0.96) }); }
+      g.push({ z: -len - 0.03, x: r2 * 0.75 }, { z: -len - 0.045, x: r2 * 0.3 });
+      b.lathe(g, c, K, 14, (r, a, k) => band && band(r, a, k));
+    });
+    return {
+      pelvis: part(b => { b.lathe([{ z: -0.12, x: 0.07, y: 0.08 }, { z: -0.09, x: 0.15, y: 0.12 }, { z: 0, x: 0.175, y: 0.13 }, { z: 0.09, x: 0.16, y: 0.115 }, { z: 0.15, x: 0.14, y: 0.105 }], S, K, 18);
+        b.lathe([{ z: 0.045, x: 0.183, y: 0.138 }, { z: 0.055, x: 0.192, y: 0.146 }, { z: 0.105, x: 0.186, y: 0.142 }, { z: 0.112, x: 0.17, y: 0.128 }], D, LM.PAINT, 18); b.box(-0.045, 0.13, 0.05, 0.09, 0.035, 0.06, C.brass, LM.METAL, 0.012);
+        [-1, 1].forEach(s => b.box(s * 0.185 - 0.045, -0.06, -0.06, 0.09, 0.12, 0.13, D, LM.PAINT, 0.025)); }),
+      torso: part(b => {
+        b.lathe([{ z: -0.05, x: 0.13, y: 0.1 }, { z: 0.02, x: 0.15, y: 0.112 }, { z: 0.12, x: 0.185, y: 0.128 }, { z: 0.24, x: 0.212, y: 0.14 }, { z: 0.32, x: 0.2, y: 0.13 }, { z: 0.38, x: 0.13, y: 0.105 }, { z: 0.42, x: 0.09, y: 0.085 }], S, K, 22, (r, a, k) => (k >= 3 && sin(a) < 0.45) ? P : null);
+        b.lathe([{ z: 0.36, x: 0.15, y: 0.14 }, { z: 0.38, x: 0.165, y: 0.155 }, { z: 0.42, x: 0.165, y: 0.155 }, { z: 0.44, x: 0.14, y: 0.13 }], D, LM.METAL, 20);
+        b.box(-0.1, 0.105, 0.1, 0.2, 0.06, 0.13, D, LM.PAINT, 0.02); b.box(-0.075, 0.155, 0.17, 0.05, 0.02, 0.035, C.cyan, LM.GLOW, 0.005); b.box(-0.01, 0.155, 0.17, 0.03, 0.02, 0.035, C.red, LM.GLOW, 0.005); b.box(-0.075, 0.155, 0.12, 0.13, 0.015, 0.03, C.cream, LM.PAINT, 0.005);
+        [-1, 1].forEach(s => { b.pipe([[s * 0.13, 0.13, 0.08], [s * 0.15, 0.142, 0.22], [s * 0.145, 0.09, 0.355], [s * 0.14, -0.05, 0.37]], 0.022, D, LM.PAINT, 8); });
+        // batoh
+        b.box(-0.165, -0.29, 0.02, 0.33, 0.17, 0.34, P, LM.PAINT, 0.05); b.box(-0.11, -0.315, 0.09, 0.22, 0.04, 0.16, D, LM.METAL, 0.02); b.box(-0.03, -0.325, 0.2, 0.06, 0.02, 0.03, C.lamp.map(k => k * 0.5), LM.GLOW, 0.005);
+        [-1, 1].forEach(s => b.lathe([{ z: 0, x: 0.03 }, { z: 0.02, x: 0.052 }, { z: 0.3, x: 0.052 }, { z: 0.34, x: 0.03 }].map(r => ({ ...r, ox: s * 0.19, oy: -0.21 })), C.cream, LM.METAL, 12, r => r.z > 0.01 && r.z < 0.1 ? null : null));
+        [-1, 1].forEach(s => b.pipe([[s * 0.19, -0.21, 0.34], [s * 0.2, -0.16, 0.41], [s * 0.13, -0.08, 0.42]], 0.018, D, LM.PAINT, 6)); }),
+      // přilba: hledí je z téže koule, jen se liší barva; obroučka navrch
+      head: part(b => {
+        const r = 0.172, ring = Array.from({ length: 15 }, (_, i) => { const a = -1.15 + 2.7 * i / 14; return { z: 0.14 + sin(a) * r * 1.04, x: Math.max(0.001, cos(a) * r), y: Math.max(0.001, cos(a) * r * 1.1), oy: 0.012 }; });
+        b.lathe(ring, S, LM.PAINT, 30, (q, a) => { const f = sin(a), z = q.z - 0.14; if (f > 0.42 && z > -0.1 && z < 0.085) return [0.32, 0.15, 0.035, LM.GLASS]; if (abs(cos(a)) < 0.2 && f < 0.5 || (abs(cos(a)) < 0.2 && z > 0.1)) return A; return null; });
+        const rim = Array.from({ length: 25 }, (_, i) => { const g = i / 24 * PI * 2, h = cos(g) * 1.16, z = sin(g) * 0.092 - 0.006, k = Math.sqrt(Math.max(0, 1 - pow(z / (r * 1.04), 2))) * r * 1.015; return [sin(h) * k, 0.012 + cos(h) * k * 1.1, 0.14 + z]; }); b.pipe(rim, 0.013, D, LM.METAL, 6);
+        [-1, 1].forEach(s => { b.pipe([[s * 0.15, 0, 0.13], [s * 0.198, 0, 0.13]], 0.055, P, LM.METAL, 14); b.pipe([[s * 0.198, 0, 0.13], [s * 0.205, 0, 0.13]], 0.03, C.cream, LM.METAL, 10); });
+        b.pipe([[0.19, -0.02, 0.16], [0.2, -0.05, 0.34]], 0.008, D, LM.METAL, 6); b.ball(0.2, -0.05, 0.345, 0.014, 0.014, 0.014, C.red, LM.GLOW, 8); }),
+      upper: limb(BODY.upper, 0.075, 0.068, 0.055, S, (r, a, k) => k < 5 && k > 0 ? P : null), fore: limb(BODY.fore, 0.058, 0.06, 0.046, S, (r, a, k) => k > 7 ? D : null),
+      hand: part(b => { b.lathe([{ z: 0.03, x: 0.04 }, { z: 0.01, x: 0.052, y: 0.05 }, { z: -0.03, x: 0.045, y: 0.05 }, { z: -0.09, x: 0.032, y: 0.055, oy: 0.012 }, { z: -0.125, x: 0.022, y: 0.04, oy: 0.025 }, { z: -0.135, x: 0.01, y: 0.02, oy: 0.03 }], D, K, 12); b.ball(0, 0.05, -0.04, 0.019, 0.022, 0.042, D, K, 8); }),
+      thigh: limb(BODY.thigh, 0.098, 0.09, 0.068, S), shin: part(b => {
+        b.lathe([{ z: 0.055, x: 0.03 }, { z: 0.03, x: 0.058 }, { z: 0, x: 0.07 }, { z: -0.1, x: 0.07 }, { z: -0.18, x: 0.076, oy: -0.008 }, { z: -0.26, x: 0.07 }, { z: -0.27, x: 0.082 }, { z: -0.31, x: 0.086 }, { z: -0.4, x: 0.075 }, { z: -0.45, x: 0.06 }], S, K, 14, (r, a, k) => k >= 5 ? D : null);
+        b.lathe([{ z: -0.09, x: 0.02, y: 0.012 }, { z: -0.07, x: 0.05, y: 0.024 }, { z: 0.02, x: 0.055, y: 0.028 }, { z: 0.05, x: 0.03, y: 0.015 }].map(r => ({ ...r, oy: 0.062 })), P, LM.PAINT, 12); }),
+      foot: part(b => { b.lathe([{ z: -0.09, x: 0.056, y: 0.135, oy: 0.055, q: 0.75 }, { z: -0.055, x: 0.06, y: 0.14, oy: 0.055, q: 0.75 }], C.rubber, LM.PAINT, 18); b.lathe([{ z: -0.056, x: 0.055, y: 0.132, oy: 0.055, q: 0.8 }, { z: -0.02, x: 0.056, y: 0.12, oy: 0.045 }, { z: 0.02, x: 0.055, y: 0.085, oy: 0.015 }, { z: 0.06, x: 0.055, y: 0.06 }], D, K, 18); b.box(-0.05, 0.12, -0.05, 0.1, 0.05, 0.035, C.steel, LM.METAL, 0.015); }),
+      collar: part(b => b.lathe([{ z: -0.05, x: 0.13, y: 0.115 }, { z: -0.03, x: 0.175, y: 0.16 }, { z: 0.01, x: 0.18, y: 0.165 }, { z: 0.045, x: 0.15, y: 0.14 }, { z: 0.05, x: 0.12, y: 0.11 }], C.coral, K, 20)),
+      cloth: part(b => b.lathe([{ z: 0.015, x: 0.075, y: 0.014 }, { z: -0.5, x: 0.08, y: 0.016 }, { z: -1.02, x: 0.075, y: 0.014 }], C.coral, K, 12)),
+    };
+  }
+
+  return { room, outside, rock, meteor, ship, footprint, pilot, BODY, LIGHTS, BLOCK, ROOM, C };
+})();

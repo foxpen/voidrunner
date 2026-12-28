@@ -109,6 +109,8 @@ const Upgrades = (() => {
       if ((c.minRound || 1) > round) continue;
       if (ONE_TIME.has(c.stat) && ownedStats.has(c.stat)) continue;
       if (c.stat === 'dualFire'   && Weapons.dualFire) continue;
+      if (c.stat === 'repair'     && Player.lives >= Player.maxLives) continue;   // není co opravovat
+      if (c.stat === 'armor'      && Player.armorMax >= CFG.PLAYER.ARMOR_MAX) continue;
       if (c.stat === 'orbitCount' && !Weapons.equipped.includes('orbit'))  continue;
       if (c.stat === 'overdrive'  && Weapons.equipped.length < 2)          continue;
       pool.push(c);

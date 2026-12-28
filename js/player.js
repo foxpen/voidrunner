@@ -36,7 +36,7 @@ const Player = (() => {
     switch (id) {
       case 'hull':      stats.lives  += level; stats.maxLives += level; break;
       case 'engine':    stats.speed  *= Math.pow(1.09, level); break;
-      case 'armor':     stats.lives  += level; stats.maxLives += level; break;
+      case 'armor':     stats.armorMax = stats.armor = level; break;
       case 'scavenger': stats.scavengerLevel = level; break;
       case 'warhead':   stats.warheadBonus   = level; break;
     }
@@ -45,7 +45,8 @@ const Player = (() => {
   function resetStats() {
     // Base stats
     stats = { speed: p.SPEED, lives: 3, scoreMult: 1, permMagnet: false, dualFire: false, ship: 'fighter',
-              scavengerLevel: 0, warheadBonus: 0, critChance: 0.05, pickupRange: CFG.XP.PICKUP_RANGE };
+              scavengerLevel: 0, warheadBonus: 0, critChance: 0.05, pickupRange: CFG.XP.PICKUP_RANGE,
+              armor: 0, armorMax: 0, armorT: 0 };
 
     // Apply ship selection from onboarding
     const vr = Utils.loadJSON('vr_player', {});
@@ -68,12 +69,21 @@ const Player = (() => {
       case 'pickupRange': stats.pickupRange *= (1 + card.value); break;
       case 'shipSpeed':  stats.speed    *= (1 + card.value); break;
       case 'lives':      stats.lives    += card.value; stats.maxLives += card.value; break;
+      case 'armor':      stats.armorMax += card.value; stats.armor += card.value; break;
+      case 'repair':     stats.lives = Math.max(stats.lives, stats.maxLives); break;
       case 'scoreMult':  stats.scoreMult += card.value; break;
       case 'permMagnet': stats.permMagnet = true; break;
       case 'dualFire':   stats.dualFire  = true; break;
       case 'overdrive':  stats.speed *= 1.2; break;
       case 'critChance': stats.critChance = Math.min((stats.critChance || 0.05) + card.value, 0.80); break;
     }
+  }
+
+  // Pancéřová deska zachytí zásah místo života; desky se obnovují po jedné
+  function absorbHit() {
+    if (stats.armor < 1) return false;
+    stats.armor -= 1;
+    return true;
   }
 
   function update(W, H, moveVec, activePU, aim) {
@@ -103,6 +113,9 @@ const Player = (() => {
     }
 
     if (invincible > 0) invincible--;
+    if (stats.armor < stats.armorMax) {
+      if (++stats.armorT >= p.ARMOR_REGEN) { stats.armor++; stats.armorT = 0; }
+    } else stats.armorT = 0;
 
     // Trail
     const trailColor = activePU.speed > 0 ? '#7fcf9a'
@@ -380,6 +393,8 @@ const Player = (() => {
     get invincible() { return invincible; },
     get lives() { return stats.lives; },
     get maxLives() { return stats.maxLives || 3; },
+    get armor() { return stats.armor; }, get armorMax() { return stats.armorMax; },
+    get armorPct() { return stats.armorT / p.ARMOR_REGEN; },
     get scoreMult() { return stats.scoreMult; },
     get permMagnet() { return stats.permMagnet; },
     get dualFire() { return stats.dualFire; },
@@ -391,6 +406,6 @@ const Player = (() => {
     set invincible(v) { invincible = v; },
     set lives(v) { stats.lives = v; },
 
-    reset, resetStats, applyHangarBonus, applyUpgrade, update, draw, drawLivesHUD,
+    reset, resetStats, applyHangarBonus, applyUpgrade, absorbHit, update, draw, drawLivesHUD,
   };
 })();

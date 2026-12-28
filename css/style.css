@@ -618,3 +618,22 @@ body:has(#game-over-screen.visible) #ui-overlay { opacity: 0; }
 /* Zvuk a pauza patří do letu; v průvodci novou hrou by jen překážely */
 body:has(#onboarding-overlay.ob-visible) #audio-settings { display: none; }
 @media (max-width: 680px) { .ob-btn-back { top: calc(12px + env(safe-area-inset-top, 0px)); left: 14px; } }
+
+/* ─── HANGÁR, KDE SE CHODÍ ───────────────────────────────────────────────── */
+#lobby { display: none; }
+#lobby-ui { position: absolute; inset: 0; z-index: 12; display: none; pointer-events: none; font-family: var(--word); overflow: hidden; }
+#lobby-ui.on { display: block; }
+#lobby-ui.busy { visibility: hidden; }
+#lobby-ui button { pointer-events: auto; cursor: pointer; }
+.lb-back {
+  position: absolute; top: calc(16px + env(safe-area-inset-top, 0px)); left: 18px; min-height: 44px; padding: 8px 14px;
+  background: none; border: 0; color: var(--cream); font: 700 17px var(--word); text-shadow: 0 2px 4px #000;
+}
+.lb-back:hover { color: var(--amber); }
+.lb-help { position: absolute; bottom: 20px; left: 0; right: 0; text-align: center; font-size: 16px; color: var(--cream-dim); text-shadow: 0 1px 4px #000; }
+.lb-st {
+  position: absolute; left: 0; top: 0; min-height: 44px; padding: 8px 18px; white-space: nowrap; color: var(--cream);
+  background: none; border: 0 solid transparent; border-image: var(--p-petrol) 30 fill / 13px / 2px stretch; font: 700 17px var(--word);
+}
+.lb-st:hover, .lb-st.near { border-image-source: var(--p-hover); }
+#lobby-ui.look .lb-st, #lobby-ui.look .lb-help { display: none; }

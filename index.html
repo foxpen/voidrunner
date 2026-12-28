@@ -319,7 +319,7 @@
     // UPGRADES — open Hangar canvas overlay
     document.getElementById('btn-hangar-menu').addEventListener('click', () => {
       document.getElementById('start-screen').classList.add('hidden');
-      Hangar.show(() => {
+      Lobby.show(() => {
         document.getElementById('start-screen').classList.remove('hidden');
       });
     });
@@ -368,6 +368,8 @@
 <script src="js/gfx-models.js"></script>
 <script src="js/gfx-shaders.js"></script>
 <script src="js/gfx.js"></script>
+<script src="js/lobby-models.js"></script>
+<script src="js/lobby.js"></script>
 <script src="js/game.js"></script>
 <script src="js/onboarding.js"></script>
 <script>
@@ -375,7 +377,7 @@
     document.getElementById('btn-hangar').blur();
     const goScreen = document.getElementById('game-over-screen');
     goScreen.classList.remove('visible');
-    Hangar.show(() => {
+    Lobby.show(() => {
       goScreen.classList.add('visible');
     });
   }

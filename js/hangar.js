@@ -70,7 +70,7 @@ const Hangar = (() => {
       } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
         _hoverIdx = (_hoverIdx + 1) % CFG.HANGAR.length;
       } else if (e.key === 'Enter' || e.key === ' ') {
-        _tryBuy(_hoverIdx);
+        if (!e.repeat) _tryBuy(_hoverIdx);   // držený Enter nesmí nakupovat
       } else if (e.key === 'Escape' || e.key === 'h' || e.key === 'H') {
         hide();
       }

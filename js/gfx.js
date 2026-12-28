@@ -546,7 +546,7 @@ const GFX = (() => {
     gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uPx, 1 / bw, 1 / bh); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uKick, kick); gl.uniform1f(u.uInk, 1.25 * bw / w); gl.uniform1f(u.uDim, 1); gl.uniform1f(u.uDof, tier > 1 ? 4.5 * bw / w : 0);
     gl.uniform4f(u.uHit, hit.x * cam.k + cam.x, hit.y * cam.k + cam.y, hit.r, hit.a > 0.03 ? hit.a : 0); quad();
     gl.bindVertexArray(null);
-    watch();
+    if (camera && camera.still) prev = performance.now() - 1e4; else watch();   // hangár kreslí okno jen občas, to není sekání
   }
 
   // ── Hlídač plynulosti: když se nestíhá, ubere kvalitu (nikdy ji sám nepřidá) ──
