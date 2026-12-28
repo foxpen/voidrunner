@@ -11,7 +11,7 @@ const Flight = (() => {
   let jt = -1, stars = [], stretch = 0, white = 0, swapped = false;   // hyperskok po bossovi: jt = snímek, -1 = neběží
   const ship = { side: false, Z: 0, X: 0, Y: 0, vx: 0, vy: 0, bank: 0 }, cam = { X: 0, Y: 0 }, aim = { X: 0, Y: 0, x: 0, y: 0 };
 
-  function reset() { if (jt >= 0) Audio.hush(); on = live = done = swapped = false; view = 0; jt = -1; st = ''; stretch = white = ship.Z = 0; ship.side = false; stars = []; rocks = []; gates = []; bolts = []; }
+  function reset() { if (jt >= 0) { Audio.hush(); Audio.jumpMusic(null); } on = live = done = swapped = false; view = 0; jt = -1; st = ''; stretch = white = ship.Z = 0; ship.side = false; stars = []; rocks = []; gates = []; bolts = []; }
 
   function begin() {
     reset(); on = true; t = dist = passed = seen = 0; V = C.SPEED * 0.4; next = 500; gateAt = C.GATE * 0.8; fire = 0;
@@ -25,14 +25,14 @@ const Flight = (() => {
   function jump(tunnel) {
     reset(); on = true; jt = 0; st = 'calm'; hyper = tunnel; dust = []; V = 0; view = 0; dist = 0; stab = 1; _center();
     stars = Array.from({ length: 300 }, () => ({ a: Math.random() * Math.PI * 2, r: 0.05 + Math.random() ** 0.7 * 1.1, v: 0.5 + Math.random(), x: Math.random(), y: Math.random(), w: 0.45 + Math.random() ** 4 * 3.4, c: Math.random() < 0.6 ? '#eef8ff' : Math.random() < 0.6 ? '#9fdcec' : '#ffe2ae' }));
-    Audio.sfx('calm');
+    Audio.sfx('calm'); Audio.jumpMusic(0.15);
   }
   function _center() { ship.X = ship.Y = ship.Z = ship.vx = ship.vy = ship.bank = 0; ship.side = false; cam.X = 0; cam.Y = -C.ABOVE; aim.X = aim.Y = 0; }
   function _to(s) { st = s; jt = 0; }
   const SHIP_T = () => J.COUNT * J.TICK - (GFX.on ? J.HELM : 0);   // jak dlouhá část odpočtu je na lodi
   // V klidu po bossovi se přeskočit nedá: hráč ještě kliká z boje
   function skip() { if (st === 'lock' && jt > 20 || st === 'count' || st === 'helm' && jt > 12) _go(); }
-  function _go() { _to('go'); view = 1; Audio.hush(); Audio.sfx('jump'); }
+  function _go() { _to('go'); view = 1; Audio.hush(); Audio.jumpMusic(0.84); Audio.sfx('jump'); }
   // Kolik zbývá na odpočtu, 0 = neběží
   function _left() { return Math.max(0, Math.ceil(_rest() / J.TICK)); }
   function _rest() { return st === 'count' ? J.COUNT * J.TICK - jt : st === 'helm' ? J.HELM - jt : 0; }
@@ -48,10 +48,11 @@ const Flight = (() => {
   function _jumpStep() {
     const r = (a, b) => Utils.clamp((jt - a) / (b - a), 0, 1), calm = _calmCamera ? 0.2 : 1; jt++;
     let goal = 0;
+    if ((st === 'count' || st === 'helm') && jt % 30 === 0) Audio.jumpMusic(0.48 + 0.34 * (1 - _rest() / (J.COUNT * J.TICK)));   // hudba houstne s odpočtem
     if (Input.pad && Input.pad.a) skip();
     if (st === 'calm') {   // střih přes černou na loď v dálce
       if (jt >= 18) { view = 1; _wide((jt - 18) / (J.CALM + J.LOCK)); }
-      if (jt >= J.CALM) { _to('lock'); Audio.sfx('lock'); Audio.say('Jump point located.'); }
+      if (jt >= J.CALM) { _to('lock'); Audio.jumpMusic(0.32); Audio.sfx('lock'); Audio.say('Jump point located.'); }
     } else if (st === 'lock') {
       _wide((J.CALM - 18 + jt) / (J.CALM + J.LOCK));
       if (jt === Math.round(J.LOCK * 0.5)) Audio.say('Initiating jump sequence.');
@@ -94,11 +95,12 @@ const Flight = (() => {
   function _enter() {
     _to('tunnel'); _center(); stretch = 0; hold = 0; stab = 1; view = 1; white = 1; dist = 0; gateAt = 1900; V = HY.SPEED; passed = 0;
     if (!_calmCamera) { shakeTime = 14; shakeIntensity = 6; }
+    Audio.jumpMusic(1, true);
     UI.showNotify('STAY IN THE MIDDLE OF THE TUNNEL', '#f2d488');
   }
   function _land() {
     if (hyper && stab > 0) { crystalsThisRun += HY.CRYSTALS; UI.showNotify(`NEW SYSTEM: +${HY.CRYSTALS} CRYSTALS`, '#7fcf9a'); }
-    _to('out'); _center(); rocks = []; gates = []; live = false; swapped = true; white = 1; Audio.sfx('blink');
+    _to('out'); _center(); rocks = []; gates = []; live = false; swapped = true; white = 1; Audio.jumpMusic(0.3); Audio.sfx('blink');
     if (!_calmCamera) { shakeTime = 16; shakeIntensity = 7; }
   }
 

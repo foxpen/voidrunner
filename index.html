@@ -339,6 +339,7 @@
       document.getElementById('start-screen').classList.add('hidden');
       Onboarding.start(() => {
         refreshMenu();
+        Wreck.set(false);   // nový pilot dostane novou loď
         startGame();
       });
     });
@@ -346,7 +347,7 @@
     // POKRAČOVAT
     _btnCont.addEventListener('click', () => {
       _btnCont.blur();
-      startGame();
+      takeOff();
     });
 
     // UPGRADES — open Hangar canvas overlay
@@ -416,13 +417,14 @@
     const goScreen = document.getElementById('game-over-screen');
     goScreen.classList.remove('visible');
     Lobby.show(() => {
+      UI.retryLabel();
       goScreen.classList.add('visible');
     });
   }
 
   document.getElementById('btn-retry').addEventListener('click', e => {
     e.currentTarget.blur();
-    startGame();
+    takeOff();
   });
 
   function _tiltLabel() {

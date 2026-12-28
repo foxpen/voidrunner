@@ -72,6 +72,7 @@ const UI = (() => {
         <b>${Math.round(d).toLocaleString('en-US')}</b></div>`;
     }).join('');
 
+    retryLabel();
     newRecord.textContent  = r.isNew ? '★ NEW RECORD ★' : '';
     highVal.textContent    = r.highScore;
     setTimeout(() => {
@@ -82,6 +83,8 @@ const UI = (() => {
       gameOverScreen.classList.add('visible');
     }, 600);
   }
+
+  function retryLabel() { document.getElementById('btn-retry').textContent = Wreck.on && Lobby.works ? 'REPAIR SHIP' : 'PLAY AGAIN'; }
 
   function updateScore(score) {
     if (scoreVal) scoreVal.textContent = score;
@@ -335,6 +338,6 @@ const UI = (() => {
     showGame, showMenu, showGameOver, updateScore, updateHighScore,
     updateRound, updateBossBar, hideBossBar, updatePowerups,
     showNotify, setGamepad, setCovered, drawIntermissionOverlay, drawLoadoutHUD, drawCountdownOverlay,
-    drawSynergiesHUD, updateLeaderboard,
+    drawSynergiesHUD, updateLeaderboard, retryLabel,
   };
 })();

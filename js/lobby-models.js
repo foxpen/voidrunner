@@ -290,6 +290,34 @@ const LobbyModels = (() => {
     const extra = b.done(), all = new Float32Array(out.length + extra.length); all.set(out); all.set(extra, out.length); return all;
   }
 
+  // Utržené křídlo: loď se rozřízne šikmou rovinou, díl za řezem se kreslí zvlášť
+  const CUT = { scout: 1.12, fighter: 1.42, tank: 1.62 };
+  function split(id, m) {
+    const c = CUT[id], side = p => p[0] + 0.2 * (p[1] - 0.8) + 0.12 * (p[2] - 1.4) - c, A = [], B = [];
+    for (let i = 0; i < m.length; i += 30) {
+      const t = [0, 10, 20].map(k => Array.from(m.subarray(i + k, i + k + 10))), d = t.map(side);
+      if (d.every(k => k <= 0)) { A.push(...t.flat()); continue; } if (d.every(k => k > 0)) { B.push(...t.flat()); continue; }
+      [[A, -1], [B, 1]].forEach(([o, q]) => {
+        const v = []; for (let k = 0; k < 3; k++) { const a = t[k], b = t[(k + 1) % 3], x = d[k] * q, y = d[(k + 1) % 3] * q; if (x > 0) v.push(a); if ((x > 0) !== (y > 0)) { const f = x / (x - y); v.push(a.map((e, j) => j === 9 ? e : e + (b[j] - e) * f)); } }
+        for (let k = 1; k + 1 < v.length; k++) o.push(...v[0], ...v[k], ...v[k + 1]);
+      });
+    }
+    const lo = [9, 9, 9], hi = [-9, -9, -9]; for (let i = 0; i < B.length; i += 10) for (let k = 0; k < 3; k++) { lo[k] = min(lo[k], B[i + k]); hi[k] = max(hi[k], B[i + k]); }
+    return { body: new Float32Array(A), wing: new Float32Array(B), mid: lo.map((k, i) => (k + hi[i]) / 2), low: (hi[2] - lo[2]) / 2, half: [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2], cut: c, joint: [c - 0.2 * (lo[1] - 0.8), lo[1], 1.42], end: hi[1] };
+  }
+  // Co kouká z trupu, když křídlo chybí: ohnuté výztuhy a přetržené kabely
+  function stump() {
+    const b = mesh(); for (let i = 0; i < 5; i++) { const y = -0.42 + i * 0.2, l = 0.2 + 0.16 * ((i * 37) % 5) / 4; b.pipe([[-0.12, y, 0], [l * 0.6, y + 0.02, 0.01], [l, y + 0.07 * (i % 2 ? 1 : -1), -0.09 - 0.05 * (i % 3)]], 0.026, C.steel, LM.METAL, 6); }
+    [[-0.3, C.coral], [0.02, C.amber], [0.24, C.dark]].forEach(([y, c], i) => b.hose([[-0.1, y, 0], [0.18, y + 0.03, -0.02], [0.3, y + 0.05, -0.2], [0.24 + i * 0.05, y, -0.42 - i * 0.07]], 0.017, c, LM.PAINT, 6)); return b.done();
+  }
+  // Kusy pláště rozházené pod lodí
+  function debris() {
+    const b = mesh(), r = k => { const v = sin(k * 127.1) * 43758.5; return v - Math.floor(v); };
+    for (let i = 0; i < 26; i++) { const a = r(i) * 2.6 - 1.5, d = 1.3 + r(i + 40) * 2.2, x = 0.7 + cos(a) * d, y = sin(a) * d - 0.4, s = 0.05 + 0.15 * r(i + 80) ** 2, t = r(i + 9) * 6; b.face([[x + cos(t) * s * 2, y + sin(t) * s * 2, 0.02], [x + cos(t + 1.9) * s, y + sin(t + 1.9) * s, 0.03 + s * 0.8], [x + cos(t + 3.3) * s * 1.6, y + sin(t + 3.3) * s * 1.6, 0.02], [x + cos(t + 4.7) * s, y + sin(t + 4.7) * s, 0.015]], i % 3 ? C.steel : C.cream, LM.METAL, [x, y, -1]); }
+    return b.done();
+  }
+  function hoist() { const b = mesh(); b.pipe([[0, 0, 0.42], [0, 0, 9]], 0.022, C.steel, LM.METAL, 6); [[-0.4, -0.35], [0.4, -0.35], [0, 0.5]].forEach(([x, y]) => b.pipe([[0, 0, 0.46], [x, y, 0.06]], 0.016, C.steel, LM.METAL, 6)); b.box(-0.09, -0.09, 0.4, 0.18, 0.18, 0.16, C.amber, LM.METAL, 0.03); return b.done(); }
+
   // Trofej: boss z herních dílů, postavený na výšku a zmenšený na metr a půl. Neporažený je jen černá silueta.
   function trophy(kind, won) {
     const v = [], skin = [0.05, 0.12, 0.14], pal = { cruiser: [0.95, 0.42, 0.08], crystal: [0.15, 0.75, 0.65], guardian: [1.1, 0.34, 0.08] }[kind];
@@ -371,5 +399,5 @@ const LobbyModels = (() => {
     };
   }
 
-  return { room, outside, rock, meteor, ship, footprint, trophy, halo, torch, pilot, TROPHY, BODY, LIGHTS, BLOCK, ROOM, C };
+  return { split, stump, hoist, debris, room, outside, rock, meteor, ship, footprint, trophy, halo, torch, pilot, TROPHY, BODY, LIGHTS, BLOCK, ROOM, C };
 })();

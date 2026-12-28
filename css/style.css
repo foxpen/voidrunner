@@ -649,7 +649,10 @@ body:has(#onboarding-overlay.ob-visible) #audio-settings { display: none; }
   background: none; border: 0 solid transparent; border-image: var(--p-petrol) 30 fill / 13px / 2px stretch; font: 700 17px var(--word);
 }
 .lb-st:hover, .lb-st.near { border-image-source: var(--p-hover); }
-#lobby-ui.look .lb-st, #lobby-ui.look .lb-help { display: none; }
+#lobby-ui.look .lb-st, #lobby-ui.look .lb-help, #lobby-ui.fixing .lb-st, #lobby-ui.fixing .lb-help { display: none; }
+.lb-fix { display: none; position: absolute; left: 50%; bottom: calc(34px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(340px, 80vw); text-align: center; color: var(--cream); text-shadow: 0 1px 4px #000; font: 700 20px var(--word); }
+#lobby-ui.fixing .lb-fix { display: block; }
+.lb-fix i { display: block; height: 10px; margin-top: 10px; background: #1b1f24; border: 2px solid #3b424b; border-radius: 4px; } .lb-fix u { display: block; height: 100%; background: var(--amber); }
 
 /* Výběr lodi, trofeje a řeč posádky */
 .lb-panel { display: none; position: absolute; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(880px, calc(100vw - 24px)); padding: 16px 20px 18px; pointer-events: auto; color: var(--cream); text-align: center; border: 0 solid transparent; border-image: var(--p-petrol) 30 fill / 13px / 2px stretch; }

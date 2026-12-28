@@ -124,6 +124,20 @@ document.addEventListener('keydown',     _initAudioOnGesture, { once: true });
 document.addEventListener('pointerdown', _initAudioOnGesture, { once: true });
 
 // ─── START GAME ────────────────────────────────────────────────────────────
+// Po smrti je loď rozbitá, dokud ji pilot v hangáru zdarma neopraví. Pamatuje se i po zavření hry.
+const Wreck = {
+  on: !!Utils.loadJSON('vr_wreck', 0),
+  set(v) { this.on = !!v; try { if (v) localStorage.setItem('vr_wreck', '1'); else localStorage.removeItem('vr_wreck'); } catch (e) { /* soukromý režim */ } },
+};
+// Hráč chce letět: s rozbitou lodí jde nejdřív do hangáru. Bez 3D hangáru se loď opraví sama.
+function takeOff() {
+  if (Wreck.on && !Lobby.works) Wreck.set(false);
+  if (!Wreck.on) return startGame();
+  const scr = state === STATE.DEAD ? document.getElementById('game-over-screen') : document.getElementById('start-screen'), over = state === STATE.DEAD;
+  if (over) scr.classList.remove('visible'); else scr.classList.add('hidden');
+  Lobby.show(() => { if (over) { UI.retryLabel(); scr.classList.add('visible'); } else scr.classList.remove('hidden'); });
+}
+
 function startGame() {
   state = STATE.PLAYING;
   Input.resetAim(); _look.x = _look.y = 0;
@@ -244,7 +258,7 @@ function goToMenu() {
 }
 
 function die() {
-  state = STATE.DEAD;
+  state = STATE.DEAD; Wreck.set(true);
   Audio.sfx('death');
   setTimeout(() => { if (state === STATE.DEAD) Audio.stopMusic(); }, 800);
   Particles.spawn(Player.x, Player.y, '#e2604c', 50);
@@ -1142,7 +1156,7 @@ function _stepGame() {
   // Z menu jen když je opravdu vidět (ne pod onboardingem).
   if (Input.isStartPressed() && !Hangar.showing && !Lobby.showing) {
     const menuVisible = !document.getElementById('start-screen').classList.contains('hidden');
-    if ((state === STATE.MENU && menuVisible) || (state === STATE.DEAD && deadFrames > 45)) startGame();
+    if ((state === STATE.MENU && menuVisible) || (state === STATE.DEAD && deadFrames > 45)) takeOff();
   }
 
   if (slowmo > 0) {

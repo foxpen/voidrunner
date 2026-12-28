@@ -161,6 +161,7 @@ const Audio = (() => {
   // ── Výběr soundtracku ──
   let _preview = 0;
   function _switchTo(id) {
+    if (warpBack !== null) { warpBack = id; return; }     // během skoku jen zapamatovat, co hrát potom
     if (id === track && session) return;
     const i = intensity, d = danger, was = !!session;
     if (was) stopMusic();
@@ -187,7 +188,7 @@ const Audio = (() => {
 
   // Ztlumení hudby pod mluveným slovem
   function voiceDuck(on) {
-    if (musicBus && ctx) musicBus.gain.setTargetAtTime(on ? 0.2 : 0.55, ctx.currentTime, on ? 0.15 : 0.5);
+    if (musicBus && ctx) musicBus.gain.setTargetAtTime(on ? (warpBack !== null ? 0.4 : 0.2) : 0.55, ctx.currentTime, on ? 0.15 : 0.5);
   }
 
   function setSfx(enabled) { sfxEnabled = !!enabled; }
@@ -266,11 +267,33 @@ const Audio = (() => {
     },
   };
   const TRACK_IDS = Object.keys(TRACKS);
+  // Synthwave k hyperskoku. Ve výběru není: spustí se sám po bossovi a pak se vrátí hudba hráče.
+  TRACKS.warp = {
+    name: 'HYPERJUMP', bpm: [112, 112], bars: 1, gain: 1.5,
+    chords: _ch([[45, 57, 60, 64, 67], [41, 57, 60, 65, 67], [48, 55, 60, 64, 71], [43, 55, 59, 62, 69]]),
+    drone: [[55, 'sine', 0.55]],
+    pad: { wave: 'sawtooth', vol: 0.95, sub: 0, att: 0.18, lp: 500 },
+    layers: {
+      bass: [-1, 0.4, 'lowpass', 260, 5], arp: [0.26, 0.085, 'lowpass', 1500, 2], drums: [0.44, 0.95], tick: [0.56, 0.07, 'highpass', 7500],
+      snare: [0.62, 0.36, 'bandpass', 1500, 0.5], stab: [0.74, 0.085, 'lowpass', 3200, 1], lead: [0.86, 0.15, 'lowpass', 3800, 1], rise: [-1, 0.16, 'bandpass', 800, 1.6],
+    },
+    play: _playWarp,
+  };
   let choice = 'organ';     // volba hráče: id skladby, nebo 'mix' = střídat
   let track  = 'organ';     // co hraje
   try { const c = localStorage.getItem('vr_track'); if (c === 'mix' || TRACKS[c]) choice = c; } catch (e) { /* soukromý režim */ }
   const _other = () => { const l = TRACK_IDS.filter(k => k !== track); return l[Math.random() * l.length | 0]; };
   track = choice === 'mix' ? TRACK_IDS[Math.random() * TRACK_IDS.length | 0] : choice;
+
+  // Hudba skoku: level 0–1 určuje, kolik vrstev hraje; null = vrátit skladbu hráče; hit = refrén začne přesně teď
+  let warpBack = null, warpLvl = 0;
+  const _goal = () => warpBack !== null ? warpLvl : intensity;
+  function jumpMusic(level, hit) {
+    if (level === null) { if (warpBack === null) return; const b = warpBack; warpBack = null; _lowpass(); _switchTo(b); return; }
+    warpLvl = level;
+    if (warpBack === null) { const b = track; _switchTo('warp'); warpBack = b; _lowpass(); if (session) session.lvl = level; }
+    if (hit && session && ctx) { const s = session; s.lvl = level; s.step = 0; s.bar = s.chordNo = -1; s.next = ctx.currentTime + 0.03; s.crash = true; }
+  }
 
   let session = null;       // právě hrající hudba; každá má vlastní uzly
   let sessionsAlive = 0;    // včetně doznívajících
@@ -310,7 +333,7 @@ const Audio = (() => {
     const s = session = {
       T, out: _gain(0), level: _gain(0.85 * T.gain), live: new Set(), fixed: [], layers: {},
       stopped: false, chord: null, chordNo: -1, bar: -1,
-      step: 0, next: now + 0.1, dur: 60 / T.bpm[0] / 4, lvl: quick ? intensity : 0, timer: 0,
+      step: 0, next: now + 0.1, dur: 60 / T.bpm[0] / 4, lvl: quick ? _goal() : 0, timer: 0,
       padOut: null,
     };
     sessionsAlive++;
@@ -321,7 +344,7 @@ const Audio = (() => {
 
     for (const k in T.layers) { const [thr, vol, type, f, q] = T.layers[k]; _layer(s, k, thr, vol, type ? _filter(type, f, q) : null); }
     s.padOut = T.pad.lp ? _filter('lowpass', T.pad.lp, 0.6) : _gain(1);
-    s.padOut.connect(s.out); s.fixed.push(s.padOut);
+    s.pump = _gain(1); s.padOut.connect(s.pump); s.pump.connect(s.out); s.fixed.push(s.padOut, s.pump);
 
     _startDrone(s);
     _tick();
@@ -408,8 +431,8 @@ const Audio = (() => {
 
   function _step(s, step, t) {
     // vyhlazení intenzity (~1.5 s)
-    s.lvl += (intensity - s.lvl) * (1 - Math.exp(-s.dur / 0.9));
-    if (Math.abs(intensity - s.lvl) < 0.004) s.lvl = intensity;
+    s.lvl += (_goal() - s.lvl) * (1 - Math.exp(-s.dur / 0.9));
+    if (Math.abs(_goal() - s.lvl) < 0.004) s.lvl = _goal();
 
     const bar = Math.floor(step / BAR), pos = step % BAR;
     if (bar !== s.bar) {                       // tempo se mění jen na začátku taktu
@@ -439,7 +462,7 @@ const Audio = (() => {
       d: (f0, f1, dur, vel) => _drum(s, t, f0, f1, dur, vel),
     });
 
-    if (danger && pos % 8 === 0) {             // pomalý tlukot: buch-buch
+    if (danger && warpBack === null && pos % 8 === 0) {             // pomalý tlukot: buch-buch
       _heart(s, t, 1); _heart(s, t + 0.24, 0.65);
     }
   }
@@ -568,6 +591,34 @@ const Audio = (() => {
     if (act('stab') && bar % 2 === 0 && (pos === 0 || pos === 3 || pos === 6)) ch.slice(1).forEach(f => n('stab', 'sawtooth', f, D * 1.3, 0.7, 0.005));
   }
 
+  // ── HYPERSKOK: synthwave. Válející se oktávový bas, kopák na každou dobu, velký virbl, melodie v tunelu ──
+  const WARP_LEAD = (() => {
+    const m = {}, put = (bar, l) => l.forEach(([p, n, d]) => { m[bar * 16 + p] = [_hz(n), d]; });
+    put(0, [[0, 76, 6], [6, 72, 6], [12, 74, 4]]); put(1, [[0, 76, 6], [6, 77, 6], [12, 76, 4]]); put(2, [[0, 79, 6], [6, 76, 6], [12, 72, 4]]); put(3, [[0, 74, 10], [10, 71, 6]]);
+    put(4, [[0, 76, 6], [6, 81, 6], [12, 79, 4]]); put(5, [[0, 77, 6], [6, 76, 6], [12, 72, 4]]); put(6, [[0, 79, 6], [6, 84, 6], [12, 83, 4]]); put(7, [[0, 83, 6], [6, 79, 10]]);
+    return m;
+  })();
+  function _playWarp({ s, step, pos, t, bar, ch, act, n, h, d }) {
+    const D = s.dur, r = ch[0], k = s.lvl, side = [0.45, 0.8, 1, 0.9][pos % 4], F = s.layers;
+    // Filtry se s blížícím se skokem otevírají
+    s.padOut.frequency.setTargetAtTime(420 + 2600 * k * k, t, 0.12); F.bass.node.frequency.setTargetAtTime(170 + 780 * k, t, 0.05); F.arp.node.frequency.setTargetAtTime(700 + 3300 * k, t, 0.1);
+    if (act('drums') && pos % 4 === 0) s.pump.gain.setTargetAtTime(0.3, t, 0.01);   // akordy uhýbají kopáku
+    if (pos % 4 === 1) s.pump.gain.setTargetAtTime(1, t, 0.09);
+    if (s.crash) { s.crash = false; F.rise.node.frequency.setTargetAtTime(5200, t, 0.01); h('rise', 2.6, 1.6); F.rise.node.frequency.setTargetAtTime(900, t + 0.2, 0.7); d(150, 30, 1.1, 1); }
+    else if (k > 0.4 && k < 0.9 && pos % 8 === 0) { F.rise.node.frequency.setTargetAtTime(500 + 4200 * (k - 0.4), t, 0.3); h('rise', D * 9, (k - 0.4) * 1.3); }
+    if (k > 0.35 || pos % 2 === 0) { const f = pos % 4 === 2 || pos === 15 ? r * 2 : r; n('bass', 'sawtooth', f, D * 1.25, side, 0.004); n('bass', 'square', f * 1.005, D * 1.1, side * 0.45, 0.004); }
+    if (act('arp')) { const f = ch[1 + [0, 1, 2, 3, 2, 1, 3, 2][step % 8]] * (pos > 7 ? 2 : 1); n('arp', 'square', f * 2, D * 1.5, pos % 4 === 0 ? 1 : 0.6, 0.004); n('arp', 'square', f * 2, D * 1.3, 0.28, 0.004, D * 3); }
+    if (act('drums')) {
+      if (pos % 4 === 0) d(165, 45, 0.3, 1);
+      if (bar % 4 === 3 && pos >= 10 && act('snare')) d([230, 210, 185, 160, 135, 115][pos - 10], 62, 0.3, 0.75);   // přechod po tomech
+    }
+    if (act('snare') && (pos === 4 || pos === 12)) { h('snare', 0.34, 1); n('snare', 'triangle', 205, 0.18, 0.9, 0.002); }
+    if (act('tick')) h('tick', pos % 4 === 2 ? 0.12 : 0.03, pos % 4 === 2 ? 1 : 0.45);
+    if (act('stab') && (pos === 0 || pos === 3 || pos === 6)) ch.slice(1).forEach(f => { n('stab', 'sawtooth', f * 2, D * 2, 0.7, 0.006); n('stab', 'sawtooth', f * 2.012, D * 2, 0.6, 0.006); });
+    const m = WARP_LEAD[step % 128];
+    if (m && act('lead')) { [1, 1.006, 0.994].forEach((q, i) => n('lead', 'sawtooth', m[0] * q, D * m[1] * 1.15, i ? 0.5 : 0.75, 0.015)); n('lead', 'square', m[0] / 2, D * m[1], 0.3, 0.02); n('lead', 'sawtooth', m[0], D * m[1], 0.28, 0.02, D * 3); n('lead', 'sawtooth', m[0], D * m[1], 0.14, 0.02, D * 6); }
+  }
+
   function _env(p, t, a, peak, dur) {
     p.setValueAtTime(0, t);
     p.linearRampToValueAtTime(peak, t + a);
@@ -627,6 +678,10 @@ const Audio = (() => {
     on = !!on;
     if (!ctx || on === danger) return;
     danger = on;
+    _lowpass();
+  }
+  function _lowpass() {
+    if (!ctx) return; const on = danger && warpBack === null;
     dangerLP.frequency.cancelScheduledValues(ctx.currentTime);
     dangerLP.frequency.setTargetAtTime(on ? 480 : 18000, ctx.currentTime, on ? 0.35 : 0.6);
   }
@@ -1088,7 +1143,7 @@ const Audio = (() => {
 
   return {
     init, resume, suspend, startMusic, stopMusic, setIntensity, setDanger, sfx, say, hush, duck: voiceDuck,
-    setMusic, setSfx, setTrack, nextTrack,
+    setMusic, setSfx, setTrack, nextTrack, jumpMusic,
     get tracks() { return [...TRACK_IDS.map(id => ({ id, name: TRACKS[id].name, desc: TRACKS[id].desc })), { id: 'mix', name: 'SHUFFLE', desc: 'New music after every boss' }]; },
     get choice() { return choice; }, get track() { return track; },
     get playing()       { return !!session; },
