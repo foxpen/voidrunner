@@ -86,8 +86,13 @@ const Boss = (() => {
       face: Math.PI / 2,   // kam se dívá (úhel ve směru x→y)
     };
     bullets = [];
-    if (typeof Audio !== 'undefined') Audio.sfx('bossIntro');
+    if (typeof Audio !== 'undefined' && !GFX.on) Audio.sfx('bossIntro');   // ve 3D má příchod vlastní zvuky
   }
+
+  // Příchod: boss stojí uprostřed scény a kouká dolů, kamera obíhá kolem něj
+  function pose(size, x, y) { b.size = size; b.x = x; b.y = y; b.face = Math.PI / 2; b.vx = b.vy = 0; }
+  // Konec příchodu: boss je na svém místě a boj začíná
+  function arrive(W, H) { if (!active) return; b.size = b.targetSize; b.x = W / 2; b.y = H * 0.28; entryDone = true; attackTimer = 70; }
 
   function clear() {
     active   = false;
@@ -719,7 +724,7 @@ const Boss = (() => {
   }
 
   return {
-    spawn, clear, update, draw, shift,
+    spawn, pose, arrive, clear, update, draw, shift,
     checkPlayerBulletHit, asBossTarget, takeDamage,
     get active()   { return active; },
     get defeated() { return defeated; },

@@ -723,6 +723,16 @@ const Audio = (() => {
     charge:     { fn: _sfxCharge,     gap: 0.15,  max: 2, pri: 3 },
     beam:       { fn: _sfxBeam,       gap: 0.1,   max: 2, pri: 3 },
     bossIntro:  { fn: _sfxBossIntro,  gap: 0.5,   max: 1, pri: 3 },
+    // Příchody bossů (jména na „in“ umlčí přeskočení)
+    inRoar:     { fn: _sfxRoar,       gap: 0.5,   max: 1, pri: 3 },
+    inBreath:   { fn: _sfxBreath,     gap: 0.5,   max: 1, pri: 3 },
+    inRumble:   { fn: _sfxRumble,     gap: 0.5,   max: 1, pri: 3 },
+    inCreak:    { fn: _sfxCreak,      gap: 0.5,   max: 1, pri: 3 },
+    inInflate:  { fn: _sfxInflate,    gap: 0.5,   max: 1, pri: 3 },
+    inPop:      { fn: _sfxPop,        gap: 0.5,   max: 1, pri: 3 },
+    inSlash:    { fn: _sfxSlash,      gap: 0.5,   max: 1, pri: 3 },
+    inTear:     { fn: _sfxTear,       gap: 0.5,   max: 1, pri: 3 },
+    inSlam:     { fn: _sfxSlam,       gap: 0.5,   max: 1, pri: 3 },
     bossPhase:  { fn: _sfxBossPhase,  gap: 0.3,   max: 1, pri: 3 },
     bossDeath:  { fn: _sfxBossDeath,  gap: 0.5,   max: 1, pri: 3 },
     death:      { fn: _sfxDeath,      gap: 0.3,   max: 1, pri: 3 },
@@ -958,6 +968,67 @@ const Audio = (() => {
   }
 
   // Prasknutí pancíře + řev (saw rozkmitaná nízkým oscilátorem)
+  // ── PŘÍCHODY BOSSŮ ───────────────────────────────────────────────────
+  // Řev: chraplavý hluboký hlas, který se zlomí dolů
+  function _sfxRoar(v, t) {
+    _verb(v, 0.5);
+    const mod = ctx.createOscillator(), md = _gain(34);
+    mod.type = 'sawtooth'; mod.frequency.setValueAtTime(41, t); mod.frequency.linearRampToValueAtTime(23, t + 1.5);
+    mod.connect(md); _track(v, mod); v.nodes.push(md); mod.start(t); mod.stop(t + 1.75);
+    [[1, 380, 210, 0.5], [1.49, 900, 380, 0.3], [2.02, 1700, 700, 0.12]].forEach(([m, f0, f1, p]) => {
+      const o = _tone(v, 'sawtooth', 96 * m, 44 * m, t, 1.7, p, 0.16, { type: 'bandpass', f0, f1, q: 1.7 }); md.connect(o.frequency);
+    });
+    _tone(v, 'sine', 70, 33, t, 1.5, 0.5, 0.1);
+    _burst(v, 'brown', t, 1.6, 0.55, 0.16, { f0: 1500, f1: 200 });
+  }
+  function _sfxBreath(v, t) {   // pilot v helmě se nadechne a vydechne
+    _burst(v, 'white', t, 0.75, 0.085, 0.35, { type: 'bandpass', f0: 900, f1: 1700, q: 1.1 });
+    _burst(v, 'white', t + 0.85, 0.7, 0.075, 0.12, { type: 'bandpass', f0: 1100, f1: 480, q: 1.1 });
+    [0, 0.72].forEach(d => { _tone(v, 'sine', 62, 42, t + d, 0.16, 0.42, 0.008); _tone(v, 'sine', 54, 38, t + d + 0.2, 0.18, 0.3, 0.008); });
+  }
+  function _sfxRumble(v, t) {
+    _verb(v, 0.4);
+    [27.5, 41.2, 55.6].forEach((f, i) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 1.12, t + 2.6); _swell(v, o, t, 1.9, 3.3, [0.34, 0.2, 0.13][i], { f0: 120, f1: 420, sweep: 2, q: 1 }); });
+    const n = ctx.createBufferSource(); n.buffer = noise.brown; _swell(v, n, t, 1.8, 3.3, 0.6, { f0: 140, f1: 380 });
+  }
+  function _sfxCreak(v, t) {   // napíná se kůže prostoru
+    _verb(v, 0.5);
+    [0, 0.42, 0.8, 1.12, 1.38].forEach((d, i) => _tone(v, 'sawtooth', 74 + i * 9, 118 + i * 17, t + d, 0.34, 0.16, 0.05, { type: 'bandpass', f0: 420 + i * 120, f1: 900 + i * 160, q: 7 }));
+    const n = ctx.createBufferSource(); n.buffer = noise.brown; _swell(v, n, t, 1.6, 1.9, 0.5, { f0: 110, f1: 520 });
+  }
+  function _sfxInflate(v, t) {
+    _verb(v, 0.35);
+    const n = ctx.createBufferSource(); n.buffer = noise.white; _swell(v, n, t, 1.95, 2.1, 0.13, { type: 'bandpass', f0: 260, f1: 1500, q: 1.3 });
+    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(82, t); o.frequency.exponentialRampToValueAtTime(420, t + 2.05); _swell(v, o, t, 1.95, 2.1, 0.2, { f0: 300, f1: 1400 });
+    [1.2, 1.5, 1.72, 1.9].forEach(d => _tone(v, 'sawtooth', 640, 980, t + d, 0.1, 0.06, 0.02, { type: 'bandpass', f0: 1500, q: 8 }));
+  }
+  function _sfxPop(v, t) {
+    _verb(v, 0.6);
+    _burst(v, 'white', t, 0.09, 0.8, 0.001, { type: 'highpass', f0: 700 });
+    _boom(v, t, 0.9, 0.9);
+    _burst(v, 'crackle', t + 0.05, 1.2, 0.16, 0.05, { type: 'bandpass', f0: 3200, f1: 900, q: 0.7 });
+    [392, 587.3, 880].forEach((f, i) => _tone(v, 'sine', f, f * 0.98, t + 0.12 + i * 0.09, 1.5, 0.05, 0.2));
+  }
+  function _sfxSlash(v, t) {
+    _verb(v, 0.55);
+    _burst(v, 'white', t, 0.34, 0.5, 0.05, { type: 'bandpass', f0: 1400, f1: 7000, q: 1.6 });
+    _tone(v, 'sawtooth', 2100, 5200, t, 0.3, 0.07, 0.03, { type: 'highpass', f0: 1800 });
+    _tone(v, 'sine', 3300, 3180, t + 0.24, 1.1, 0.045, 0.01);
+    _tone(v, 'sine', 95, 30, t + 0.3, 0.9, 0.55, 0.004);
+  }
+  function _sfxTear(v, t) {
+    _verb(v, 0.4);
+    _burst(v, 'crackle', t, 1.25, 0.5, 0.2, { type: 'bandpass', f0: 700, f1: 2600, q: 0.7 });
+    _burst(v, 'brown', t, 1.4, 0.8, 0.3, { f0: 260, f1: 1100 });
+    _tone(v, 'sawtooth', 46, 88, t, 1.2, 0.4, 0.3, { f0: 180, f1: 800 });
+  }
+  function _sfxSlam(v, t) {   // úder při zastavení obrazu se jménem
+    _verb(v, 0.55);
+    _burst(v, 'white', t, 0.12, 0.55, 0.001, { type: 'highpass', f0: 1200 });
+    _tone(v, 'sine', 120, 31, t, 0.9, 0.85, 0.003);
+    [55, 82.4, 110.3, 164.8].forEach(f => _tone(v, 'sawtooth', f, f * 0.985, t, 1.3, 0.13, 0.006, { f0: 1900, f1: 260 }));
+  }
+
   function _sfxBossPhase(v, t) {
     _verb(v, 0.35);
     _duckMusic(0.45, 0.6);
@@ -1089,7 +1160,7 @@ const Audio = (() => {
   // Konec odpočtu: umlčí hlas i rozběh motoru
   function hush() {
     try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
-    voices.filter(v => v.type === 'spool' || v.type === 'calm').forEach(_kill);
+    voices.filter(v => v.type === 'spool' || v.type === 'calm' || v.type.startsWith('in')).forEach(_kill);
   }
 
   function _sfxDash(v, t) {

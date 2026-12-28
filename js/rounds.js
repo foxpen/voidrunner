@@ -74,6 +74,7 @@ const Rounds = (() => {
     Boss.spawn(W, H, kind);
     Enemies.clear();
     Hazards.clear();
+    Arrival.start(kind);   // filmový příchod, boj začne až po něm
   }
 
   function tick(W, H) {

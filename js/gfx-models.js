@@ -328,12 +328,15 @@ const Models = (() => {
           return [s * (0.2 + u * 1.42), y, 0.2 * (1 - u) * Math.sin(Math.PI * Math.min(1, w * 0.9 + 0.12)) + 0.05 * u + 0.022 * Math.sin(w * 26) * (1 - u)];
         }, 22, 14, (u, w) => w > 0.55 || u > 0.72 ? M.ACCENT : M.HULL);
         // Hlavové laloky kolem tlamy
-        b.body([{ y: -0.62, w: 0.13, x: s * 0.27 }, { y: -0.88, w: 0.11, x: s * 0.36 }, { y: -1.12, w: 0.075, x: s * 0.31, z: 0.04 }, { y: -1.26, w: 0.01, x: s * 0.2, z: 0.05 }], M.HULL, { n: 12 });
+        // Hladké srpy kolem oka, stejný materiál jako tělo
+        b.body([{ y: -0.42, w: 0.10, x: s * 0.27 }, { y: -0.7, w: 0.115, x: s * 0.40 }, { y: -0.98, w: 0.085, x: s * 0.43, z: 0.02 }, { y: -1.24, w: 0.05, x: s * 0.35, z: 0.03 }, { y: -1.46, w: 0.006, x: s * 0.2, z: 0.04 }], M.HULL, { seg: 6, n: 16 });
+        b.body([{ y: -0.35, w: 0.07, x: s * 0.5 }, { y: -0.58, w: 0.07, x: s * 0.63 }, { y: -0.8, w: 0.045, x: s * 0.68, z: 0.02 }, { y: -1.0, w: 0.005, x: s * 0.62, z: 0.03 }], M.ACCENT, { seg: 6, n: 14 });
         for (let i = 0; i < 4; i++) b.disc(s * (0.55 + i * 0.22), -0.3 + i * 0.11, 0.2 - i * 0.03, 0.055 - i * 0.007, M.GLOW, 10);
-        b.spike([s * 0.3, 0.42, 0.12], [s * 0.5, 1, 0.25], 0.55, 0.08, M.DARK, 6);
+        b.body([{ y: 0.36, w: 0.07, x: s * 0.26, z: 0.1 }, { y: 0.6, w: 0.065, x: s * 0.38, z: 0.16 }, { y: 0.82, w: 0.035, x: s * 0.46, z: 0.21 }, { y: 1.02, w: 0.004, x: s * 0.5, z: 0.25 }], M.ACCENT, { seg: 6, n: 14 });
       });
-      // Krunýř na hřbetě: překrývající se kostěné pláty
-      for (let i = 0; i < 5; i++) { const y = -0.42 + i * 0.22, w = 0.26 - Math.abs(i - 1.6) * 0.045; b.plate([[-w, y + 0.12], [-w * 0.75, y - 0.06], [0, y - 0.13], [w * 0.75, y - 0.06], [w, y + 0.12], [0, y + 0.2]], 0.26, 0.45 - Math.abs(i - 2) * 0.03, M.DARK, 0.8); }
+      // Hladký hřbet se světly
+      b.body([{ y: -0.52, w: 0.02, z: 0.2 }, { y: -0.3, w: 0.13, t: 0.13, b: 0.1, z: 0.26 }, { y: 0.05, w: 0.17, t: 0.15, b: 0.1, z: 0.3 }, { y: 0.4, w: 0.1, t: 0.09, b: 0.08, z: 0.24 }, { y: 0.7, w: 0.01, z: 0.12 }], M.HULL, { seg: 6, n: 18 });
+      for (let i = 0; i < 4; i++) b.disc(0, -0.26 + i * 0.2, 0.40 + 0.04 * Math.sin(i * 1.2), 0.035 - i * 0.004, M.GLOW, 12);
       b.disc(0, -0.76, 0.12, 0.13, M.HOT);
     }),
     // Vesmírná medúza: zvon nahoře (-y), okraj s laloky
@@ -351,7 +354,7 @@ const Models = (() => {
     frill: () => make(b => b.surf((u, w) => [(w - 0.5) * (0.34 - 0.24 * u) + 0.05 * Math.sin(u * 22) * (w - 0.5) * 2, u, 0.07 * Math.sin(u * 17 + w * 5)], 30, 6, M.ACCENT)),
     // Leviathan: hlava s čelistmi, články těla a ocasní ploutev
     levHead: () => make(b => {
-      b.body([{ y: -0.98, w: 0.2, t: 0.12, b: 0.16 }, { y: -0.8, w: 0.44, t: 0.3, b: 0.3 }, { y: -0.35, w: 0.66, t: 0.52, b: 0.42 }, { y: 0.15, w: 0.8, t: 0.62, b: 0.46 }, { y: 0.6, w: 0.68, t: 0.56, b: 0.42 }, { y: 0.95, w: 0.42, t: 0.4, b: 0.34 }], M.HULL,
+      b.body([{ y: -1.1, w: 0.015 }, { y: -1.07, w: 0.11, t: 0.07, b: 0.09 }, { y: -0.98, w: 0.2, t: 0.12, b: 0.16 }, { y: -0.8, w: 0.44, t: 0.3, b: 0.3 }, { y: -0.35, w: 0.66, t: 0.52, b: 0.42 }, { y: 0.15, w: 0.8, t: 0.62, b: 0.46 }, { y: 0.6, w: 0.68, t: 0.56, b: 0.42 }, { y: 0.95, w: 0.42, t: 0.4, b: 0.34 }], M.HULL,
         { seg: 6, n: 30, shape: (u, a) => 1 + 0.07 * Math.pow(Math.max(0, Math.cos((a - Math.PI / 2) * 3)), 3) });
       b.disc(0, -0.8, 0.33, 0.27, M.HOT, 18);
       for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; b.spike([Math.cos(a) * 0.32, -0.8 + Math.sin(a) * 0.32, 0.3], [-Math.cos(a), -Math.sin(a), 0.9], 0.2, 0.045, M.DARK); }

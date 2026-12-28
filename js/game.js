@@ -166,7 +166,7 @@ function startGame() {
   Sectors.reset(); Rounds.reset();
   Upgrades.reset();
   Boss.clear();
-  BG.clear();
+  BG.clear(); Arrival.reset();
   BG.setRound(1);
   Hazards.clear();
 
@@ -247,7 +247,7 @@ function goToMenu() {
   document.getElementById('pause-screen').classList.remove('visible');
   Player.reset(W, H);
   Weapons.reset(); Ultimate.reset(); Abilities.reset(); Horde.reset(); Sectors.reset(); Upgrades.reset(); Synergies.reset();
-  Enemies.clear(); Hazards.clear(); Boss.clear(); Particles.clear(); BG.clear();
+  Enemies.clear(); Hazards.clear(); Boss.clear(); Particles.clear(); BG.clear(); Arrival.reset();
   activePU = { shield: 0, slow: 0, speed: 0, magnet: 0, double: 0, emp: 0 };
   shakeTime = 0; slowmo = 0; warpFlash = 0; empFlash = 0;
   Cam.k = 1; Cam.fx = W / 2; Cam.fy = H / 2;
@@ -339,7 +339,7 @@ function update() {
 
   // Music intensity — higher near boss
   const intensity = Math.min(0.9, (Rounds.current - 1) / 9)   /* 1 = jen boss */;
-  if (frameCount % 60 === 0) Audio.setIntensity(Rounds.isBossRound() ? 1 : intensity);
+  if (frameCount % 60 === 0 && !Arrival.on) Audio.setIntensity(Rounds.isBossRound() ? 1 : intensity);
 
   // Power-up timers
   for (const key of Object.keys(activePU)) {
@@ -362,6 +362,14 @@ function update() {
     score = Math.round(score);
     UI.updateScore(score); UI.updateRound(Rounds.current, CFG.ROUNDS.TOTAL, Rounds.timeLeft(), Rounds.phase); UI.updatePowerups(activePU);
     Particles.update(state, frameCount, W, H, Rounds.getDifficulty(), activePU.slow > 0);
+    return;
+  }
+
+  // Příchod bosse: běží jen film, boj čeká
+  if (Arrival.on) {
+    Arrival.step(W, H); Input.takeNovaTap(); Input.take('dash'); Input.take('active');
+    UI.updateRound(Rounds.current, CFG.ROUNDS.TOTAL, Rounds.timeLeft(), Rounds.phase);
+    Particles.update(state, frameCount, W, H, Rounds.getDifficulty(), false);
     return;
   }
 
@@ -702,8 +710,8 @@ function _drawCrosshair() {
 
 // ─── DRAW ──────────────────────────────────────────────────────────────────
 function draw() {
-  document.body.classList.toggle('helm', state === STATE.PLAYING && Flight.cine);
-  document.body.classList.toggle('aiming', _aiming() || Flight.cine && state === STATE.PLAYING && !paused);   // mimo let se systémový kurzor musí vždycky vrátit
+  document.body.classList.toggle('helm', state === STATE.PLAYING && (Flight.cine || Arrival.on));
+  document.body.classList.toggle('aiming', _aiming() || (Flight.cine || Arrival.on) && state === STATE.PLAYING && !paused);   // mimo let se systémový kurzor musí vždycky vrátit
   Abilities.syncTouch(state === STATE.PLAYING && Input.touchSeen && !paused);
   ctx.clearRect(0, 0, W, H);
   if (Lobby.showing) {   // hangár má vlastní 3D plátno pod tímhle
@@ -724,13 +732,15 @@ function draw() {
   _updateCamera();
   const flying = Flight.on;
   const fk = flying ? 1 - Flight.view : 1, ck = 1 + (Cam.k - 1) * fk;   // za lodí se přiblížení plynule vyrovná
-  const camera = { k: ck, x: Cam.fx * (1 - ck) + Cam.lx * fk + sx, y: Cam.fy * (1 - ck) + Cam.ly * fk + sy };
+  const film = Arrival.on && state === STATE.PLAYING;
+  const camera = film ? Arrival.camera(sx, sy) : { k: ck, x: Cam.fx * (1 - ck) + Cam.lx * fk + sx, y: Cam.fy * (1 - ck) + Cam.ly * fk + sy };
   const camOn  = () => { ctx.save(); ctx.translate(camera.x, camera.y); ctx.scale(camera.k, camera.k); };
   const camOff = () => ctx.restore();
   camOn();
 
   if (GFX.on) GFX.render(W, H, sx, sy, camera);   // 3D vrstva leží pod tímto plátnem
   if (state === STATE.PLAYING && Flight.helm) { camOff(); Flight.drawHUD(ctx); return; }   // detail pilota: jen obraz, žádné HUD
+  if (film) { camOff(); Arrival.draw(ctx); return; }
   if (!GFX.on) {
   // Background — fialové pro boss arenu, jinak normální
   const isBoss = Rounds.isBossRound();
@@ -1135,7 +1145,7 @@ document.addEventListener('keydown', e => {
 // Klik myší = NOVA. Dotyk řeší Input (ťuknutí / druhý prst), jinak by ji
 // odpálilo každé položení prstu na joystick.
 document.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('button') && _canPause() && !paused && !Flight.on) _fireNova();
+  if (e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('button') && _canPause() && !paused && !Flight.on && !Arrival.on) _fireNova();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && _canPause()) setPaused(true);

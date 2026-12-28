@@ -5,7 +5,7 @@
 
 Shaders.HYPER_FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
-in vec2 uv; out vec4 o; uniform sampler2DArray uT; uniform vec2 uRes; uniform float uBend; uniform float uTime,uMode,uJ,uStretch,uS,uStab; uniform vec4 uCam; uniform vec4 uGeo;
+in vec2 uv; out vec4 o; uniform sampler2DArray uT; uniform vec2 uRes; uniform float uBend; uniform float uTime,uMode,uJ,uStretch,uS,uStab; uniform vec4 uCam; uniform vec4 uGeo; uniform sampler2D uRefl; uniform vec3 uZoom; uniform float uBoss,uFade;
 float h1(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 vec4 tx(vec2 p,float l){ return textureLod(uT,vec3(p,2.),l); }
 // ── Tunel ──
@@ -101,6 +101,8 @@ vec3 env(vec3 r){
   float an=atan(t.y,t.x)/6.28318;
   for(int l=0;l<3;l++){ float f=float(l),N=70.+f*46.,id=floor(an*N),h=h1(vec2(id,f*7.+1.)),r0=.62+fract(h*7.3+uJ*(.05+uStretch*1.6)*(.6+h))*2.1,w=abs(fract(an*N)-.5)/N*6.28*a;
     float ln=.012+uStretch*1.1*(.5+h); float s=smoothstep(.016,.004,w)*smoothstep(r0-.012,r0,a)*smoothstep(r0+ln,r0+ln*.4,a); c+=mix(vec3(.75,.92,1.),vec3(1.,.82,.55),step(.7,h))*s*(1.1+uStretch*1.6); }
+  // Příchod bosse: místo díry se ve skle zrcadlí on sám
+  if(uBoss>.5){ vec2 k=.5+t*vec2(.60,.60)*min(uRes.x,uRes.y)/uRes; vec2 e=smoothstep(vec2(0.),vec2(.06),k)*smoothstep(vec2(1.),vec2(.94),k); vec4 b=texture(uRefl,k)*e.x*e.y; c+=vec3(.05,.10,.11)*exp(-a*a*1.6); return c*(1.-smoothstep(.02,.11,b.a))+b.rgb*1.15; }
   vec2 q=rot(.32)*t; float dk=length(vec2(q.x,q.y*4.6)),lt=length(q);
   float tex=.55+.8*tx(vec2(dk*.5,atan(q.y*4.6,q.x)/6.283+uTime*.02),1.).b;
   float arc=smoothstep(.53,.57,lt)*smoothstep(.86,.6,lt); c=mix(c,vec3(0.),smoothstep(.56,.53,lt)); c+=vec3(.95,.46,.15)*arc*tex;
@@ -150,4 +152,4 @@ vec4 helmet(vec2 px){
   vec3 c=alb*(vec3(.09,.15,.17)+vec3(.30,.36,.36)*smoothstep(.15,.95,dot(n,-rd))+vec3(1.9,1.25,.75)*st*(1.+uStretch*1.3))*oc+vec3(.16,.62,.68)*pow(max(dot(n,rdn),0.),2.)*smoothstep(.55,.05,dot(-rd,n))*1.4;
   c+=vec3(1.4,1.1,.8)*pow(max(dot(reflect(rd,n),kd),0.),26.)*.35*br;
   return vec4(c,al); }
-void main(){ vec2 px=vec2(uv.x,1.-uv.y)*uRes; o=uMode<.5?helmet(px):vec4(tunnel(px),0.); }`;
+void main(){ vec2 px=vec2(uv.x,1.-uv.y)*uRes; if(uMode<.5) px=uZoom.xy+(px-uZoom.xy)*uZoom.z; o=uMode<.5?helmet(px):vec4(tunnel(px),0.); }`;

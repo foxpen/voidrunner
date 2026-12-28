@@ -100,7 +100,7 @@ const GFX = (() => {
       hdr = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
       T = {}; meshes = {}; batches = {};
       P = {
-        tex: program(Shaders.QUAD_VS, Shaders.TEX_FS), bg: program(Shaders.QUAD_VS, Shaders.BG_FS), sky: program(Shaders.QUAD_VS, Shaders.SKY_FS), hyper: program(Shaders.QUAD_VS, Shaders.HYPER_FS),
+        tex: program(Shaders.QUAD_VS, Shaders.TEX_FS), bg: program(Shaders.QUAD_VS, Shaders.BG_FS), sky: program(Shaders.QUAD_VS, Shaders.SKY_FS), hyper: program(Shaders.QUAD_VS, Shaders.HYPER_FS), rift: program(Shaders.QUAD_VS, Shaders.RIFT_FS),
         mesh: program(Shaders.MESH_VS, Shaders.mesh(LN)), fx: program(Shaders.FX_VS, Shaders.FX_FS), fog: program(Shaders.QUAD_VS, Shaders.FOG_FS(LN)),
         down: program(Shaders.QUAD_VS, Shaders.DOWN_FS), up: program(Shaders.QUAD_VS, Shaders.UP_FS), out: program(Shaders.QUAD_VS, Shaders.OUT_FS),
       };
@@ -284,6 +284,26 @@ const GFX = (() => {
     if (activePU.shield > 0) fx(4, x, y, s * 1.5, s * 1.5, Math.min(1, activePU.shield / 120), 0, 0, [0.25, 0.7, 1], 1);
     if (tier > 1) for (let i = 0; i < 5; i++) { const p = i * 0.618 % 1; fx(5, ((i * 0.377 + 0.03 * Math.sin(now * 0.3 + i)) % 1) * W, wrap(p * 7.3, 1) * H, 15 + p * 20, 15 + p * 20, 1, p, 0, [0.35, 0.75, 0.85], 0.04); }
   }
+  // Kamera příchodu: hotové díly bosse natočí kolem zvoleného bodu, přiblíží a dá jim hloubku
+  function stageFrom() { const m = { fx: fxN, l: lights.length }; Object.entries(batches).forEach(([k, b]) => { m[k] = b.n; }); return m; }
+  function stage(from, V) {
+    const M = V.m, k = 1 / cam.k, turn = (x, y, z) => [M[0][0] * x + M[0][1] * y + M[0][2] * z, M[1][0] * x + M[1][1] * y + M[1][2] * z, M[2][0] * x + M[2][1] * y + M[2][2] * z];
+    const spot = (x, y, z) => { const p = turn((x - V.x) * V.z, (y - V.y) * V.z, (z - V.h) * V.z), s = V.D / Math.max(V.D * 0.3, V.D - p[2]); return [(V.sx + p[0] * s - cam.x) * k, (V.sy + p[1] * s - cam.y) * k, p[2], V.z * s * k]; };
+    Object.entries(batches).forEach(([name, b]) => {
+      for (let j = from[name]; j < b.n; j++) {
+        const d = b.d, i = j * STRIDE, p = spot(d[i + 9], d[i + 10], d[i + 11]);
+        for (let c = 0; c < 3; c++) { const v = turn(d[i + c * 3], d[i + c * 3 + 1], d[i + c * 3 + 2]); for (let q = 0; q < 3; q++) d[i + c * 3 + q] = v[q] * p[3]; }
+        if (name === 'bossEye') { const s = Math.hypot(d[i], d[i + 1], d[i + 2]), down = Arrival.back, a = down ? 0.05 * Math.sin(now * 0.9) : 0.16 * Math.sin(now * 0.9), e = down ? -0.62 : 0.12; d.set([s * Math.cos(a), 0, -s * Math.sin(a), 0, s * Math.cos(e), s * Math.sin(e), s * Math.sin(a), -s * Math.sin(e), s * Math.cos(a)], i); }   // oči se dívají do kamery, Medusa dolů na loď
+        d[i + 9] = p[0]; d[i + 10] = p[1]; d[i + 11] = p[2] * k;
+      }
+    });
+    for (let j = from.fx; j < fxN; j++) {
+      const i = j * 12, p = spot(fxData[i], fxData[i + 1], 0), a = fxData[i + 7], v = turn(Math.sin(a), -Math.cos(a), 0);
+      fxData[i] = p[0]; fxData[i + 1] = p[1]; fxData[i + 2] *= p[3]; fxData[i + 3] *= p[3] * (fxData[i + 4] === 3 ? Math.max(0.2, Math.hypot(v[0], v[1])) : 1); fxData[i + 7] = Math.atan2(v[0], -v[1]); fxData[i + 11] *= Math.min(1, Math.min(W, H) * 0.7 * k / fxData[i + 2]);   // velká záře by zblízka zalila obraz
+    }
+    for (let j = from.l; j < lights.length; j++) { const l = lights[j], p = spot(l.x, l.y, l.z); l.x = p[0]; l.y = p[1]; l.z = p[2] * k; l.r *= p[3]; l.i *= 0.45; }
+  }
+
   let jets = [];   // trysky při průletu se kreslí až přes loď
 
   function gather(playing) {
@@ -293,6 +313,8 @@ const GFX = (() => {
 
     if (Flight.on && !cine && state !== STATE.MENU) { flightScene(); boom(); return; }
 
+    const film = Arrival.on && !cine && state === STATE.PLAYING;   // příchod bosse: na scéně je jen on
+    world: { if (film) break world;
     // Vzdálené kameny v mlze (paralaxa)
     BG.swarm.forEach(p => {
       if (!p.verts.length) return;
@@ -353,8 +375,10 @@ const GFX = (() => {
     Enemies.pickups.forEach(p => { const y = p.y + Math.sin(p.bobPhase) * 5, s = p.size * 1.12; put('pickup', p.x, y, 8, 0, Math.sin(now * 1.4) * 0.22, Math.cos(now * 1.1) * 0.3, s, s, s, hex(p.color), HULL_N, { seed: 0.7 }); fx(0, p.x, y, s * 2.4, s * 2.4, 1, 0, 0, hex(p.color), 0.35); light(p.x, y, -20, 110, hex(p.color), 0.7, 2); });
     Enemies.bullets.forEach(b => light(b.x, b.y, 24, 80, hex('#ff6a4a'), 1, 3));
 
+    }
+
     // Boss
-    const B = Boss.view;
+    const B = film && !Arrival.boss ? null : Boss.view, mark = film && B ? stageFrom() : null;
     if (B) {
       const m = info(B.b), r = B.b.size, p2 = B.phase === 2, wk = B.charge * B.charge * (3 - 2 * B.charge), rc = B.recoil, pu = (0.7 + 0.3 * Math.sin(now * (p2 ? 8 : 3.6))) * (1 + wk * 0.9 + rc * 0.5);
       // Nápřah: tělo se stáhne (wk), při výstřelu vyrazí (rc). Loď zpětný ráz odhodí, leviathan vystřelí hlavou.
@@ -372,7 +396,7 @@ const GFX = (() => {
         // Živá loď: rejnok s hlavou k hráči
         const roll = Utils.clamp((B.b.vx || 0) * -0.14, -0.4, 0.4), R = r * 1.2, cc = hex(p2 ? '#e2704c' : '#f0a04a'), az = B.face + Math.PI / 2 + roll * 0.25;
         put('bossManta', x, y, 10, az, -0.12 + wk * 0.2 - rc * 0.22, roll, R * sqx, R * sqy, R, cc, [0.055, 0.13, 0.15], { kind: 7, seed: 0.05, heat: wound, flash: fl, glow: 0.8 + 0.5 * pu });
-        [[0.2, -0.56, 0.1], [0.3, -0.4, 0.07], [0.15, -0.4, 0.055]].forEach(e => [-1, 1].forEach(s => eye(az, s * e[0], e[1], R, R * 0.42, R * e[2], cc)));
+        eye(az, 0, -0.74, R, R * 0.17, R * 0.17, cc); [-1, 1].forEach(s => eye(az, s * 0.24, -0.5, R, R * 0.27, R * 0.075, cc));
         [-0.3, 0.3].forEach((e, i) => { const L = r * (0.5 + 0.05 * Math.sin(now * 9 + i * 2)), p = at(az, e, 0.78, R); fx(3, p[0] - Math.sin(az) * L, p[1] + Math.cos(az) * L, r * 0.22, L, 0.8, i * 0.3, az, [0.3, 0.75, 0.72], 1); });
         // Hlavně po bocích se před salvou rozžhaví
         if (B.wind && B.wind.kind === 'salvo') [-1, 1].forEach(s => { const p = at(az, s * 0.75, -0.25, R); fx(0, p[0], p[1], r * (0.2 + wk * 0.5), r * (0.2 + wk * 0.5), 1, 0, 0, [1, 0.5, 0.2], 0.7); light(p[0], p[1], 40, 160, [1, 0.5, 0.2], 1.4 * wk, 9); });
@@ -383,7 +407,7 @@ const GFX = (() => {
           for (let i = 0; i < 11; i++) { const e = i / 10 * 2 - 1, L = R * (1.7 + 0.5 * Math.sin(i * 2.4)) * (1 - wk * 0.35 + rc * 0.3), p = at(tilt, e * 0.92, 0.08, R); put('tentacle', p[0], p[1], -R * 0.4 * Math.cos(i * 2.1), tilt - e * (0.3 + wk * 0.55 - rc * 0.22), 0, i, R * 0.75, L, R * 0.75, cc, [0.06, 0.14, 0.16], { kind: 8, seed: i * 0.083, flash: fl, glow: (0.8 + pu) * f }); }
           for (let i = 0; i < 4; i++) { const e = i / 3 * 2 - 1, p = at(tilt, e * 0.3, 0.05, R); put('frill', p[0], p[1], R * 0.1 * i, tilt - e * 0.16, 0, i * 0.7, R * 1.2, R * (1.25 + 0.2 * (i % 2)), R, wc, [0.2, 0.11, 0.1], { kind: 8, seed: i * 0.21, flash: fl, glow: 0.8 * f }); }
           put('bossBell', x, y, 0, tilt, 0.32, 0, R * sqx, R * sqy, R * sqx, cc, [0.055, 0.14, 0.17], { kind: 9, seed: 0.55, heat: wound, flash: fl, glow: (0.7 + 0.5 * pu) * f });
-          [[0, -0.36, 0.23], [-0.42, -0.3, 0.13], [0.42, -0.3, 0.13], [-0.25, -0.66, 0.09], [0.25, -0.66, 0.09], [-0.68, -0.14, 0.08], [0.68, -0.14, 0.08]].forEach(e => eye(tilt, e[0], e[1], R, R * (0.98 - Math.abs(e[0]) * 0.55), R * e[2], wc));
+          [[0, -0.36, 0.27]].forEach(e => eye(tilt, e[0], e[1], R, R * 1.1, R * e[2], wc));
         }
         if (f < 0.98) fx(2, x, y, r * (1 + (1 - f) * 1.6), r * (1 + (1 - f) * 1.6), f, 0.4, 0, cc, 1);
       } else {
@@ -403,12 +427,16 @@ const GFX = (() => {
           put(i === N - 1 ? 'levTail' : 'levSeg', q.x, q.y, -80 - i * 12, a, 0, Math.sin(now * 1.1 - i * 0.55) * 0.3, k, k * 1.08, k, cc, skinC, { kind: 7, seed: i * 0.041, heat: wound * 0.6, far: Math.min(0.62, t * 0.75), flash: fl, glow: (0.8 + 0.4 * pu) * (1 - t * 0.5) });
           if (die && Math.random() < 0.04 * F) Particles.spawnExplosion(q.x, q.y, 16 + Math.random() * 18);
         }
-        for (let i = 0; i < 6; i++) { const s = i % 2 ? 1 : -1, n = i >> 1, p = at(az, s * (0.4 + n * 0.13), -0.55 + n * 0.26, R); put('tentacle', p[0], p[1], -6, az + Math.PI - s * (0.45 + n * 0.42) * -1, 0, i, R * 0.9, R * (1.25 + n * 0.2), R * 0.9, cc, skinC, { kind: 8, seed: i * 0.13, flash: fl, glow: pu }); }
+        for (let i = 0; i < 4; i++) { const s = i % 2 ? 1 : -1, n = 1 + (i >> 1), p = at(az, s * (0.4 + n * 0.13), -0.55 + n * 0.26, R); put('tentacle', p[0], p[1], -6, az + Math.PI - s * (0.45 + n * 0.42) * -1, 0, i, R * 0.9, R * (1.25 + n * 0.2), R * 0.9, cc, skinC, { kind: 8, seed: i * 0.13, flash: fl, glow: pu }); }
         const mouth = B.breath ? 0.62 : B.wind && /breath|roar|swarm/.test(B.wind.kind) ? wk * 0.6 : B.dash ? 0.5 : 0, open = 0.18 + 0.12 * Math.sin(now * 2.2) + (p2 ? 0.16 : 0) + die * 0.35 + Math.max(mouth, rc * 0.45);
         if (mouth > 0.05) { const p = at(az, 0, -0.85, R), g = r * (0.35 + mouth); fx(0, p[0], p[1], g, g, 1, 0, 0, [1, 0.52, 0.2], 0.75); light(p[0], p[1], 40, 240, [1, 0.5, 0.2], 1.6 * mouth, 10); }
-        [-1, 1].forEach(s => { const p = at(az, s * 0.4, -0.62, R); put('levJaw', p[0], p[1], R * 0.16, az + s * open, 0, 0, s * R, R, R, cc, skinC, { kind: 7, seed: 0.3, flash: fl }); });
+        for (let i = 0; i < 12; i++) {   // kry obíhají hlavu, při útoku se rozestoupí
+          const a = i / 12 * 6.2832 + now * 0.35, e = 1.02 + open * 0.7 + 0.06 * Math.sin(i * 5), p = at(az, Math.cos(a) * e, -0.35 + Math.sin(a) * 0.34), k = R * (0.10 + 0.05 * Math.sin(i * 2.7) ** 2);
+          put('shard', p[0], p[1], Math.sin(a) * R * 0.95, a + i, i + now * 0.4, i * 2, k, k * 1.7, k, cc, ROCKS[2], { kind: 1, seed: i * 0.08, heat: 0.35 });
+        }
+        { const p = at(az, 0, 0.42, R); put('ring', p[0], p[1], 0, az, 0.35, 0, R * 0.66, R * 0.66, R * 0.66, cc.map(v => v * (film ? 0.2 : 0.13)), hex('#6fb9c4').map(v => v * 0.2), { kind: 5, seed: 0.4, far: film ? 0.2 : 0.4 }); }
         put('levHead', x, y, 0, az, -0.1 + wk * 0.18 - rc * 0.15, Utils.clamp(da * -0.6, -0.4, 0.4), R * sqx, R * sqy, R, cc, skinC, { kind: 7, seed: 0.05, heat: wound, flash: fl, glow: 0.8 + 0.5 * pu });
-        [[0.42, -0.3, 0.17], [0.6, 0.02, 0.11], [0.27, -0.44, 0.08]].forEach(e => [-1, 1].forEach(s => eye(az, s * e[0], e[1], R, R * 0.52, R * e[2], cc)));
+        eye(az, 0, -0.7, R, R * 0.36, R * 0.38, cc);
       }
       fx(0, x, y, r * 3, r * 3, 1, 0, 0, B.kind === 'crystal' ? hex('#58c9b8') : [1, 0.32, 0.12], 0.13 * pu * (B.b.fade || 1));
       light(x, y, -r * 0.6, 420, B.kind === 'crystal' ? hex('#6fdccb') : c, 1.3 * pu * (B.b.fade || 1), 9);
@@ -420,15 +448,23 @@ const GFX = (() => {
       if (die && Math.random() < 0.3 * F) Particles.spawnExplosion(x + (Math.random() - 0.5) * r * 2, y + (Math.random() - 0.5) * r * 2, 18 + Math.random() * 20);
       if (die) impact(x, y, r * 7, 0.7);
     }
+    if (film) {
+      if (mark) stage(mark, Arrival.view);
+      (Arrival.arms || []).forEach(a => {   // chapadla, která roztahují trhlinu
+        const c = hex('#f0a04a'), k = 1 / cam.k; put('tentacle', (a.x - cam.x) * k, (a.y - cam.y) * k, 0, a.a, 0, a.i, a.w * 1.9 * k, a.L * k, a.w * 1.9 * k, c, [0.06, 0.125, 0.14], { kind: 8, seed: a.i * 0.083, glow: 1, far: -0.001 });
+      });
+      if (!Arrival.ship) return;
+    }
 
     // Hráč
     if (state === STATE.PLAYING) {
-      const inv = Player.invincible, vis = true, blink = inv > 0 && Math.floor(inv / 4) % 2 ? 0.75 : 0;   // po zásahu bliká, ale nikdy nezmizí
+      const inv = Player.invincible, vis = true, blink = !film && inv > 0 && Math.floor(inv / 4) % 2 ? 0.75 : 0;   // po zásahu bliká, ale nikdy nezmizí
       // Náklon do zatáčky: jak rychle se čumák otáčí a kolik loď letí bokem
-      const hd = Player.heading, hx = Math.sin(hd), hy = -Math.cos(hd), fwd = Player.vx * hx + Player.vy * hy, lat = -Player.vx * hy + Player.vy * hx;
+      const back = film && Arrival.back, hd = film ? 0 : Player.heading, hx = Math.sin(hd), hy = -Math.cos(hd), fwd = Player.vx * hx + Player.vy * hy, lat = -Player.vx * hy + Player.vy * hx;
       const dh = Math.atan2(Math.sin(hd - lastHd), Math.cos(hd - lastHd)); lastHd = hd;
       bank  += (Utils.clamp((F ? dh / F : 0) * 6 + lat * 0.06, -0.85, 0.85) - bank) * Math.min(1, 0.16 * F);
       pitch += (Utils.clamp(fwd * 0.03, -0.3, 0.3) - pitch) * Math.min(1, 0.14 * F);
+      if (film) { bank = 0.06 * Math.sin(now * 1.3); pitch = back ? 1.22 + 0.03 * Math.sin(now) : 0; }   // za lodí: je vidět zezadu s motory
       const x = Player.x, y = Player.y, s = Player.h * 2;
       const boost = activePU.speed > 0, ec = boost ? [0.35, 1, 0.6] : [0.3, 0.75, 1];
       if (vis) {
@@ -445,6 +481,7 @@ const GFX = (() => {
         (Player.ship === 'scout' ? [-0.17, 0.17] : Player.ship === 'tank' ? [-0.6, 0, 0.6] : [-0.42, 0, 0.42]).forEach((e, i) => {
           const L = s * (0.52 + 0.06 * Math.sin(now * 50 + i * 2)) * thr;
           const q = e * s * cb, d = s * 0.6 + L;
+          if (back) { jets.push([x + q, y + s * 0.24, s * 0.34 * (1 + 0.08 * Math.sin(now * 47 + i)), ec, i]); return; }
           fx(3, x - hy * q - hx * d, y + hx * q - hy * d, s * 0.19, L, 0.6, i * 0.31, hd, ec, 1);
         });
         light(x - hx * s * 1.1, y - hy * s * 1.1, 14, 90, ec, 0.45, 8);
@@ -501,10 +538,12 @@ const GFX = (() => {
   function sampler(u, unit, t, array) { if (!u) return; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, t); gl.uniform1i(u, unit); }
   function quad() { gl.bindVertexArray(P.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); }
 
+  let held = 0;   // o kolik stojí čas (zmrazený obraz se jménem bosse)
   let cam = { k: 1, x: 0, y: 0 }, lev = null, inPlay = false;   // lev = články leviathana
   function render(w, h, sx, sy, camera) {
     cam = camera || { k: 1, x: sx, y: sy };
-    const t = performance.now() / 1000; dt = Math.min(0.1, Math.max(0.001, t - last)); last = t; now = t % 3600;
+    const t = performance.now() / 1000; dt = Math.min(0.1, Math.max(0.001, t - last)); last = t;
+    const film = Arrival.on && state === STATE.PLAYING && !(camera && camera.cine); if (film && (Arrival.freeze || paused)) { held += dt; dt = 0.0001; } now = (t - held) % 3600;
     if (w !== W || h !== H) resize(w, h);
     const next = camera && camera.cine ? CINE[camera.cine] : null;
     if (next && !cine) { cineD = next.d * 0.7; cineShip = next.ship ? 0.4 : 0; }
@@ -515,8 +554,8 @@ const GFX = (() => {
     inPlay = inGame;
     scroll = (scroll + dt * 0.012 * (inGame ? 0.25 : diff) * slow) % 64;   // ve hře dělá pohyb let lodi, ne samospád
     const crowd = Utils.clamp((Enemies.list.length + Enemies.bullets.length * 0.5 + (Boss.view ? Boss.view.bullets.length * 0.4 : 0) - 8) / 26, 0, 1);
-    mute += ((inGame ? Flight.cine ? 0.1 : 0.72 + 0.28 * crowd : 0) - mute) * Math.min(1, dt * (inGame ? 1.6 : 4));
-    const wantWarp = cine ? cine.warp || 0 : Flight.on ? 0 : typeof warpFlash !== 'undefined' && warpFlash > 0 ? 3 : 0; warp += (wantWarp - warp) * Math.min(1, dt * 5);
+    mute += ((inGame ? Flight.cine || film ? 0.1 : 0.72 + 0.28 * crowd : 0) - mute) * Math.min(1, dt * (film ? 3 : inGame ? 1.6 : 4));
+    const wantWarp = cine ? cine.warp || 0 : Flight.on || film ? 0 : typeof warpFlash !== 'undefined' && warpFlash > 0 ? 3 : 0; warp += (wantWarp - warp) * Math.min(1, dt * 5);
     kick = reduced || !inGame ? kick * 0.9 : Math.min(1, Fx.damagePulse * 1.2 + Fx.bossHitFlash * 0.25);
     hit.a *= Math.pow(0.9, dt * 60);
     boss += ((Rounds.isBossRound() && inGame ? 1 : 0) - boss) * Math.min(1, dt * 1.5);
@@ -532,30 +571,44 @@ const GFX = (() => {
     // Pozadí se proti pohybu lodi jemně posouvá — kamera není přibitá
     const cx = inGame ? (Player.x - w / 2) * -0.035 : Math.sin(now * 0.12) * 14, cy = inGame ? (Player.y - h * 0.5) * -0.02 : Math.cos(now * 0.1) * 8;
     const menu = state === STATE.MENU, s = cine ? cineD : menu ? (showroom ? 0.62 : 1.15) : BG.scale < 0.55 ? BG.scale : 0.55 + (BG.scale - 0.55) * 0.65,   // s každým kolem blíž
-      hy = menu || cine ? 0 : Flight.scene, dr = inGame ? 1 : 0, fv = Flight.on && !menu && !cine ? Flight.view : 0, bx0 = w * (menu && w > 700 ? 0.6 : 0.5) + cx + sx * 0.4 - Math.tanh(off.x / 7000) * w * 0.24 * dr, by0 = h * (menu && !cine && !showroom && w > 700 ? 0.46 : 0.35) + cy + sy * 0.4 - Math.tanh(off.y / 7000) * h * 0.16 * dr, unit = Math.max(0.01, 150 * Math.pow(s, 0.8) / 2.6) * Math.min(1, Math.max(0.5, w / 900) * (1 + (cam.k - 1) * 0.4)), vis = cine ? (cine.world ? 0 : cine.lev ? 0.12 : 1) : (1 - boss * 0.86) * (hy ? 0 : Flight.jumping ? 1 - 0.85 * fv : 1);
-    const bhx = bx0 + (w * 0.5 - Flight.cam.X * 0.06 - bx0) * fv, bhy = by0 + (h * CFG.FLIGHT.HORIZON - (Flight.cam.Y + CFG.FLIGHT.ABOVE) * 0.06 - by0) * fv;   // při průletu letíme přímo k díře
+      hy = menu || cine ? 0 : Flight.scene, dr = inGame ? 1 : 0, fv = Flight.on && !menu && !cine ? Flight.view : 0, bx0 = w * (menu && w > 700 ? 0.6 : 0.5) + cx + sx * 0.4 - Math.tanh(off.x / 7000) * w * 0.24 * dr, by0 = h * (menu && !cine && !showroom && w > 700 ? 0.46 : 0.35) + cy + sy * 0.4 - Math.tanh(off.y / 7000) * h * 0.16 * dr, unit = Math.max(0.01, 150 * Math.pow(s, 0.8) / 2.6) * Math.min(1, Math.max(0.5, w / 900) * (1 + (cam.k - 1) * 0.4)), vis = cine ? (cine.world ? 0 : cine.lev ? 0.12 : 1) : (1 - boss * 0.86) * (hy ? 0 : Flight.jumping ? 1 - 0.85 * fv : 1) * (film ? Arrival.bh[2] : 1), AB = film ? Arrival.bh : null;
+    const bhx = AB ? w * AB[0] : bx0 + (w * 0.5 - Flight.cam.X * 0.06 - bx0) * fv, bhy = AB ? h * AB[1] : by0 + (h * CFG.FLIGHT.HORIZON - (Flight.cam.Y + CFG.FLIGHT.ABOVE) * 0.06 - by0) * fv;   // při průletu letíme přímo k díře
     const keyC = [1.55, 0.98, 0.6].map((v, i) => v + ([1.22, 1.08, 0.94][i] - v) * mute * 0.75), rayC = keyC.map(v => v * (1 - mute * 0.72)), ox = off.x, oy = off.y, keyR = h * (0.55 + s * 0.35);
 
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.colorMask(true, true, true, true);
 
-    let u; if (!hy) { u = bind(P.bg, T.bg); sampler(u.uT, 0, tex, true);
+    const helm = film && Arrival.helm, mix = film ? Arrival.mix : 0, deep = film && Arrival.boss ? Arrival.view.range / cam.k / 1400 : 1;
+    if (film && Arrival.boss && !T.refl) T.refl = target(bw * 0.6, bh * 0.6, true, true);
+    let u; if (!hy && !helm) { u = bind(P.bg, T.bg); sampler(u.uT, 0, tex, true);
     gl.uniform2f(u.uRes, w, h); gl.uniform4f(u.uBH, bhx, bhy, unit, vis); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uScroll, scroll); gl.uniform1f(u.uDisk, menu ? 1 : Utils.clamp(0.95 - s * 0.38, 0.42, 0.9) * (1 - mute * Math.min(0.7, 0.3 + s * 0.28))); gl.uniform2f(u.uOff, ox, oy); gl.uniform1f(u.uBoss, boss); gl.uniform1f(u.uSteps, q.steps);
     gl.uniform3fv(u.uC0, pal[0]); gl.uniform3fv(u.uC1, pal[1]); gl.uniform3fv(u.uC2, pal[2]); quad(); }
 
     const main = T.ms || T.scene;
-    if (hy) {
+    // Pilotova helma se skutečným odrazem bosse; při prolnutí se kreslí průhledně přes jeho oko
+    const visor = (t, fade) => {
+      const m = Math.min(h, w * 1.15), e = 1 - fade, wide = Math.max(w / m * 0.5 - 0.56, 0.12), j = Arrival.helmJ, k = j * j * (3 - 2 * j), off = wide + (Math.max(w / m * 0.22, 0.14) - wide) * k;
+      u = bind(P.hyper, t); sampler(u.uT, 0, tex, true); sampler(u.uRefl, 1, T.refl.tex);
+      gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uMode, 0); gl.uniform1f(u.uJ, fade < 1 ? 1 : j); gl.uniform1f(u.uStretch, 0); gl.uniform1f(u.uBoss, 1);
+      const cx = w * 0.5 + (off - 0.24) * m, cy = h * Arrival.lookY; gl.uniform3f(u.uZoom, cx - sx, cy - sy, Math.pow(0.16, e)); quad();
+    };
+    if (helm) {}
+    else if (hy) {
       const F = Flight.hyper, G = CFG.FLIGHT, Y = G.HYPER; u = bind(P.hyper, main); sampler(u.uT, 0, tex, true);
-      gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uMode, hy - 1); gl.uniform1f(u.uJ, F.j); gl.uniform1f(u.uBend, _calmCamera ? 0.25 : 1); gl.uniform1f(u.uStretch, F.stretch); gl.uniform1f(u.uS, F.dist); gl.uniform1f(u.uStab, F.stab);
+      gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uMode, hy - 1); gl.uniform1f(u.uJ, F.j); gl.uniform1f(u.uBend, _calmCamera ? 0.25 : 1); gl.uniform1f(u.uStretch, F.stretch); gl.uniform1f(u.uBoss, 0); gl.uniform3f(u.uZoom, 0, 0, 1); sampler(u.uRefl, 1, T.bg.tex); gl.uniform1f(u.uS, F.dist); gl.uniform1f(u.uStab, F.stab);
       gl.uniform4f(u.uCam, Flight.cam.X - sx, Flight.cam.Y - sy, Flight.k0, 0); gl.uniform4f(u.uGeo, G.BACK, Y.R, G.HORIZON, Y.LOOK); quad();
     } else {
-    u = bind(P.sky, main); sampler(u.uBG, 1, T.bg.tex); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uScroll, scroll); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uWarp, warp); gl.uniform1f(u.uMute, mute); gl.uniform2f(u.uOff, ox, oy); quad();
+    const bent = film && Arrival.sky; u = bind(bent ? P.rift : P.sky, main); sampler(u.uBG, 1, T.bg.tex);
+    if (bent) { const L = bent.L; sampler(u.uT, 0, tex, true); gl.uniform1f(u.uMode, bent.mode); gl.uniform4f(u.uL, L[0] * w + sx, L[1] * h + sy, (L[2] || 0) * w + sx, (L[3] || 0) * h + sy); gl.uniform4fv(u.uE, bent.E); }
+    gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uScroll, scroll); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uWarp, warp); gl.uniform1f(u.uMute, mute); gl.uniform2f(u.uOff, ox, oy); quad();
     }
 
-    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
-    u = bind(P.mesh, main); sampler(u.uT, 0, tex, true);
-    gl.uniform4f(u.uV, w, h, cam.x, cam.y); gl.uniform1f(u.uK, cam.k); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uTime, now);
+    const into = helm ? T.refl : main;   // při záběru na helmu se boss kreslí jen do odrazu
+    if (helm) { gl.bindFramebuffer(gl.FRAMEBUFFER, into.fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clearDepth(1); u = bind(P.mesh, into); gl.clear(gl.DEPTH_BUFFER_BIT); sampler(u.uT, 0, tex, true);
+    gl.uniform4f(u.uV, w, h, cam.x, cam.y); gl.uniform1f(u.uK, cam.k); gl.uniform1f(u.uDeep, deep); gl.uniform1f(u.uLens, film && Arrival.boss ? 1 / Arrival.view.D : 0); gl.uniform1f(u.uPix, into.h); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uTime, now);
     gl.uniform4f(u.uKey, bhx, bhy, 210, keyR); gl.uniform3fv(u.uKeyC, keyC); gl.uniform3f(u.uShC, 0.10, 0.20, 0.25); gl.uniform3f(u.uRimC, 0.16, 0.44, 0.52);
     gl.uniform3f(u.uFogC, pal[3][0] * 0.55 + 0.01, pal[3][1] * 0.55 + 0.01, pal[3][2] * 0.55 + 0.012);
+    if (film && Arrival.boss) { const S = Math.min(w, h) / cam.k; gl.uniform4f(u.uKey, w * 0.5 - S * 0.75, h * 0.5 - S * 0.7, S * 0.8, S * 1.6); gl.uniform3f(u.uKeyC, 1.05, 0.8, 0.58); gl.uniform3f(u.uFogC, 0.010, 0.006, 0.004); }
     if (hy) { gl.uniform3f(u.uFogC, 0.5, 0.46, 0.36); gl.uniform4f(u.uKey, w * 0.5, h * 0.35, 400, h); gl.uniform3f(u.uKeyC, 1.5, 1.3, 1); }
     gl.uniform4fv(u.uLP, lp); gl.uniform3fv(u.uLC, lc); gl.uniform1i(u.uLN, n);
     const drawBatch = (k, b) => {
@@ -569,13 +622,13 @@ const GFX = (() => {
 
     if (fxN) {   // efekty nemění masku kontur (alfa)
       gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-      u = bind(P.fx, main); sampler(u.uT, 0, tex, true); gl.uniform4f(u.uV, w, h, cam.x, cam.y); gl.uniform1f(u.uK, cam.k); gl.uniform1f(u.uTime, now);
+      u = bind(P.fx, into); sampler(u.uT, 0, tex, true); gl.uniform4f(u.uV, w, h, cam.x, cam.y); gl.uniform1f(u.uK, cam.k); gl.uniform1f(u.uTime, now);
       gl.bindVertexArray(fxVao); gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, fxData.subarray(0, fxN * 12)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, fxN);
       gl.disable(gl.BLEND);
     }
     if (batches.me.n) {   // loď hráče až nakonec, žádný výbuch ji nepřekryje
       gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
-      bind(P.mesh, main); sampler(P.mesh.u.uT, 0, tex, true);
+      bind(P.mesh, main); sampler(P.mesh.u.uT, 0, tex, true); gl.uniform1f(P.mesh.u.uDeep, 1); gl.uniform1f(P.mesh.u.uLens, 0);
       // Vlastní stálé světlo: ani blízká díra, ani výbuchy loď nevybělí
       gl.uniform4f(P.mesh.u.uKey, Player.x - 260, Player.y - 320, 300, 600); gl.uniform3f(P.mesh.u.uKeyC, 1.15, 1.1, 1); gl.uniform1i(P.mesh.u.uLN, 0); gl.uniform3f(P.mesh.u.uFogC, 0.004, 0.008, 0.012);
       drawBatch('halo', batches.halo); gl.clear(gl.DEPTH_BUFFER_BIT); drawBatch('me', batches.me);
@@ -587,6 +640,8 @@ const GFX = (() => {
       }
     }
     gl.disable(gl.DEPTH_TEST);
+    if (helm) visor(main, 1);
+    else if (mix > 0.004) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, mix); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); visor(main, mix); gl.disable(gl.BLEND); }
     if (T.ms) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.ms.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.scene.fbo);
       gl.blitFramebuffer(0, 0, bw, bh, 0, 0, bw, bh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -594,7 +649,7 @@ const GFX = (() => {
 
     u = bind(P.fog, T.fog); sampler(u.uT, 0, tex, true); sampler(u.uS, 1, T.scene.tex);
     gl.uniform2f(u.uRes, w, h); gl.uniform4f(u.uBH, bhx, bhy, unit, vis); gl.uniform2f(u.uOff, ox, oy); gl.uniform3fv(u.uKeyC, rayC); gl.uniform3fv(u.uFogC, pal[3].map(v => v * (1 - mute * 0.5))); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uScroll, scroll);
-    gl.uniform1f(u.uRays, q.rays); gl.uniform1f(u.uDens, hy ? 0.15 : 1); gl.uniform4fv(u.uLP, ls); gl.uniform3fv(u.uLC, lc); gl.uniform1i(u.uLN, n); quad();
+    gl.uniform1f(u.uRays, q.rays); gl.uniform1f(u.uDens, hy || helm ? 0.15 : film ? 0.5 : 1); gl.uniform4fv(u.uLP, ls); gl.uniform3fv(u.uLC, lc); gl.uniform1i(u.uLN, n); quad();
 
     let src = T.scene;
     T.bloom.forEach((b, i) => { u = bind(P.down, b); sampler(u.uS, 1, src.tex); gl.uniform2f(u.uPx, 0.5 / b.w, 0.5 / b.h); gl.uniform1f(u.uTh, i ? 0 : 0.75); quad(); src = b; });
