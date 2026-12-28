@@ -637,3 +637,21 @@ body:has(#onboarding-overlay.ob-visible) #audio-settings { display: none; }
 }
 .lb-st:hover, .lb-st.near { border-image-source: var(--p-hover); }
 #lobby-ui.look .lb-st, #lobby-ui.look .lb-help { display: none; }
+
+/* Výběr lodi, trofeje a řeč posádky */
+.lb-panel { display: none; position: absolute; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(880px, calc(100vw - 24px)); padding: 16px 20px 18px; pointer-events: auto; color: var(--cream); text-align: center; border: 0 solid transparent; border-image: var(--p-petrol) 30 fill / 13px / 2px stretch; }
+.lb-panel.on { display: block; }
+.lb-panel h2 { margin: 0 0 12px; font: 700 24px var(--word); }
+.lb-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.lb-card { min-height: 44px; padding: 12px 14px; text-align: left; color: var(--cream); background: #1b1f24; border: 2px solid #3b424b; border-radius: 4px; font: 400 15px/1.35 var(--word); }
+.lb-card b { display: block; font-size: 18px; } .lb-card span { display: block; color: var(--cream-dim); }
+.lb-card i { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-style: normal; font-size: 14px; }
+.lb-card u { flex: 1; height: 8px; background: #3b424b; text-decoration: none; } .lb-card s { display: block; height: 100%; background: var(--amber); }
+.lb-card em { font-style: normal; color: var(--amber); letter-spacing: 1px; }
+button.lb-card:hover { border-color: #7f8a94; } .lb-card.sel, .lb-card.won { border-color: var(--amber); } .lb-card:not(.won):not(button) { opacity: .7; }
+.lb-panel button:focus-visible { outline: 3px solid var(--cream); outline-offset: 2px; }
+.lb-ok { margin-top: 14px; min-height: 44px; min-width: 150px; font: 700 17px var(--word); color: #1b1f24; background: var(--amber); border: 0; border-radius: 4px; }
+.lb-say { position: absolute; left: 0; top: 0; display: none; width: max-content; max-width: min(250px, 60vw); padding: 9px 13px; color: #1b1f24; background: var(--cream); border: 2px solid #1b1f24; border-radius: 10px; font: 600 15px/1.3 var(--word); text-align: center; }
+.lb-say.on { display: block; } #lobby-ui.look .lb-say { display: none; }
+@media (max-width: 620px) { .lb-cards { grid-template-columns: 1fr; gap: 7px; } .lb-card { padding: 8px 12px; } .lb-panel { padding: 12px 14px 14px; } .lb-panel h2 { margin-bottom: 8px; font-size: 21px; } .lb-card span { font-size: 14px; } .pick .lb-card i { display: inline-flex; width: 47%; margin-right: 2%; margin-top: 3px; } }
+@media (max-height: 480px) { .lb-panel { bottom: 8px; padding: 10px 14px; } .lb-panel h2 { display: none; } .lb-ok { margin-top: 8px; } .lb-card { padding: 7px 10px; font-size: 14px; } .lb-card i { margin-top: 2px; } }

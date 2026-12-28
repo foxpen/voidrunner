@@ -234,6 +234,7 @@ const Hangar = (() => {
   return {
     get showing()  { return _showing; },
     get crystals() { return _crystals; },
+    get affordable() { return CFG.HANGAR.some(i => { const lv = _levels[i.id] || 0; return lv < i.maxLevel && i.costs[lv] <= _crystals; }); },
     load, save, addCrystals, applyBonuses, show, hide, draw, handleClick, padInput,
   };
 })();

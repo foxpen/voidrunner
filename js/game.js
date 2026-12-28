@@ -452,7 +452,7 @@ function update() {
 
   // Boss update
   Boss.update(W, H, activePU.slow > 0);
-  if (Boss.view) { _bossAt.x = Boss.view.b.x; _bossAt.y = Boss.view.b.y; }
+  if (Boss.view) { _bossAt.x = Boss.view.b.x; _bossAt.y = Boss.view.b.y; _bossAt.kind = Boss.view.kind; }
   if (Rounds.isBossRound()) {
     UI.updateBossBar(Boss.hp, Boss.maxHp, Boss.phase);
     if (Boss.checkPlayerBulletHit()) takeDamage();
@@ -460,6 +460,8 @@ function update() {
     if (Boss.defeated && !_bossDefeatedHandled) {
       _bossDefeatedHandled = true;
       Enemies.spawnBossCrystals(_bossAt.x, _bossAt.y);
+      const won = Utils.loadJSON('vr_bosses', {}); won[_bossAt.kind] = (won[_bossAt.kind] || 0) + 1;   // trofej do hangáru
+      try { localStorage.setItem('vr_bosses', JSON.stringify(won)); } catch (e) { /* soukromý režim */ }
     }
   } else {
     UI.hideBossBar();

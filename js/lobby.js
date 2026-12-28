@@ -36,7 +36,7 @@ void main(){ float a=0.,k=.5; for(int i=0;i<6;i++){ float r=4.*exp2(float(i)); a
 uniform mat4 uVP,uM; out vec3 vW,vN,vC,vL,vLN; flat out int vM;
 void main(){ vec4 w=uM*vec4(aP,1); vW=w.xyz; vN=mat3(uM)*aN; vL=aP; vLN=aN; vC=aC; vM=int(aM+.5); gl_Position=uVP*w; }`;
   const FS = HEAD + `in vec3 vW,vN,vC,vL,vLN; flat in int vM; layout(location=0) out vec4 o; layout(location=1) out vec4 oN;
-uniform vec3 uEye,uFwd,uKey,uKeyC,uLP[8],uLC[8]; uniform float uLR[8]; uniform mat4 uSM; uniform sampler2DShadow uSh; uniform sampler2D uNo,uRe,uWin; uniform vec2 uRes; uniform float uT,uPass,uOut; uniform vec4 uMark; uniform vec3 uSd,uUd; uniform vec4 uSk;
+uniform vec3 uEye,uFwd,uKey,uKeyC,uLP[9],uLC[9]; uniform float uLR[9]; uniform mat4 uSM; uniform sampler2DShadow uSh; uniform sampler2D uNo,uRe,uWin; uniform vec2 uRes; uniform float uT,uPass,uOut; uniform vec4 uMark; uniform vec3 uSd,uUd; uniform vec4 uSk;
 float shadow(vec3 p,vec3 n){ vec4 s=uSM*vec4(p+n*.045,1); vec3 q=s.xyz/s.w*.5+.5; if(q.x<0.||q.y<0.||q.x>1.||q.y>1.) return 0.; q.z-=.0006; float a=0.;
   float r=.0011; for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) a+=texture(uSh,vec3(q.xy+vec2(i,j)*r,q.z)); return a/9.; }
 void main(){
@@ -79,7 +79,7 @@ void main(){
   L=uKey-P; float kd=length(L); L/=kd; float nl=dot(N,L), sh=nl>-.1?shadow(P,normalize(vN)*(uPass>.5?vec3(1,1,-1):vec3(1))):0.;
   vec3 ax=normalize(uKey-vec3(0,.2,0)); float cone=smoothstep(.86,.975,dot(L,ax)); vec3 K=uKeyC*cone*sh;
   lit+=K*(dif*smoothstep(-.05,.95,nl+br)+F0*SPEC(L)*max(nl,0.));
-  for(int i=0;i<8;i++){ L=uLP[i]-P; float d=length(L); L/=d; float at=max(0.,1.-d/uLR[i]); at=at*at/(1.+.35*d*d); nl=dot(N,L); lit+=uLC[i]*at*(dif*smoothstep(-.25,1.,nl+br)*1.15+F0*SPEC(L)*max(nl,0.)); }
+  for(int i=0;i<9;i++){ L=uLP[i]-P; float d=length(L); L/=d; float at=max(0.,1.-d/uLR[i]); at=at*at/(1.+.35*d*d); nl=dot(N,L); lit+=uLC[i]*at*(dif*smoothstep(-.25,1.,nl+br)*1.15+F0*SPEC(L)*max(nl,0.)); }
   vec3 amb=mix(vec3(.022,.017,.014),vec3(.02,.05,.066),N.z*.5+.5); lit+=dif*amb*1.5; lit+=F0*amb*(1.-ro)*1.4;
   if(uOut>.5){ vec3 S=normalize(vec3(-.75,.22,.5)); float fz=smoothstep(20.,66.,P.y); lit=dif*(vec3(3.2,1.9,1.)*(1.-.45*fz)*smoothstep(-.1,1.,dot(N,S)+br)+vec3(.03,.075,.1)*(1.5+N.z)+vec3(.35,.7,.8)*exp(-max(0.,P.y-9.6)*.6)); lit+=F0*vec3(3.,1.6,.7)*SPEC(S)*max(dot(N,S),0.); }
   float fr=pow(1.-max(dot(N,V),0.),3.); if(suit) lit+=vec3(.12,.36,.44)*fr*.55*(N.y*.5+.6); else lit+=vec3(.05,.13,.16)*fr*.25*(1.-ro);
@@ -158,7 +158,8 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
     gl.getExtension('OES_texture_float_linear');
     prog = { noise: compile(QUAD, NOISE), main: compile(VS, FS), depth: compile(VS, DEPTH_FS), fx: compile(FX_VS, FX_FS), down: compile(QUAD, DOWN), up: compile(QUAD, UP), out: compile(QUAD, OUT) };
     vao.none = gl.createVertexArray();
-    upload('room', LobbyModels.room()); upload('out', LobbyModels.outside()); upload('meteor', LobbyModels.meteor()); [0, 1, 2, 3].forEach(i => upload('rock' + i, LobbyModels.rock(i * 2.7 + 1))); const P = LobbyModels.pilot(); Object.keys(P).forEach(k => upload(k, P[k]));
+    upload('room', LobbyModels.room()); upload('out', LobbyModels.outside()); upload('meteor', LobbyModels.meteor()); [0, 1, 2, 3].forEach(i => upload('rock' + i, LobbyModels.rock(i * 2.7 + 1))); const P = LobbyModels.pilot(); Object.keys(P).forEach(k => upload(k, P[k])); upload('halo', LobbyModels.halo()); upload('torch', LobbyModels.torch());
+    [['mech_', { suit: [0.5, 0.17, 0.03], pads: [0.05, 0.06, 0.07], stripe: [0.05, 0.06, 0.07], visor: [0.02, 0.03, 0.035], scarf: [0.05, 0.06, 0.07] }], ['navi_', { suit: [0.07, 0.085, 0.1], pads: [0.4, 0.09, 0.05], stripe: [0.5, 0.42, 0.3], visor: [0.32, 0.15, 0.035], scarf: [0.4, 0.09, 0.05] }]].forEach(([k, o]) => { const m = LobbyModels.pilot(o); Object.keys(m).forEach(n => upload(k + n, m[n])); });
     vao.fx = gl.createVertexArray(); vao.fx.buf = gl.createBuffer(); gl.bindVertexArray(vao.fx); gl.bindBuffer(gl.ARRAY_BUFFER, vao.fx.buf); gl.bufferData(gl.ARRAY_BUFFER, FXN * 240, gl.DYNAMIC_DRAW);
     [[0, 3, 0], [1, 4, 12], [2, 3, 28]].forEach(([l, n, o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 40, o); });
     T.noise = tex(512, 512, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR, gl.REPEAT); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, T.noise, 0);
@@ -172,34 +173,40 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
 
   // ── Chůze ───────────────────────────────────────────────────────────────────
   const me = { x: -2.6, y: -4.2, vx: 0, vy: 0, a: -2.3, w: 0, phase: 0, run: 0, lean: 0, head: 0, headT: 0, nod: 0, idleT: 2, breath: 0, bank: 0 }, FXN = 700, PAD = 0.34;
+  const hero = me; let panel = '', shipDrop = 1, shipModels = {};
   let path = [], goal = null, mark = { x: 0, y: 0, t: 0 }, scarf = [], hover = null, hull = () => false, stuck = 0, hadPanel = false;
   const free = (x, y) => x > R.x0 + 0.5 && x < R.x1 - 0.7 && y > R.y0 + 0.4 && y < R.y1 - 0.8 && !hull(x, y) && !LobbyModels.BLOCK.some(b => b.length === 3 ? hypot(x - b[0], y - b[1]) < b[2] + PAD : x > b[0] - PAD && x < b[2] + PAD && y > b[1] - PAD && y < b[3] + PAD);
-  const clear = (a, b) => { const n = Math.ceil(hypot(b[0] - a[0], b[1] - a[1]) / 0.12); for (let i = 1; i <= n; i++) if (!free(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)) return false; return true; };
+  const clear = (a, b, F = free) => { const l = hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(l / 0.08); for (let i = 1; i <= n; i++) { const t = i / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t; if (!(t * l < 0.35 || (1 - t) * l < 0.35 ? free : F)(x, y)) return false; } return true; };
   const G = 0.4, GX = floor((R.x1 - R.x0) / G), GY = floor((R.y1 - R.y0) / G), cell = (i, j) => [R.x0 + (i + 0.5) * G, R.y0 + (j + 0.5) * G];
-  function nearest(x, y) { if (free(x, y)) return [x, y]; let best = null, bd = 1e9; for (let i = 0; i < GX; i++) for (let j = 0; j < GY; j++) { const c = cell(i, j), d = hypot(c[0] - x, c[1] - y); if (d < bd && free(...c)) { bd = d; best = c; } } return best; }
+  const isFree = (x, y) => free(x, y), roomy = (x, y) => free(x, y) && [[-1, 0], [1, 0], [0, -1], [0, 1]].every(([a, b]) => free(x + a * 0.15, y + b * 0.15));
+  function nearest(x, y, free = isFree) { if (free(x, y)) return [x, y]; let best = null, bd = 1e9; for (let i = 0; i < GX; i++) for (let j = 0; j < GY; j++) { const c = cell(i, j), d = hypot(c[0] - x, c[1] - y); if (d < bd && free(...c)) { bd = d; best = c; } } return best; }
   // Cesta po mřížce kolem překážek, pak vyhlazení na přímé úseky
-  function route(tx, ty) {
-    const to = nearest(tx, ty), from = [me.x, me.y]; if (!to) return []; if (clear(from, to)) return [to];
-    const key = (i, j) => j * GX + i, near = p => { let b = null, d = 1e9; for (let i = 0; i < GX; i++) for (let j = 0; j < GY; j++) { const c = cell(i, j), e = hypot(c[0] - p[0], c[1] - p[1]); if (e < d && free(...c)) { d = e; b = [i, j]; } } return b; };
+  // Nejdřív s odstupem od překážek, těsně kolem jen když to jinak nejde
+  function route(tx, ty) { const p = find(tx, ty, roomy); return p.length ? p : find(tx, ty, free); }
+  function find(tx, ty, F) {
+    const to = nearest(tx, ty), from = [me.x, me.y]; if (!to) return []; if (clear(from, to, F)) return [to];
+    const key = (i, j) => j * GX + i, near = p => { let b = null, d = 1e9; for (let i = 0; i < GX; i++) for (let j = 0; j < GY; j++) { const c = cell(i, j), e = hypot(c[0] - p[0], c[1] - p[1]); if (e < d && F(...c)) { d = e; b = [i, j]; } } return b; };
     const s = near(from), e = near(to), dist = new Float32Array(GX * GY).fill(1e9), prev = new Int32Array(GX * GY).fill(-1), open = [[0, ...s]]; dist[key(...s)] = 0;
     while (open.length) {
       let m = 0; for (let i = 1; i < open.length; i++) if (open[i][0] < open[m][0]) m = i;
       const [, i, j] = open.splice(m, 1)[0]; if (i === e[0] && j === e[1]) break;
-      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const a = i + di, b = j + dj; if ((!di && !dj) || a < 0 || b < 0 || a >= GX || b >= GY || !free(...cell(a, b))) continue; const nd = dist[key(i, j)] + hypot(di, dj); if (nd < dist[key(a, b)] - 1e-4) { dist[key(a, b)] = nd; prev[key(a, b)] = key(i, j); open.push([nd + hypot(a - e[0], b - e[1]), a, b]); } }
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const a = i + di, b = j + dj; if ((!di && !dj) || a < 0 || b < 0 || a >= GX || b >= GY || !F(...cell(a, b))) continue; const nd = dist[key(i, j)] + hypot(di, dj); if (nd < dist[key(a, b)] - 1e-4) { dist[key(a, b)] = nd; prev[key(a, b)] = key(i, j); open.push([nd + hypot(a - e[0], b - e[1]), a, b]); } }
     }
     const pts = [to]; let k = key(...e); if (dist[k] > 1e8) return []; while (k >= 0) { pts.unshift(cell(k % GX, floor(k / GX))); k = prev[k]; }
-    const out = []; let cur = from, i = 0; while (i < pts.length) { let j = pts.length - 1; while (j > i && !clear(cur, pts[j])) j--; out.push(pts[j]); cur = pts[j]; i = j + 1; } return out;
+    const out = []; let cur = from, i = 0; while (i < pts.length) { let j = pts.length - 1; while (j > i && !clear(cur, pts[j], F)) j--; out.push(pts[j]); cur = pts[j]; i = j + 1; } return out;
   }
   const STATIONS = [
     { id: 'shop', name: 'Dílna', at: [8.2, 5.75], face: [8.9, 8], label: [9.1, 7.9, 3.55], act: openShop },
     { id: 'view', name: 'Podívat se ven', at: [-3.3, 7.5], face: [-3.3, 10], label: [-3.3, 9, 2.1], act: () => { looking = true; } },
     { id: 'ship', name: 'Nastoupit a letět', at: [-1.95, -1.7], face: [-0.3, -1], label: [0, 0.6, 4.1], act: launch },
+    { id: 'pick', name: 'Vybrat loď', at: [-9.3, -3.5], face: [-11, -3.1], label: [-11, -2.9, 2.0], act: () => openPanel('pick') },
+    { id: 'trophy', name: 'Trofeje', at: [-9.2, 2.45], face: [-10.9, 2.45], label: [-10.9, 2.45, 3.1], act: () => openPanel('trophy') },
   ];
   function walkTo(x, y, st) { goal = st || null; path = route(x, y); const e = path[path.length - 1]; if (e && !st) mark = { x: e[0], y: e[1], t: 1 }; if (!path.length && st) arrive(); }
   function arrive() { const g = goal; goal = null; path = []; if (g) { me.want = atan2(g.face[1] - me.y, g.face[0] - me.x); g.act(); } }
 
   function step() {
-    const mv = Input.getMove(); let dx = 0, dy = 0, busy = Hangar.showing || leaving || looking;
+    const mv = Input.getMove(); let dx = 0, dy = 0, busy = Hangar.showing || leaving || looking || panel;
     if (!busy && hypot(mv.x, mv.y) > 0.2) { path = []; goal = null; const s = Math.SQRT1_2; dx = (mv.x - mv.y) * s; dy = (-mv.x - mv.y) * s; me.want = undefined; }
     else if (!busy && path.length) {
       const p = path[0], d = hypot(p[0] - me.x, p[1] - me.y); if (d < (path.length > 1 ? 0.3 : 0.07)) { path.shift(); if (!path.length && goal) arrive(); }
@@ -211,7 +218,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
       for (let k = 1; k <= 8 && !ok; k++) for (const s of [1, -1]) { const b = a + s * k * 0.19, c = cos(k * 0.19) * 0.92 + 0.08, x = me.x + cos(b) * v * c * dt, y = me.y + sin(b) * v * c * dt; if (free(x, y) && free(x + cos(b) * 0.05, y + sin(b) * 0.05)) { nx = x; ny = y; me.vx = cos(b) * v * c; me.vy = sin(b) * v * c; ok = true; break; } }
       if (!ok) { nx = me.x; ny = me.y; me.vx *= 0.5; me.vy *= 0.5; }
     }
-    if (path.length) { stuck = hypot(nx - me.x, ny - me.y) < 0.6 * dt ? stuck + dt : 0; if (stuck > 0.25) { stuck = 0; path = route(...path[path.length - 1]); if (!path.length) goal = null; } } else stuck = 0;
+    if (path.length) { stuck = hypot(nx - me.x, ny - me.y) < 0.6 * dt ? stuck + dt : 0; if (stuck > 0.25 && path.length === 1 && hypot(path[0][0] - nx, path[0][1] - ny) < 0.5) { stuck = 0; me.x = nx; me.y = ny; path = []; if (goal) arrive(); } else if (stuck > 0.25) { stuck = 0; path = route(...path[path.length - 1]); if (!path.length) goal = null; } } else stuck = 0;
     me.x = nx; me.y = ny; const v = hypot(me.vx, me.vy);
     // Natočení: hlava vede, tělo ji dohání, v zatáčce se nakloní dovnitř
     const want = me.want !== undefined ? me.want : v > 0.25 ? atan2(me.vy, me.vx) : me.a; let da = atan2(sin(want - me.a), cos(want - me.a));
@@ -226,7 +233,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   // ── Póza: IK nohou s nohou pevně na zemi, protipohyb trupu a rukou ──────────
   const ease = t => t * t * (3 - 2 * t);
   function boneTo(a, b, side) { const z = norm([a[0] - b[0], a[1] - b[1], a[2] - b[2]]), y = norm(cross(z, side)), x = cross(y, z); return new Float32Array([x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, a[0], a[1], a[2], 1]); }
-  function pose() {
+  function pose(me = hero) {
     const r = me.run, out = [], root = chain(move(me.x, me.y, 0), rz(me.a - PI / 2)), p = me.phase, duty = 0.6 - 0.22 * r, cyc = 1.25 + 0.95 * r, half = cyc * duty / 2, go = clamp(r * 5, 0, 1), br = sin(me.breath * 1.7);
     const mid = duty / 2, bob = -cos((p - mid) * 2 * TAU) * (0.012 + 0.03 * r) * go, sway = cos((p - mid) * TAU) * 0.028 * go * (1 - r * 0.5), idle = 1 - go;
     const hipZ = B.hip - 0.012 - 0.075 * r * go + bob + br * 0.003 * idle, twist = cos(p * TAU) * 0.16 * go, hipX = -sway + sin(me.breath * 0.42) * 0.022 * idle;
@@ -243,14 +250,28 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
     });
     const tor = chain(pel, move(0, 0, 0.13), rz(twist * 2.1), rx(-me.lean * 0.75 - br * 0.012 * idle), ry(-me.bank * 0.5 - cos((p - mid) * TAU) * 0.05 * go), move(0, 0, br * 0.004 * idle)); out.push(['torso', tor], ['collar', chain(tor, move(0, 0.005, 0.41))]);
     [-1, 1].forEach((s, i) => {   // ruce proti nohám, předloktí dobíhá o chlup později
-      const c = -cos((p + i * 0.5 - 0.03) * TAU), c2 = -cos((p + i * 0.5 - 0.09) * TAU), sw = c * (0.42 + 0.33 * r) * go - 0.08 * r, el = (0.35 + 1.15 * r + c2 * 0.28) * go + (0.3 + 0.03 * br) * idle;
-      const up = chain(tor, move(s * B.shoulder, 0, B.shoulderZ), ry(-s * (0.17 + 0.05 * r + br * 0.01 * idle)), rx(sw + 0.04), rz(s * 0.25 * r)), fo = chain(up, move(0, 0, -B.upper), rx(el), rz(s * 0.35 * r)); out.push(['upper', up], ['fore', fo], ['hand', chain(fo, move(0, 0, -B.fore - 0.03), rx(0.15), rz(-s * (0.5 + PI * 0)))]);
+      const c = -cos((p + i * 0.5 - 0.03) * TAU), c2 = -cos((p + i * 0.5 - 0.09) * TAU), sw = c * (0.42 + 0.33 * r) * go - 0.08 * r, el = (0.35 + 1.15 * r + c2 * 0.28) * go + (0.3 + 0.03 * br) * idle, A = me.arms && me.arms(s);
+      const up = chain(tor, move(s * B.shoulder, 0, B.shoulderZ), ry(-s * (0.17 + 0.05 * r + br * 0.01 * idle)), rx(A ? A[0] : sw + 0.04), rz(s * 0.25 * r)), fo = chain(up, move(0, 0, -B.upper), rx(A ? A[1] : el), rz(s * 0.35 * r)); out.push(['upper', up], ['fore', fo], ['hand', chain(fo, move(0, 0, -B.fore - 0.03), rx(0.15), rz(-s * (0.5 + PI * 0)))]);
     });
     const head = chain(tor, move(0, 0.01, B.neck), rx(me.lean * 1.0 + me.nod), rz(me.head - twist * 1.1), ry(me.bank * -0.6)); out.push(['head', head]);
-    const res = out.map(([n, m]) => [n, mul(root, m)]), T2 = mul(root, tor); cloth(T2); 
+    const res = out.map(([n, m]) => [(me.kit || '') + n, mul(root, m)]), T2 = mul(root, tor); if (me !== hero) { if (me.kit === 'mech_') res.push(['torch', res.filter(e => e[0] === 'mech_hand')[1][1]]); return res; } cloth(T2);
     for (let i = 0; i < scarf.length - 1; i++) { const a = scarf[i], b = scarf[i + 1], m = boneTo([a.x, a.y, a.z], [b.x, b.y, b.z], [T2[0], T2[1], T2[2]]); const l = hypot(a.x - b.x, a.y - b.y, a.z - b.z); for (let k = 8; k < 11; k++) m[k] *= l; const w = 1 - i * 0.05; for (let k = 0; k < 3; k++) m[k] *= w; res.push(['cloth', m]); }
     return res;
   }
+  // ── Posádka: mechanik svařuje v dílně, navigátor pracuje u mapy. Když přijdeš, podívají se na tebe. ──
+  const person = (kit, x, y, a, o) => ({ kit, x, y, a, vx: 0, vy: 0, phase: 0.2, run: 0, lean: 0, bank: 0, head: 0, nod: 0, breath: x, look: 0, ...o });
+  const crew = [
+    person('mech_', 9.75, 6.1, 2.6, { arms: s => { const k = weld ? 0.015 : 0.05; return [0.5 + sin(now * (weld ? 23 : 1.4) + s) * k - (weld ? 0 : 0.22), 0.95 + sin(now * 1.9 + s * 2) * k]; }, say: () => Hangar.affordable ? `Máš ${Hangar.crystals} krystalů. Pojď, něco ti vylepším!` : 'Dones víc krystalů a vylepším ti loď.' }),
+    person('navi_', -9.35, -1.75, PI, { arms: s => [0.62 + 0.1 * sin(now * 1.1 + s * 1.7), 0.75 + 0.16 * sin(now * 2.3 + s * 2.2) * max(0, sin(now * 0.5 + s))], say: () => { const w = wins(); return !w.cruiser ? 'Po 4. kole čeká Nemesis. Pozor na paprsky a miny!' : !w.crystal ? 'Po 7. kole čeká Medúza. Mizí a objeví se jinde!' : !w.guardian ? 'Na konci čeká Leviathan. Když nabíhá, uhni do strany!' : 'Všichni tři bossové jsou dole. Skvělá práce!'; } }),
+  ];
+  function people() {
+    return crew.flatMap(c => {
+      const d = hypot(me.x - c.x, me.y - c.y), da = atan2(me.y - c.y, me.x - c.x) - c.a, busy = c.kit === 'mech_' && weld; c.near = d < 2.7; c.breath += dt;
+      const see = c.near && !busy ? 1 : 0, yaw = clamp(atan2(sin(da), cos(da)), -1.15, 1.15) * see + (1 - see) * sin(now * 0.4 + c.x) * (busy ? 0.03 : 0.22), nod = see ? 0.05 : busy ? -0.42 : -0.3, lean = busy ? 0.34 : see ? 0.06 : 0.2;
+      const k = 1 - exp(-dt * 5); c.head += (yaw - c.head) * k; c.nod += (nod - c.nod) * k; c.lean += (lean - c.lean) * k; return pose(c);
+    });
+  }
+
   // Konec šály: řetízek bodů, který vlaje za pohybem
   function cloth(t) {
     const top = pt(t, [0.06, -0.17, 0.42]), n = 7, seg = 0.095; if (scarf.length !== n || hypot(scarf[0].x - top[0], scarf[0].y - top[1]) > 1) scarf = Array.from({ length: n }, (_, i) => ({ x: top[0], y: top[1], z: top[2] - i * seg, ox: top[0], oy: top[1], oz: top[2] - i * seg }));
@@ -272,6 +293,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
     dust.forEach(d => { d.z += dt * 0.03; if (d.z > 6) d.z = 0; const x = d.x + sin(now * 0.12 + d.p) * 0.7, y = d.y + cos(now * 0.1 + d.p * 2) * 0.7, k = max(0, 1 - hypot(x, y) / 9); quad([x, y, d.z], sc(r, d.s), sc(u, d.s), [1, 0.75, 0.48], (0.12 + 0.6 * k) * (0.6 + 0.4 * sin(now + d.p * 5)), 0); });
     // Svařování v dílně: dávky, mezi nimi klid
     weldT -= dt; if (weldT < 0) { weld = weld ? 0 : 1; weldT = weld ? 0.5 + Math.random() * 1.6 : 1.5 + Math.random() * 4; }
+    if (landed) { landed = 0; for (let i = 0; i < 26; i++) { const a = i * 0.7, p = [[0, -1.75], [0.85, 0.95], [-0.85, 0.95]][i % 3]; sparks.push({ x: p[0] + cos(a) * 0.3, y: p[1] + sin(a) * 0.3, z: 0.08, vx: cos(a) * 2.6, vy: sin(a) * 2.6, vz: 0.6 + Math.random() * 1.6, l: 0.8 }); } }
     if (weld) { const g = 0.5 + Math.random() * 0.7; quad([9, 6.65, 1.12], sc(r, 0.5 * g), sc(u, 0.5 * g), [0.55, 0.85, 1.4], 2.2, 0); for (let i = 0; i < 2; i++) if (sparks.length < 90) sparks.push({ x: 9, y: 6.65, z: 1.1, vx: (Math.random() - 0.6) * 3.4, vy: (Math.random() - 0.7) * 3.4, vz: 1 + Math.random() * 2.8, l: 1 }); }
     if (Math.random() < dt * 0.5) for (let i = 0; i < 14; i++) sparks.push({ x: -0.8, y: 8.5, z: 5.95, vx: (Math.random() - 0.5) * 2, vy: -Math.random() * 1.6, vz: Math.random() * 1.2, l: 1 });
     sparks = sparks.filter(s => (s.l -= dt * 0.85) > 0); sparks.forEach(s => { s.vz -= 9 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; if (s.z < 0.02) { s.z = 0.02; s.vz *= -0.42; s.vx *= 0.7; s.vy *= 0.7; } const v = [s.vx, s.vy, s.vz], k = hypot(...v) + 0.01, ay = sc(v, (0.02 + k * 0.012) / k), ax = sc(norm(cross(v, cam.f)), 0.011); quad([s.x, s.y, s.z], ax, ay, [3.2, 1.35, 0.35], min(1, s.l * 2) * 1.6, 1); });
@@ -281,9 +303,12 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   const view = { x: -1, y: -1.5, z: 1 }, KEY = [-4.5, -6.5, 15.5];
   let cap = 3, fa = 0, fn = 0, slow = 0;   // vlastní hlídač plynulosti: ubírá jen v hangáru, nastavení hry nemění
   let cam = null, looking = false, lookK = 0; const gaze = { x: 0, y: 0 };
+  let focusK = 0, landed = 0;
   function camera() {
-    const tall = W < H, tx = me.x * (tall ? 0.85 : 0.66) + 0.9, ty = me.y * (tall ? 0.8 : 0.62) + 1.5, k = 1 - exp(-dt * 3.2); view.x += (tx - view.x) * k; view.y += (ty - view.y) * k;
-    const pitch = tall ? 0.66 : 0.6, yaw = PI / 4 + sin(now * 0.07) * 0.006, dist = tall ? 21 : 20.5, mix = (a, b, t) => a + (b - a) * t;
+    focusK += ((panel ? 1 : 0) - focusK) * (1 - exp(-dt * 3.5));
+    const tall = W < H, FC = panel === 'trophy' ? [-10.4, 2.3] : [0, 0.2], back = tall ? 3.4 : 1.5;   // panel leží dole, proto cíl posunutý ke kameře
+    const tx = panel ? FC[0] - back * 0.7 : me.x * (tall ? 0.85 : 0.66) + 0.9, ty = panel ? FC[1] - back * 0.7 : me.y * (tall ? 0.8 : 0.62) + 1.5, k = 1 - exp(-dt * 3.2); view.x += (tx - view.x) * k; view.y += (ty - view.y) * k;
+    const pitch = tall ? 0.66 : 0.6, yaw = PI / 4 + sin(now * 0.07) * 0.006, dist = (tall ? 21 : 20.5) * (1 - focusK * (panel === 'trophy' ? (tall ? 0.3 : 0.42) : tall ? 0.05 : 0.22)), mix = (a, b, t) => a + (b - a) * t;
     // Pohled z okna: kamera přejede sklem ven, pak se dá rozhlížet myší
     lookK = clamp(lookK + (looking ? dt : -dt) / 1.7, 0, 1); const L = ease(lookK), aim = Input.getAim(), wx = aim && aim.x !== undefined ? aim.x / W * 2 - 1 : 0, wy = aim && aim.y !== undefined ? aim.y / H * 2 - 1 : 0;
     gaze.x += ((looking ? wx * 0.16 : 0) - gaze.x) * (1 - exp(-dt * 2.5)); gaze.y += ((looking ? -wy * 0.09 : 0) - gaze.y) * (1 - exp(-dt * 2.5));
@@ -301,6 +326,8 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   function pass(P, dst, fn) { gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null); gl.viewport(0, 0, dst ? dst.w : bw, dst ? dst.h : bh); gl.useProgram(P.p); fn(P.u); gl.bindVertexArray(vao.none); gl.drawArrays(gl.TRIANGLES, 0, 3); }
   // Asteroidy letí pomalu a každý v jiné hloubce: blízké rychleji, vzdálené skoro stojí. Sem tam meteor.
   const belt = Array.from({ length: 34 }, (_, i) => { const h = k => { const v = sin(i * 12.99 + k * 78.2) * 43758.5; return v - floor(v); }, y = 21 + h(1) ** 1.3 * 42; return { y, w: y * 1.9, x: h(2), z: -0.12 * y + 4 - (h(3) - 0.28) * y * 0.75, s: (0.25 + 1.5 * h(4) ** 4) * (y / 34), v: 0.35 + 0.5 * h(5), a: h(6) * 6, b: (h(7) - 0.5) * 0.35, m: i % 4 }; });
+  // Vybraná loď sjede shora, dosedne a zvedne prach
+  function dropZ() { if (shipDrop >= 1) return 0; const was = shipDrop; shipDrop = min(1, shipDrop + dt / 0.75); const t = shipDrop, h = t < 0.62 ? 1 - (t / 0.62) ** 2 : 0.07 * sin(PI * (t - 0.62) / 0.38); if (was < 0.62 && t >= 0.62) { stepSound(4); landed = 1; } return h * 3.2; }
   function outdoors() {
     const o = [['out', ID, 1]]; belt.forEach(r => { const x = ((r.x + now * r.v / r.w) % 1 - 0.5) * r.w - 4, s = r.s; o.push(['rock' + r.m, chain(move(x, r.y, r.z + (x + 4) * 0.12), rz(r.a + now * r.b), rx(r.a * 2 + now * r.b * 0.7), new Float32Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1])), 1]); });
     const n = floor(now / 7), t = (now % 7) / 1.1; if (t < 1) { const h = abs(sin(n * 7.13)); o.push(['meteor', chain(move(-26 + t * 34 + h * 12, 46, 9 - h * 22 - t * 9), ry(0.26)), 1]); } return o;
@@ -312,7 +339,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   }
   function render() {
     if (W !== innerWidth || H !== innerHeight || q !== min(cap, GFX.tier)) resize();
-    gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); paintWindow(); camera(); const items = [['room', ID], ['ship', ID], ...pose()], all = [...items, ...outdoors()]; fx(cam);
+    gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); paintWindow(); camera(); const items = [['room', ID], ['ship_' + shipId, move(0, 0, dropZ())], ...trophies(), ...people(), ...pose()], all = [...items, ...outdoors()]; fx(cam);
     const kf = norm([0 - KEY[0], 0.2 - KEY[1], -KEY[2]]), sm = mul(persp(1.52, 1, 5, 32), look(KEY, kf, [0, 1, 0])), D = prog.depth, M = prog.main;
     gl.bindFramebuffer(gl.FRAMEBUFFER, T.shF); gl.viewport(0, 0, T.shS, T.shS); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(D.p); gl.uniformMatrix4fv(D.u.uVP, false, sm); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); draw(D, items); gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.useProgram(M.p); const u = M.u; gl.uniformMatrix4fv(u.uVP, false, cam.vp); gl.uniformMatrix4fv(u.uSM, false, sm); gl.uniform3fv(u.uEye, cam.e); gl.uniform3fv(u.uFwd, cam.f); gl.uniform3fv(u.uSd, cam.s); gl.uniform3fv(u.uUd, cam.u); gl.uniform4fv(u.uSk, cam.sky); gl.uniform3fv(u.uKey, KEY); gl.uniform3f(u.uKeyC, 2.9, 2.0, 1.2); gl.uniform1f(u.uT, now); gl.uniform2f(u.uRes, bw, bh); gl.uniform4f(u.uMark, mark.x, mark.y, mark.t, 0.2 + 0.25 * mark.t);
@@ -329,35 +356,74 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
     const mp = T.mips, px = (o, k = 1) => [k / o.w, k / o.h]; pass(prog.down, mp[0], w => { bind(prog.down, 'uA', T.main.t[0], 0); gl.uniform2f(w.uP, 1 / bw, 1 / bh); gl.uniform1f(w.uK, 0); });
     for (let i = 1; i < 6; i++) pass(prog.down, mp[i], w => { bind(prog.down, 'uA', mp[i - 1].t[0], 0); gl.uniform2fv(w.uP, px(mp[i - 1])); gl.uniform1f(w.uK, i === 1 ? 1 : 0); });
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); for (let i = 5; i > 1; i--) pass(prog.up, mp[i - 1], w => { bind(prog.up, 'uA', mp[i].t[0], 0); gl.uniform2fv(w.uP, px(mp[i])); gl.uniform1f(w.uK, 0.9); }); gl.disable(gl.BLEND);
-    pass(prog.out, null, w => { const P = prog.out; bind(P, 'uA', T.main.t[0], 0); bind(P, 'uN', T.main.t[1], 1); bind(P, 'uB', mp[1].t[0], 2); bind(P, 'uSoft', mp[0].t[0], 3); bind(P, 'uSh', T.sh, 4); gl.uniformMatrix4fv(w.uSM, false, sm); gl.uniform3fv(w.uEye, cam.e); gl.uniform3fv(w.uFwd, cam.f); gl.uniform3fv(w.uRt, cam.s); gl.uniform3fv(w.uUp, cam.u); gl.uniform3fv(w.uKey, KEY); gl.uniform2f(w.uP, 1 / bw, 1 / bh); gl.uniform2f(w.uTan, cam.tw, cam.th); gl.uniform1f(w.uT, now); gl.uniform1f(w.uQ, cam.L > 0.4 ? min(q, 2) : q); gl.uniform1f(w.uFade, 1 - fade); gl.uniform1f(w.uFocus, cam.L > 0.5 ? 58 : (me.x - cam.e[0]) * cam.f[0] + (me.y - cam.e[1]) * cam.f[1] + (1 - cam.e[2]) * cam.f[2]); });
+    pass(prog.out, null, w => { const P = prog.out; bind(P, 'uA', T.main.t[0], 0); bind(P, 'uN', T.main.t[1], 1); bind(P, 'uB', mp[1].t[0], 2); bind(P, 'uSoft', mp[0].t[0], 3); bind(P, 'uSh', T.sh, 4); gl.uniformMatrix4fv(w.uSM, false, sm); gl.uniform3fv(w.uEye, cam.e); gl.uniform3fv(w.uFwd, cam.f); gl.uniform3fv(w.uRt, cam.s); gl.uniform3fv(w.uUp, cam.u); gl.uniform3fv(w.uKey, KEY); gl.uniform2f(w.uP, 1 / bw, 1 / bh); gl.uniform2f(w.uTan, cam.tw, cam.th); gl.uniform1f(w.uT, now); gl.uniform1f(w.uQ, cam.L > 0.4 ? min(q, 2) : q); gl.uniform1f(w.uFade, 1 - fade); gl.uniform1f(w.uFocus, cam.L > 0.5 ? 58 : ((panel === 'pick' ? 0 : panel ? -10.9 : me.x) - cam.e[0]) * cam.f[0] + ((panel === 'pick' ? 0 : panel ? 2.4 : me.y) - cam.e[1]) * cam.f[1] + (1 - cam.e[2]) * cam.f[2]); });
   }
 
   // ── Obsluha: popisky stanic, klikání, vstup a odchod ────────────────────────
   function buildUI() {
-    ui = document.createElement('div'); ui.id = 'lobby-ui'; ui.innerHTML = '<button class="lb-back">← MENU</button><div class="lb-help">Klikni, kam má pilot jít, nebo použij WASD</div>'; document.body.appendChild(ui);
-    ui.querySelector('.lb-back').addEventListener('click', () => { if (looking) looking = false; else close(); });
+    ui = document.createElement('div'); ui.id = 'lobby-ui'; ui.innerHTML = '<button class="lb-back">← MENU</button><div class="lb-help">Klikni, kam má pilot jít, nebo použij WASD</div><div class="lb-panel" role="dialog"></div>' + crew.map(() => '<div class="lb-say"></div>').join(''); document.body.appendChild(ui);
+    ui.querySelector('.lb-back').addEventListener('click', () => { if (looking) looking = false; else if (panel) closePanel(); else close(); });
     STATIONS.forEach(s => { s.el = document.createElement('button'); s.el.className = 'lb-st'; s.el.innerHTML = `<b>${s.name}</b>`; s.el.addEventListener('click', e => { e.stopPropagation(); s.el.blur(); if (!Hangar.showing && !leaving) walkTo(s.at[0], s.at[1], s); }); ui.appendChild(s.el); });
     let down = null; addEventListener('pointerdown', e => { if (showing) down = [e.clientX, e.clientY, performance.now()]; });
-    addEventListener('pointerup', e => { if (!showing || !down || Hangar.showing || leaving || !cam || e.target.closest('button')) { down = null; return; } const tap = hypot(e.clientX - down[0], e.clientY - down[1]) < 14 && performance.now() - down[2] < 500; down = null; if (!tap) return; if (looking) { if (lookK > 0.9) looking = false; return; } const g = ground(e.clientX, e.clientY); if (g) walkTo(...g); });
+    addEventListener('pointerup', e => { if (!showing || !down || Hangar.showing || leaving || panel || !cam || e.target.closest('button')) { down = null; return; } const tap = hypot(e.clientX - down[0], e.clientY - down[1]) < 14 && performance.now() - down[2] < 500; down = null; if (!tap) return; if (looking) { if (lookK > 0.9) looking = false; return; } const g = ground(e.clientX, e.clientY); if (g) walkTo(...g); });
     addEventListener('keydown', () => { hadPanel = Hangar.showing; }, true);   // Esc, který zavřel dílnu, nesmí zavřít i hangár
-    addEventListener('keydown', e => { if (!showing || hadPanel || Hangar.showing || leaving || e.repeat) return; if (looking) { if (['Escape', 'Enter', ' '].includes(e.key)) looking = false; return; } if (e.key === 'Escape') { e.preventDefault(); close(); } if (e.key === 'Enter' || e.key === 'e' || e.key === 'E') useNear(); });
+    addEventListener('keydown', e => { if (!showing || hadPanel || Hangar.showing || leaving || e.repeat) return; if (looking) { if (['Escape', 'Enter', ' '].includes(e.key)) looking = false; return; } if (panel) { if (e.key === 'Escape' || (e.key === 'Enter' && !e.target.closest?.('button'))) closePanel(); else if (e.key === 'ArrowLeft' || e.key === 'a') panelKey(-1); else if (e.key === 'ArrowRight' || e.key === 'd') panelKey(1); return; } if (e.key === 'Escape') { e.preventDefault(); close(); } if (e.key === 'Enter' || e.key === 'e' || e.key === 'E') useNear(); });
   }
   function useNear() { const s = STATIONS.slice().sort((a, b) => hypot(a.at[0] - me.x, a.at[1] - me.y) - hypot(b.at[0] - me.x, b.at[1] - me.y))[0]; if (hypot(s.at[0] - me.x, s.at[1] - me.y) < 2.6) walkTo(s.at[0], s.at[1], s); }
   // Gamepad: A použije nejbližší místo, Start vrací zpět
-  function padInput(p) { if (!showing || leaving) return; if (looking) { if (p.a || p.start) looking = false; } else if (p.a) useNear(); else if (p.start) close(); p.a = p.start = false; }
-  function layoutUI() { const put = []; ui.classList.toggle('busy', Hangar.showing || !!leaving); if (ui.look !== looking) { ui.look = looking; ui.classList.toggle('look', looking); ui.querySelector('.lb-back').textContent = looking ? '← ZPĚT DO HANGÁRU' : '← MENU'; } STATIONS.forEach(s => { const p = project(s.label), d = hypot(s.at[0] - me.x, s.at[1] - me.y); s.el.classList.toggle('near', d < 2.6); put.push({ s, w: s.el.offsetWidth / 2, x: p[0], y: p[1] }); });
+  function padInput(p) { if (!showing || leaving) return; if (looking) { if (p.a || p.start) looking = false; } else if (panel) { if (p.left) panelKey(-1); if (p.right) panelKey(1); if (p.a || p.start) closePanel(); p.left = p.right = false; } else if (p.a) useNear(); else if (p.start) close(); p.a = p.start = false; }
+  function layoutUI() { const put = []; ui.classList.toggle('busy', Hangar.showing || !!leaving); const away = looking || !!panel; if (ui.look !== away) { ui.look = away; ui.classList.toggle('look', away); ui.querySelector('.lb-back').textContent = away ? '← ZPĚT DO HANGÁRU' : '← MENU'; } STATIONS.forEach(s => { const p = project(s.label), d = hypot(s.at[0] - me.x, s.at[1] - me.y); s.el.classList.toggle('near', d < 2.6); put.push({ el: s.el, w: s.el.offsetWidth / 2, h: 25, x: p[0], y: p[1] }); });
+    ui.querySelectorAll('.lb-say').forEach((el, i) => { const c = crew[i], on = !!c.near && !away; if (on !== el.classList.contains('on')) { if (on) el.textContent = c.say(); el.classList.toggle('on', on); } if (on) { const p = project([c.x, c.y, 2.15]); put.push({ el, w: el.offsetWidth / 2, h: el.offsetHeight / 2, x: p[0], y: p[1] }); } });
     // Popisky se drží na obrazovce a nepřekrývají se
-    put.forEach(p => { p.x = clamp(p.x, p.w + 8, W - p.w - 8); p.y = clamp(p.y, 84, H - 70); }); put.sort((a, b) => a.y - b.y).forEach((p, i) => { for (let j = 0; j < i; j++) { const o = put[j]; if (abs(o.x - p.x) < o.w + p.w + 6 && abs(o.y - p.y) < 50) p.y = o.y + 50; } p.s.el.style.transform = `translate(-50%,-50%) translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`; }); }
+    put.forEach(p => { p.x = clamp(p.x, p.w + 8, W - p.w - 8); p.y = clamp(p.y, 84, H - 70); }); put.sort((a, b) => a.y - b.y).forEach((p, i) => { for (let j = 0; j < i; j++) { const o = put[j]; if (abs(o.x - p.x) < o.w + p.w + 6 && abs(o.y - p.y) < o.h + p.h) p.y = o.y + o.h + p.h; } p.el.style.transform = `translate(-50%,-50%) translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`; }); }
   function openShop() { Hangar.show(() => {}); }
   function launch() { leaving = 1; onLeave = () => { hide(); onClose = null; startGame(); }; }
   let onLeave = null;
   function hide() { showing = false; cv.style.display = 'none'; ui.classList.remove('on'); UI.setCovered('lobby', false); }
   function close() { if (!showing || leaving) return; leaving = 1; onLeave = () => { hide(); const c = onClose; onClose = null; if (c) c(); }; }
 
+  // ── Výběr lodi a trofeje ────────────────────────────────────────────────────
+  // Čísla odpovídají tomu, co loď opravdu umí (player.js)
+  const SHIPS = [
+    { id: 'scout', name: 'Průzkumník', text: 'Nejrychlejší, hodí se na uhýbání.', speed: 1.35, lives: 4 },
+    { id: 'fighter', name: 'Bojovník', text: 'Vyvážená loď, sedne každému.', speed: 1, lives: 4 },
+    { id: 'tank', name: 'Pevnost', text: 'Pomalá, ale vydrží o dva zásahy víc.', speed: 0.75, lives: 6 },
+  ];
+  const BOSSES = [
+    { id: 'cruiser', name: 'Nemesis, živá loď', where: 'Čeká po 4. kole' },
+    { id: 'crystal', name: 'Medúza z prázdnoty', where: 'Čeká po 7. kole' },
+    { id: 'guardian', name: 'Leviathan horizontu', where: 'Čeká na konci příběhu' },
+  ];
+  // Dřív se výhry neukládaly; kdo se dostal aspoň do 6. kola, první boss mu padnout musel
+  function wins() { const w = Utils.loadJSON('vr_bosses', {}); if (!w.cruiser && Utils.loadJSON('vr_scores', []).some(s => s.round >= 6)) w.cruiser = 1; return w; }
+  let trophyKey = '';
+  function loadTrophies() { const w = wins(), k = BOSSES.map(b => w[b.id] ? 1 : 0).join(''); if (k === trophyKey) return; trophyKey = k; BOSSES.forEach(b => upload('trophy_' + b.id, LobbyModels.trophy(b.id, !!w[b.id]))); }
+  function trophies() {
+    return BOSSES.flatMap((b, i) => { const [x, y] = LobbyModels.TROPHY[i], won = trophyKey[i] === '1', at = move(x, y, 0.8 + (won ? 0.05 + sin(now * 1.1 + i * 2) * 0.03 : 0)); return [['trophy_' + b.id, chain(at, rz(-0.15 + (won ? sin(now * 0.35 + i * 1.7) * 0.5 : 0)))], ...(won ? [['halo', move(x, y, 0.785)]] : [])]; });
+  }
+  function setShip(id) {
+    if (id === shipId) return; const L = { scout: [0.012, 0.2, 0.24], fighter: [0.012, 0.075, 0.36], tank: [0.03, 0.2, 0.07] }; if (!L[id]) id = 'fighter';
+    if (!shipModels[id]) { const m = LobbyModels.ship(id, L[id], [0.68, 0.6, 0.47], 2.6, 1.35); upload('ship_' + id, m); shipModels[id] = LobbyModels.footprint(m); }
+    shipId = id; hull = shipModels[id]; shipDrop = 0; STATIONS.find(s => s.id === 'ship').at = nearest(-1.95, -1.7, roomy); [me.x, me.y] = nearest(me.x, me.y);
+  }
+  function pickShip(id) {
+    setShip(id); const p = Utils.loadJSON('vr_player', {}); p.ship = shipId; try { localStorage.setItem('vr_player', JSON.stringify(p)); } catch (e) { /* soukromý režim */ }
+    if (typeof refreshMenu === 'function') refreshMenu(); drawPanel();
+  }
+  function openPanel(kind) { panel = kind; drawPanel(); }
+  function closePanel() { panel = ''; ui.querySelector('.lb-panel').className = 'lb-panel'; if (document.activeElement) document.activeElement.blur(); }
+  function drawPanel() {
+    const el = ui.querySelector('.lb-panel'), w = wins(); el.className = 'lb-panel on ' + panel;
+    el.innerHTML = panel === 'pick' ? '<h2>Vybrat loď</h2><div class="lb-cards">' + SHIPS.map(s => `<button data-ship="${s.id}" class="lb-card${s.id === shipId ? ' sel' : ''}" aria-pressed="${s.id === shipId}"><b>${s.name}</b><span>${s.text}</span><i>Rychlost<u><s style="width:${Math.round(s.speed / 1.35 * 100)}%"></s></u></i><i>Životy<em>${'♥'.repeat(s.lives)}</em></i></button>`).join('') + '</div><button class="lb-ok">Hotovo</button>'
+      : '<h2>Trofeje</h2><div class="lb-cards">' + BOSSES.map(b => `<div class="lb-card${w[b.id] ? ' won' : ''}"><b>${w[b.id] ? b.name : 'Neznámý boss'}</b><span>${w[b.id] ? `Poraženo ${w[b.id]}×` : b.where}</span></div>`).join('') + '</div><button class="lb-ok">Hotovo</button>';
+    el.querySelectorAll('[data-ship]').forEach(c => c.addEventListener('click', () => pickShip(c.dataset.ship))); el.querySelector('.lb-ok').addEventListener('click', closePanel);
+  }
+  function panelKey(dir) { if (panel === 'pick' && dir) { const i = SHIPS.findIndex(s => s.id === shipId); pickShip(SHIPS[(i + dir + SHIPS.length) % SHIPS.length].id); } }
+
   function show(cb) {
     if (!GFX.on || failed) return Hangar.show(cb);
     try { if (!ready) { init(); buildUI(); } } catch (e) { console.error('Hangár ve 3D nejde spustit:', e); failed = true; if (cv) cv.remove(); return Hangar.show(cb); }
-    const id = Utils.loadJSON('vr_player', {}).ship || 'fighter'; if (id !== shipId) { shipId = id; const L = { scout: [0.012, 0.2, 0.24], fighter: [0.012, 0.075, 0.36], tank: [0.03, 0.2, 0.07] }; const m = LobbyModels.ship(id, L[id] || L.fighter, [0.68, 0.6, 0.47], 2.6, 1.35); upload('ship', m); hull = LobbyModels.footprint(m); STATIONS.find(s => s.id === 'ship').at = nearest(-1.95, -1.7); [me.x, me.y] = nearest(me.x, me.y); }
+    setShip(Utils.loadJSON('vr_player', {}).ship || 'fighter'); shipDrop = 1; loadTrophies(); panel = ''; focusK = 0; ui.querySelector('.lb-panel').className = 'lb-panel';
     onClose = cb || null; showing = true; leaving = 0; looking = false; lookK = 0; fade = 1; winT = 0; last = performance.now(); path = []; goal = null; me.vx = me.vy = 0; cv.style.display = 'block'; ui.classList.add('on'); ui.querySelector('.lb-help').textContent = Input.touchSeen || matchMedia('(pointer: coarse)').matches || innerWidth < 600 ? 'Ťukni, kam má pilot jít, nebo táhni prstem' : 'Klikni, kam má pilot jít, nebo použij WASD'; UI.setCovered('lobby', true);
   }
   // Jeden snímek; volá ho draw() ve hře místo vesmíru
@@ -368,5 +434,5 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
     try { render(); } catch (e) { console.error(e); failed = true; hide(); Hangar.show(onClose); return; }
     layoutUI(); if (leaving && fade >= 1) { leaving = 0; onLeave(); }
   }
-  return { show, frame, close, padInput, get showing() { return showing; }, get ready() { return ready; }, debug: { me, walkTo, free, project, STATIONS, get err() { return gl && gl.getError(); }, get path() { return path; } } };
+  return { show, frame, close, padInput, get showing() { return showing; }, get ready() { return ready; }, debug: { me, walkTo, free, project, STATIONS, crew, get err() { return gl && gl.getError(); }, get path() { return path; } } };
 })();

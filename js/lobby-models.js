@@ -84,16 +84,17 @@ const LobbyModels = (() => {
     lamp: [5.5, 2.6, 0.85], cyan: [0.14, 0.8, 1.0], red: [3, 0.35, 0.15], screen: [0.15, 1.0, 1.1], white: [0.8, 0.8, 0.78],
   };
 
+  const TROPHY = [[-10.9, 0.75], [-10.9, 2.45], [-10.9, 4.15]];   // nemesis, medúza, leviathan
   const ROOM = { x0: -12, x1: 12, y0: -9, y1: 9, h: 7.4 };
   // Svítidla: poloha, barva, dosah. První dvě patří jeřábu nad lodí.
   const LIGHTS = [
     { p: [-7.6, 8.2, 5.7], c: [9, 4.1, 1.3], r: 9 }, { p: [4.4, 8.2, 5.7], c: [9, 4.1, 1.3], r: 9 },
     { p: [11.2, 3.6, 5.6], c: [9, 4.1, 1.3], r: 9 }, { p: [11.2, -5.4, 5.6], c: [9, 4.1, 1.3], r: 9 },
     { p: [-1.7, 7.7, 3.4], c: [0.8, 2.6, 3.2], r: 9 }, { p: [9.0, 6.7, 1.9], c: [3.4, 6.2, 9.5], r: 6, weld: true },
-    { p: [-3.2, 2.9, 2.1], c: [7, 3.6, 1.4], r: 7 }, { p: [-10.6, -2.6, 1.8], c: [0.7, 3.4, 3.8], r: 6 },
+    { p: [-3.2, 2.9, 2.1], c: [7, 3.6, 1.4], r: 7 }, { p: [-10.6, -2.6, 1.8], c: [0.7, 3.4, 3.8], r: 6 }, { p: [-8.7, 1.0, 3.4], c: [15, 10, 6], r: 7.5 },
   ];
   // Překážky pro chůzi: kruh [x, y, r] nebo obdélník [x0, y0, x1, y1]. Loď má vlastní otisk (footprint).
-  const BLOCK = [[6.6, 6.2, 12, 9], [-12, 5.4, -8.4, 9], [9.9, -8.2, 12, -3.4], [-12, -4.4, -10.0, -0.9], [-7.6, 7.4, -5.9, 9], [5.0, 0.2, 6.6, 1.5], [-3.6, 3.3, 0.45], [10.8, 4.4, 12, 6.4], [-2.9, -0.2, 0.3], [-6.3, -6.9, -4.3, -5.3]];
+  const BLOCK = [[-12, 0.0, -9.95, 4.95], [9.75, 6.1, 0.3], [-9.35, -1.75, 0.3], [6.6, 6.2, 12, 9], [-12, 5.4, -8.4, 9], [9.9, -8.2, 12, -3.4], [-12, -4.4, -10.0, -0.9], [-7.6, 7.4, -5.9, 9], [5.0, 0.2, 6.6, 1.5], [-3.6, 3.3, 0.45], [10.8, 4.4, 12, 6.4], [-2.9, -0.2, 0.3], [-6.3, -6.9, -4.3, -5.3]];
 
   function room() {
     const b = mesh(), R = ROOM;
@@ -157,6 +158,11 @@ const LobbyModels = (() => {
     b.hose([[10.2, -5.4, 0.5], [9.6, -5.2, 0.1], [8.6, -4.5, 0.06], [7.4, -4.4, 0.06], [6.2, -3.2, 0.06], [5.0, -1.0, 0.06], [3.8, 0.4, 0.06], [2.8, 1.6, 0.1], [2.3, 2.0, 0.55], [1.9, 1.9, 1.0]], 0.075, C.rubber, LM.PAINT, 10);
     // Holografický stůl s mapou
     b.at(-11, -2.6, 0, 0, () => { b.lathe([{ z: 0, x: 0.75, y: 1.5, q: 0.6 }, { z: 0.15, x: 0.7, y: 1.45, q: 0.6 }, { z: 0.8, x: 0.55, y: 1.25, q: 0.6 }, { z: 0.92, x: 0.8, y: 1.6, q: 0.6 }, { z: 1.0, x: 0.8, y: 1.6, q: 0.6 }], C.petrol, LM.METAL, 24); b.lathe([{ z: 1.0, x: 0.62, y: 1.35, q: 0.6 }, { z: 1.02, x: 0.6, y: 1.32, q: 0.6 }], C.cyan.map(k => k * 0.35), LM.FLICKER, 24); });
+    // Podstavce na trofeje
+    TROPHY.forEach(([x, y]) => {
+      b.lathe([{ z: 0, x: 0.78 }, { z: 0.1, x: 0.78 }, { z: 0.16, x: 0.62 }, { z: 0.62, x: 0.52 }, { z: 0.7, x: 0.62 }, { z: 0.78, x: 0.62 }].map(r => ({ ...r, ox: x, oy: y })), C.steel, LM.METAL, 8, r => r.z > 0.05 && r.z < 0.12 ? C.amber : null);
+      b.box(x - 0.24, y - 0.62, 0.3, 0.48, 0.08, 0.2, C.brass, LM.METAL, 0.02);
+    });
     // Vozík s nářadím u lodi a bedna v popředí
     b.at(5.8, 0.85, 0, 0.35, () => { b.box(-0.5, -0.32, 0.18, 1.0, 0.64, 0.75, C.coral, LM.PAINT); for (let i = 0; i < 3; i++) b.box(-0.44, -0.36, 0.25 + i * 0.22, 0.88, 0.05, 0.17, C.dark, LM.METAL, 0.02); b.box(-0.5, -0.32, 0.93, 1.0, 0.64, 0.05, C.steel, LM.METAL, 0.02); [[-0.4, -0.25], [0.4, -0.25], [-0.4, 0.25], [0.4, 0.25]].forEach(p => b.ball(p[0], p[1], 0.09, 0.09, 0.09, 0.09, C.rubber, LM.PAINT, 8)); b.box(-0.3, -0.1, 0.98, 0.5, 0.12, 0.07, C.cream, LM.METAL, 0.02); b.lathe([{ z: 0.98, x: 0.09, ox: 0.32 }, { z: 1.16, x: 0.09, ox: 0.32 }], C.amber, LM.METAL, 10); });
     crate(-5.3, -6.1, 0, 1.3, 0.8, C.petrol, 0.4);
@@ -221,6 +227,36 @@ const LobbyModels = (() => {
     const extra = b.done(), all = new Float32Array(out.length + extra.length); all.set(out); all.set(extra, out.length); return all;
   }
 
+  // Trofej: boss z herních dílů, postavený na výšku a zmenšený na metr a půl. Neporažený je jen černá silueta.
+  function trophy(kind, won) {
+    const v = [], skin = [0.05, 0.12, 0.14], pal = { cruiser: [0.95, 0.42, 0.08], crystal: [0.15, 0.75, 0.65], guardian: [1.1, 0.34, 0.08] }[kind];
+    const col = !won ? {} : { [MAT.HULL]: [skin, LM.METAL], [MAT.DARK]: [C.cream, LM.PAINT], [MAT.ACCENT]: [pal.map(k => k * 0.5), LM.PAINT], [MAT.GLASS]: [[0.03, 0.07, 0.09], LM.GLASS], [MAT.GLOW]: [pal.map(k => k * 1.7), LM.GLOW], [MAT.HOT]: [[2.6, 0.9, 0.2], LM.GLOW] };
+    const put = (name, x, y, z, az, ax, ay, sx, sy, sz) => {   // stejné otočení jako ve hře
+      const src = Models.build[name](), ca = cos(az), sa = sin(az), cp = cos(ax), sp = sin(ax), cr = cos(ay), sr = sin(ay);
+      const M = [[ca * cr - sa * sp * sr, sa * cr + ca * sp * sr, -cp * sr], [-sa * cp, ca * cp, sp], [ca * sr + sa * sp * cr, sa * sr - ca * sp * cr, cp * cr]], S = [sx, sy, sz];
+      for (let i = 0; i < src.length; i += 7) {
+        const p = [x, y, z], n = [0, 0, 0]; for (let a = 0; a < 3; a++) for (let k = 0; k < 3; k++) { p[k] += M[a][k] * src[i + a] * S[a]; n[k] += M[a][k] * src[i + 3 + a] / S[a]; }
+        const l = hypot(...n) || 1, [c, m] = col[src[i + 6]] || [[0.006, 0.009, 0.011], LM.PAINT]; v.push(p[0], -p[2], -p[1], n[0] / l, -n[2] / l, -n[1] / l, c[0], c[1], c[2], m);
+      }
+    };
+    const eye = (x, y, z, s) => put('bossEye', x, y, z, 0, 0, 0, s, s, s);
+    if (kind === 'cruiser') { put('bossManta', 0, 0, 0, 0, 0, 0, 1, 1, 1); [[0.2, -0.56, 0.1], [0.3, -0.4, 0.07], [0.15, -0.4, 0.055]].forEach(e => [-1, 1].forEach(q => eye(q * e[0], e[1], 0.42, e[2]))); }
+    else if (kind === 'crystal') {
+      for (let i = 0; i < 9; i++) { const e = i / 8 * 2 - 1; put('tentacle', e * 0.85, 0.08, -0.35 * cos(i * 2.1), -e * 0.22, 0, i, 0.75, 1.35 + 0.4 * sin(i * 2.4), 0.75); }
+      for (let i = 0; i < 4; i++) { const e = i / 3 * 2 - 1; put('frill', e * 0.3, 0.05, 0.1 * i, -e * 0.16, 0, i * 0.7, 1.1, 1.1 + 0.2 * (i % 2), 1); }
+      put('bossBell', 0, 0, 0, 0, 0.32, 0, 1, 1, 1); [[0, -0.36, 0.2], [-0.42, -0.3, 0.12], [0.42, -0.3, 0.12]].forEach(e => eye(e[0], e[1], 0.98 - abs(e[0]) * 0.55, e[2]));
+    } else {
+      [1, 2].forEach(i => put('levSeg', 0, 0.75 + i * 0.62, -0.1 - i * 0.18, 0, 0, 0, 0.95 - i * 0.14, 0.95, 0.9 - i * 0.1)); [-1, 1].forEach(q => put('levJaw', q * 0.4, -0.62, 0.16, q * 0.45, 0, 0, q, 1, 1));
+      put('levHead', 0, 0, 0, 0, -0.1, 0, 1, 1, 1); [[0.42, -0.3, 0.15], [0.6, 0.02, 0.1], [0.27, -0.44, 0.07]].forEach(e => [-1, 1].forEach(q => eye(q * e[0], e[1], 0.52, e[2])));
+    }
+    const lo = [9, 9, 9], hi = [-9, -9, -9]; for (let i = 0; i < v.length; i += 10) for (let k = 0; k < 3; k++) { lo[k] = min(lo[k], v[i + k]); hi[k] = max(hi[k], v[i + k]); }
+    const k = min(1.95 / (hi[0] - lo[0]), 1.8 / (hi[2] - lo[2])), mid = lo.map((q, i) => (q + hi[i]) / 2); for (let i = 0; i < v.length; i += 10) { v[i] = (v[i] - mid[0]) * k; v[i + 1] = (v[i + 1] - mid[1]) * k; v[i + 2] = (v[i + 2] - lo[2]) * k; }
+    return new Float32Array(v);
+  }
+  // Prstenec na podstavci: svítí jen pod poraženým bossem
+  function halo() { const b = mesh(); b.pipe(Array.from({ length: 33 }, (_, i) => [cos(i / 16 * PI) * 0.54, sin(i / 16 * PI) * 0.54, 0.02]), 0.022, [1.5, 0.7, 0.2], LM.GLOW, 6); return b.done(); }
+  function torch() { const b = mesh(); b.pipe([[0, 0, -0.06], [0, 0.05, -0.17], [0, 0.17, -0.21]], 0.018, C.brass, LM.METAL, 8); b.pipe([[0, -0.04, -0.02], [0, -0.16, -0.12], [0, -0.2, -0.5]], 0.012, C.rubber, LM.PAINT, 6); return b.done(); }
+
   // Otisk lodi na zemi: kudy pilot neprojde, protože by hlavou nebo tělem prošel trupem. Mřížka 8×8 m po 10 cm.
   function footprint(m) {
     const N = 80, g = new Uint8Array(N * N), r = 3.4, mark = (x, y) => { for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (i * i + j * j <= r * r) { const a = Math.floor((x + 4) * 10) + i, b = Math.floor((y + 4) * 10) + j; if (a >= 0 && b >= 0 && a < N && b < N) g[b * N + a] = 1; } };
@@ -233,8 +269,8 @@ const LobbyModels = (() => {
 
   // ── Pilot: každý díl v souřadnicích svého kloubu (končetiny visí do −z, dopředu je +y) ──
   const BODY = { hip: 0.93, hipW: 0.105, thigh: 0.45, shin: 0.43, ankle: 0.09, chest: 0.24, shoulder: 0.245, shoulderZ: 0.29, neck: 0.4, upper: 0.29, fore: 0.26 };
-  function pilot() {
-    const S = [0.62, 0.55, 0.43], D = [0.045, 0.06, 0.07], P = C.petrolHi, A = C.amber, K = LM.SUIT, part = fn => { const b = mesh(); fn(b); return b.done(); };
+  function pilot(o = {}) {
+    const S = o.suit || [0.62, 0.55, 0.43], D = [0.045, 0.06, 0.07], P = o.pads || C.petrolHi, A = o.stripe || C.amber, G = o.visor || [0.32, 0.15, 0.035], SC = o.scarf || C.coral, K = LM.SUIT, part = fn => { const b = mesh(); fn(b); return b.done(); };
     const limb = (len, r0, r1, r2, c, band) => part(b => {
       const g = [[0.055, 0.35], [0.03, 0.8], [0, 1]].map(([z, k]) => ({ z, x: r0 * k })), n = 7;
       for (let i = 1; i <= n; i++) { const t = i / n, r = t < 0.4 ? r0 + (r1 - r0) * t / 0.4 : r1 + (r2 - r1) * (t - 0.4) / 0.6; g.push({ z: -len * t, x: r * (i % 2 ? 1 : 0.96) }); }
@@ -257,7 +293,7 @@ const LobbyModels = (() => {
       // přilba: hledí je z téže koule, jen se liší barva; obroučka navrch
       head: part(b => {
         const r = 0.172, ring = Array.from({ length: 15 }, (_, i) => { const a = -1.15 + 2.7 * i / 14; return { z: 0.14 + sin(a) * r * 1.04, x: Math.max(0.001, cos(a) * r), y: Math.max(0.001, cos(a) * r * 1.1), oy: 0.012 }; });
-        b.lathe(ring, S, LM.PAINT, 30, (q, a) => { const f = sin(a), z = q.z - 0.14; if (f > 0.42 && z > -0.1 && z < 0.085) return [0.32, 0.15, 0.035, LM.GLASS]; if (abs(cos(a)) < 0.2 && f < 0.5 || (abs(cos(a)) < 0.2 && z > 0.1)) return A; return null; });
+        b.lathe(ring, S, LM.PAINT, 30, (q, a) => { const f = sin(a), z = q.z - 0.14; if (f > 0.42 && z > -0.1 && z < 0.085) return [...G, LM.GLASS]; if (abs(cos(a)) < 0.2 && f < 0.5 || (abs(cos(a)) < 0.2 && z > 0.1)) return A; return null; });
         const rim = Array.from({ length: 25 }, (_, i) => { const g = i / 24 * PI * 2, h = cos(g) * 1.16, z = sin(g) * 0.092 - 0.006, k = Math.sqrt(Math.max(0, 1 - pow(z / (r * 1.04), 2))) * r * 1.015; return [sin(h) * k, 0.012 + cos(h) * k * 1.1, 0.14 + z]; }); b.pipe(rim, 0.013, D, LM.METAL, 6);
         [-1, 1].forEach(s => { b.pipe([[s * 0.15, 0, 0.13], [s * 0.198, 0, 0.13]], 0.055, P, LM.METAL, 14); b.pipe([[s * 0.198, 0, 0.13], [s * 0.205, 0, 0.13]], 0.03, C.cream, LM.METAL, 10); });
         b.pipe([[0.19, -0.02, 0.16], [0.2, -0.05, 0.34]], 0.008, D, LM.METAL, 6); b.ball(0.2, -0.05, 0.345, 0.014, 0.014, 0.014, C.red, LM.GLOW, 8); }),
@@ -267,10 +303,10 @@ const LobbyModels = (() => {
         b.lathe([{ z: 0.055, x: 0.03 }, { z: 0.03, x: 0.058 }, { z: 0, x: 0.07 }, { z: -0.1, x: 0.07 }, { z: -0.18, x: 0.076, oy: -0.008 }, { z: -0.26, x: 0.07 }, { z: -0.27, x: 0.082 }, { z: -0.31, x: 0.086 }, { z: -0.4, x: 0.075 }, { z: -0.45, x: 0.06 }], S, K, 14, (r, a, k) => k >= 5 ? D : null);
         b.lathe([{ z: -0.09, x: 0.02, y: 0.012 }, { z: -0.07, x: 0.05, y: 0.024 }, { z: 0.02, x: 0.055, y: 0.028 }, { z: 0.05, x: 0.03, y: 0.015 }].map(r => ({ ...r, oy: 0.062 })), P, LM.PAINT, 12); }),
       foot: part(b => { b.lathe([{ z: -0.09, x: 0.056, y: 0.135, oy: 0.055, q: 0.75 }, { z: -0.055, x: 0.06, y: 0.14, oy: 0.055, q: 0.75 }], C.rubber, LM.PAINT, 18); b.lathe([{ z: -0.056, x: 0.055, y: 0.132, oy: 0.055, q: 0.8 }, { z: -0.02, x: 0.056, y: 0.12, oy: 0.045 }, { z: 0.02, x: 0.055, y: 0.085, oy: 0.015 }, { z: 0.06, x: 0.055, y: 0.06 }], D, K, 18); b.box(-0.05, 0.12, -0.05, 0.1, 0.05, 0.035, C.steel, LM.METAL, 0.015); }),
-      collar: part(b => b.lathe([{ z: -0.05, x: 0.13, y: 0.115 }, { z: -0.03, x: 0.175, y: 0.16 }, { z: 0.01, x: 0.18, y: 0.165 }, { z: 0.045, x: 0.15, y: 0.14 }, { z: 0.05, x: 0.12, y: 0.11 }], C.coral, K, 20)),
+      collar: part(b => b.lathe([{ z: -0.05, x: 0.13, y: 0.115 }, { z: -0.03, x: 0.175, y: 0.16 }, { z: 0.01, x: 0.18, y: 0.165 }, { z: 0.045, x: 0.15, y: 0.14 }, { z: 0.05, x: 0.12, y: 0.11 }], SC, K, 20)),
       cloth: part(b => b.lathe([{ z: 0.015, x: 0.075, y: 0.014 }, { z: -0.5, x: 0.08, y: 0.016 }, { z: -1.02, x: 0.075, y: 0.014 }], C.coral, K, 12)),
     };
   }
 
-  return { room, outside, rock, meteor, ship, footprint, pilot, BODY, LIGHTS, BLOCK, ROOM, C };
+  return { room, outside, rock, meteor, ship, footprint, trophy, halo, torch, pilot, TROPHY, BODY, LIGHTS, BLOCK, ROOM, C };
 })();
