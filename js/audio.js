@@ -467,6 +467,7 @@ const Audio = (() => {
     upgrade:    { fn: _sfxUpgrade,    gap: 0.05,  max: 2, pri: 2 },
     rare:       { fn: _sfxRare,       gap: 0.05,  max: 2, pri: 2 },
     legendary:  { fn: _sfxLegendary,  gap: 0.05,  max: 2, pri: 2 },
+    dash:       { fn: _sfxDash,       gap: 0.05,  max: 3, pri: 2 },
     blink:      { fn: _sfxBlink,      gap: 0.08,  max: 2, pri: 2 },
     charge:     { fn: _sfxCharge,     gap: 0.15,  max: 2, pri: 3 },
     beam:       { fn: _sfxBeam,       gap: 0.1,   max: 2, pri: 3 },
@@ -776,6 +777,11 @@ const Audio = (() => {
     _tone(v, 'sawtooth', 196, 62, t, 0.42, 0.26, 0.004, { f0: 3600, f1: 260, q: 1.5 });
     _tone(v, 'sawtooth', 199.5, 60, t, 0.42, 0.26, 0.004, { f0: 3000, f1: 240, q: 1.5 });
     _burst(v, 'white', t, 0.36, 0.30, 0.003, { type: 'bandpass', f0: 2800, f1: 420, q: 0.8 });
+  }
+
+  function _sfxDash(v, t) {
+    _burst(v, 'white', t, 0.24, 0.2, 0.01, { type: 'bandpass', f0: 2600, f1: 420, q: 1.4 });
+    _tone(v, 'sine', 190, 55, t, 0.2, 0.26);
   }
 
   function _sfxBlink(v, t) {

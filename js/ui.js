@@ -287,7 +287,8 @@ const UI = (() => {
     const I = Utils.INK, ids = Weapons.equipped;
     const sz = W > 700 && H > 480 ? 42 : 34, gap = 7;
     const x = W - sz - 12;
-    let y = Math.round(H / 2 - (ids.length * (sz + gap) - gap) / 2);
+    const slots = Math.max(ids.length, CFG.MAX_WEAPONS);
+    let y = Math.round(H / 2 - (slots * (sz + gap) - gap) / 2);
     ctx.save();
     ctx.shadowBlur = 0;
     ids.forEach((id, n) => {
@@ -302,6 +303,9 @@ const UI = (() => {
       }
       y += sz + gap;
     });
+    ctx.strokeStyle = 'rgba(239,230,214,0.28)'; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+    for (let n = ids.length; n < slots; n++) { ctx.strokeRect(x + 2, y + 2, sz - 4, sz - 4); y += sz + gap; }   // volné místo na zbraň
+    ctx.setLineDash([]);
     ctx.restore();
   }
 

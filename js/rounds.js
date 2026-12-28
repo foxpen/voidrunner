@@ -131,7 +131,8 @@ const Rounds = (() => {
           Boss.clear();
           if (Player.lives < Player.maxLives) Player.lives = Math.min(Player.maxLives, Player.lives + 2);
           phase = 'UPGRADE';
-          Upgrades.showShop(W, H, card => { _applyCard(card); }, _beginRound);
+          const ult = Ultimate.cards().length > 0;   // za bosse si hráč vybere ultimátku
+          Upgrades.showShop(W, H, card => { _applyCard(card); }, _beginRound, ult ? 'VYBER ULTIMÁTKU' : null, { ultimate: ult });
         }
       }
       return;

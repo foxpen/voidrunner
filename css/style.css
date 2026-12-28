@@ -655,3 +655,12 @@ button.lb-card:hover { border-color: #7f8a94; } .lb-card.sel, .lb-card.won { bor
 .lb-say.on { display: block; } #lobby-ui.look .lb-say { display: none; }
 @media (max-width: 620px) { .lb-cards { grid-template-columns: 1fr; gap: 7px; } .lb-card { padding: 8px 12px; } .lb-panel { padding: 12px 14px 14px; } .lb-panel h2 { margin-bottom: 8px; font-size: 21px; } .lb-card span { font-size: 14px; } .pick .lb-card i { display: inline-flex; width: 47%; margin-right: 2%; margin-top: 3px; } }
 @media (max-height: 480px) { .lb-panel { bottom: 8px; padding: 10px 14px; } .lb-panel h2 { display: none; } .lb-ok { margin-top: 8px; } .lb-card { padding: 7px 10px; font-size: 14px; } .lb-card i { margin-top: 2px; } }
+
+/* Dotyková tlačítka při letu: palec pravé ruky */
+#touch-actions { display: none; position: absolute; right: 14px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); gap: 12px; align-items: flex-end; }
+#touch-actions.on { display: flex; }
+#touch-actions button { width: 72px; height: 72px; border-radius: 50%; pointer-events: auto; touch-action: none; font: 700 15px/1.1 var(--word); color: var(--cream); background: rgba(27,31,36,.72); border: 2px solid var(--gold); }
+#touch-actions #btn-active { width: 58px; height: 58px; font-size: 13px; }
+#touch-actions b { display: block; font-size: 17px; color: var(--gold); }
+#touch-actions .off { opacity: .45; } #touch-actions [hidden] { display: none; }
+#ui-overlay.covered #touch-actions button { pointer-events: none; }

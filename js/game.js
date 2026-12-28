@@ -47,6 +47,10 @@ function _xpThreshold(level) {   // na telefonu je méně nepřátel, tedy i mé
 function applyUpgradeCard(card) {
   if (card.type === 'weapon' || card.type === 'evolution') {
     Weapons.applyUpgrade(card);
+  } else if (card.type === 'active') {
+    Abilities.apply(card);
+  } else if (card.type === 'ultimate') {
+    Ultimate.choose(card);
   } else {
     Player.applyUpgrade(card);
     Weapons.applyUpgrade(card);
@@ -135,6 +139,7 @@ function startGame() {
   Player.reset(W, H); _follow.vx = _follow.vy = 0;
   Weapons.reset();
   if (typeof Ultimate !== 'undefined') Ultimate.reset();
+  Abilities.reset(); _dashHits.clear();
   Hangar.applyBonuses();   // after resetStats + Weapons.reset — so bonuses stick
   if (typeof Synergies !== 'undefined') Synergies.reset();
   Enemies.clear();
@@ -221,7 +226,7 @@ function goToMenu() {
   paused = false;
   document.getElementById('pause-screen').classList.remove('visible');
   Player.reset(W, H);
-  Weapons.reset(); Ultimate.reset(); Upgrades.reset(); Synergies.reset();
+  Weapons.reset(); Ultimate.reset(); Abilities.reset(); Upgrades.reset(); Synergies.reset();
   Enemies.clear(); Hazards.clear(); Boss.clear(); Particles.clear(); BG.clear();
   activePU = { shield: 0, slow: 0, speed: 0, magnet: 0, double: 0, emp: 0 };
   shakeTime = 0; slowmo = 0; warpFlash = 0; empFlash = 0;
@@ -328,7 +333,9 @@ function update() {
 
   // Input → player
   const move = Input.getMove();
+  if (Input.take('dash') && Player.startDash(move)) { _dashHits.clear(); Audio.sfx('dash'); Particles.spawn(Player.x, Player.y, '#9fe6da', 10); }
   Player.update(W, H, move, activePU, _aimVector());
+  if (Player.dashing) _dashTouch();
   _followShip();
 
   // Spawn enemies — stálé kapání + vlny nájezdů (s FPS stropem)
@@ -433,6 +440,8 @@ function update() {
   }
 
   // NOVA — update vlny + odpal mezerníkem
+  Abilities.update();
+  if (Input.take('active')) Abilities.use();
   if (typeof Ultimate !== 'undefined') {
     Ultimate.update(W, H);
     const novaTap = Input.takeNovaTap();
@@ -526,6 +535,39 @@ function update() {
   }
 }
 
+// Dash: s kartou zraní každého jednou, Pevnost navíc malé nepřátele odhodí
+const _dashHits = new Set();
+function _dashTouch() {
+  const heavy = Player.ship === 'tank', dmg = Player.dashHit;
+  if (!heavy && !dmg) return;
+  Enemies.list.forEach(e => {
+    const dx = e.x - Player.x, dy = e.y - Player.y, d = Math.hypot(dx, dy) || 1;
+    if (dmg && !_dashHits.has(e) && d < e.size * 0.6 + Player.w * 2) { _dashHits.add(e); e.hp -= dmg; Particles.spawn(e.x, e.y, '#f0953c', 8); }
+    if (heavy && e.role !== 'elite' && d < 110) { e.x += dx / d * 13; e.y += dy / d * 13; }
+  });
+}
+
+// Mizející obrysy za lodí při dashi a kolik dashů zbývá
+function _drawDash() {
+  const s = Player.h, col = '159,230,218';
+  ctx.save(); ctx.lineJoin = 'round';
+  Player.ghosts.forEach(g => {
+    ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(g.h);
+    ctx.beginPath(); [[0, -1], [0.3, -0.1], [0.95, 0.5], [0.4, 0.62], [0, 0.45], [-0.4, 0.62], [-0.95, 0.5], [-0.3, -0.1]].forEach(p => ctx.lineTo(p[0] * s, p[1] * s)); ctx.closePath();
+    ctx.fillStyle = `rgba(${col},${g.life * 0.3})`; ctx.fill(); ctx.strokeStyle = `rgba(${col},${g.life * 0.85})`; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore();
+  });
+  const n = Player.dashMax, r = Player.w * 2 + 9, span = 0.42, gap = 0.12, a0 = Math.PI / 2 + (n * span + (n - 1) * gap) / 2;
+  ctx.lineCap = 'butt';
+  for (let i = 0; i < n; i++) {   // obloučky pod lodí, plní se zleva
+    const a = a0 - i * (span + gap), k = i < Player.dashN ? 1 : i === Player.dashN ? Player.dashPct : 0;
+    const arc = (c, w, q) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(Player.x, Player.y, r, a, a - span * q, true); ctx.stroke(); };
+    arc('rgba(6,16,20,0.75)', 7, 1); arc('rgba(239,230,214,0.25)', 3.5, 1);
+    if (k > 0) arc(k === 1 ? '#f0c24a' : 'rgba(240,194,74,0.55)', 3.5, k);
+  }
+  ctx.restore();
+}
+
 // ─── VOLNÝ VESMÍR ──────────────────────────────────────────────────────────
 // Loď nemá žádné okraje. Kamera letí s ní: místo ní se posouvá celý svět, takže
 // loď zůstává poblíž středu a před čumákem je vidět víc než za ním.
@@ -553,7 +595,7 @@ function _followShip() {
   const dx = f.vx + (Player.x - (W * 0.5 - f.vx * ahead - _look.x)) * 0.06;
   const dy = f.vy + (Player.y - (H * 0.5 - f.vy * ahead - _look.y)) * 0.06;
   if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
-  [Player, Enemies, Hazards, BG, Boss, Weapons, Particles, Ultimate, GFX].forEach(m => { if (m.shift) m.shift(dx, dy); });
+  [Player, Enemies, Hazards, BG, Boss, Weapons, Particles, Ultimate, Abilities, GFX].forEach(m => { if (m.shift) m.shift(dx, dy); });
   _bossAt.x -= dx; _bossAt.y -= dy;
 }
 
@@ -626,6 +668,7 @@ function _drawCrosshair() {
 
 // ─── DRAW ──────────────────────────────────────────────────────────────────
 function draw() {
+  Abilities.syncTouch(state === STATE.PLAYING && Input.touchSeen && !paused);
   ctx.clearRect(0, 0, W, H);
   if (Lobby.showing) {   // hangár má vlastní 3D plátno pod tímhle
     Lobby.frame();
@@ -715,7 +758,7 @@ function draw() {
   Boss.draw(ctx, frameCount);
 
   // NOVA vlna
-  if (typeof Ultimate !== 'undefined') Ultimate.draw(ctx);
+  Ultimate.draw(ctx); Abilities.draw(ctx);
 
   // Projectiles
   Weapons.draw(ctx);
@@ -726,6 +769,7 @@ function draw() {
     camOff();
     Weapons.drawMagHUD(ctx, W, H, frameCount);
     if (typeof Ultimate !== 'undefined') Ultimate.drawHUD(ctx, W, H, frameCount);
+    Abilities.drawHUD(ctx, W, H);
     UI.drawSynergiesHUD(ctx, W, H, frameCount);
     UI.drawLoadoutHUD(ctx, W, H);
     Input.drawStick(ctx);
@@ -879,7 +923,7 @@ function draw() {
   if (!GFX.on) Particles.drawDebris(ctx);
   Particles.drawWords(ctx);
   if (Particles.drawDamageNumbers) Particles.drawDamageNumbers(ctx);
-  if (state === STATE.PLAYING && !(Boss.view && Boss.view.b.dying)) _drawShipMark();
+  if (state === STATE.PLAYING && !(Boss.view && Boss.view.b.dying)) { _drawDash(); _drawShipMark(); }
 
   camOff();
   if (state === STATE.PLAYING) _drawEdgeArrows(camera);
@@ -1048,7 +1092,7 @@ document.addEventListener('keydown', e => {
 // Klik myší = NOVA. Dotyk řeší Input (ťuknutí / druhý prst), jinak by ji
 // odpálilo každé položení prstu na joystick.
 document.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse' && !e.target.closest('button') && _canPause() && !paused) _fireNova();
+  if (e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('button') && _canPause() && !paused) _fireNova();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && _canPause()) setPaused(true);

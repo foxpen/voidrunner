@@ -2,7 +2,7 @@
 // Místnost, vybavení a pilot, vše složené v kódu. Jednotka = metr, z míří nahoru.
 // Vrchol: pozice(3) normála(3) barva(3) materiál(1)
 
-const LM = { PAINT: 0, METAL: 1, FLOOR: 2, GLOW: 3, GLASS: 4, WINDOW: 5, SUIT: 6, FLICKER: 7 };
+const LM = { PAINT: 0, METAL: 1, FLOOR: 2, GLOW: 3, GLASS: 4, WINDOW: 5, SUIT: 6, FLICKER: 7, HULL: 8 };
 
 const LobbyModels = (() => {
   const { cos, sin, PI, hypot, abs, sign, pow, max, min } = Math;
@@ -213,15 +213,78 @@ const LobbyModels = (() => {
   // Meteor: tenká zářivá čára, vzadu mizí do špičky
   function meteor() { const b = mesh(); b.at(0, 0, 0, 0, () => { b.pipe([[0, 0, 0], [-0.8, 0, 0]], 0.05, [4, 3, 2.2], LM.GLOW, 6); b.pipe([[-0.8, 0, 0], [-5, 0, 0]], 0.022, [1.2, 0.75, 0.45], LM.GLOW, 5); }); return b.done(); }
 
+  // Detaily jen pro hangár: za letu je loď malá a nebyly by vidět. Souřadnice v jednotkách herního modelu,
+  // výška se odečte z trupu, takže díly sedí na povrchu.
+  const DETAIL = {
+    fighter: { eng: [[0.42, 0.62, 0.02, 0.1], [-0.42, 0.62, 0.02, 0.1], [0, 0.68, 0.02, 0.12]], frame: [-0.5, -0.34, -0.16], glass: [-0.6, -0.04], cw: 0.085, nose: [-1.12, 0],
+      vents: [[0.35, 0.34, 0.06], [0.495, 0.34, 0.05], [0.16, 0.36, 0.07]], hatch: [[0.62, 0.42, 0.13, 0.08], [0.3, 0.1, 0.08, 0.1], [0.0, -0.8, 0.07, 0.1]], tips: [1.0, 0.47], guns: [[0.98, -0.12, 0.03, 0.022]], cable: [[0.14, -0.1, 0.5], [0.3, 0.02, 0.42]], strap: [[0.13, 0.31, 0.53]], ant: [0.12, 0.42] },
+    scout: { eng: [[0.17, 0.66, 0.02, 0.1], [-0.17, 0.66, 0.02, 0.1]], frame: [-0.58, -0.4, -0.2], glass: [-0.7, -0.1], cw: 0.07, nose: [-1.25, 0],
+      vents: [[0.1, 0.36, 0.06], [0.3, 0.34, 0.09]], hatch: [[0.42, 0.44, 0.09, 0.07], [0.0, 0.08, 0.1, 0.08], [0.0, -0.9, 0.05, 0.1]], tips: [0.88, 0.66], guns: [], cable: [[0.07, 0.0, 0.5], [0.22, 0.16, 0.42]], strap: [[0.24, 0.0, 0.17]], ant: [0.05, 0.3] },
+    tank: { eng: [[0.6, 0.76, 0, 0.14], [-0.6, 0.76, 0, 0.14], [0, 0.78, 0.02, 0.15]], frame: [-0.4, -0.26, -0.1], glass: [-0.48, -0.02], cw: 0.12, nose: [-0.8, 0],
+      vents: [[0.62, 0.34, 0.2], [0.18, 0.4, 0.13]], hatch: [[0.78, 0.22, 0.1, 0.12], [0.46, 0.2, 0.1, 0.12], [0.0, -0.66, 0.16, 0.08], [0.0, 0.16, 0.16, 0.12]], tips: [0.92, 0.38], guns: [[0.62, -0.86, 0.04, 0.055]], cable: [[0.3, -0.3, 0.52], [0.4, 0.0, 0.5]], strap: [[0.28, 0.06, 0.4], [-0.06, 0.5, 0.86]], ant: [0.26, 0.5] },
+  };
+  function shipDetail(id, b, src, s, z, hull, trim) {
+    const D = DETAIL[id], dark = [0.02, 0.026, 0.03], bare = [0.3, 0.29, 0.26];
+    const top = (x, y) => {   // výška povrchu v bodě
+      let best = null;
+      for (let i = 0; i < src.length; i += 21) {
+        const ax = src[i], ay = src[i + 1], bx = src[i + 7], by = src[i + 8], cx = src[i + 14], cy = src[i + 15], d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+        if (abs(d) < 1e-9) continue;
+        const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d, w = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d;
+        if (u < -1e-4 || w < -1e-4 || u + w > 1.0001) continue;
+        const h = u * src[i + 2] + w * src[i + 9] + (1 - u - w) * src[i + 16]; if (best === null || h > best) best = h;
+      }
+      return best;
+    };
+    const at = (x, y, up = 0) => { const h = top(x, y); return h === null ? null : [x * s, y * s, h * s + z + up]; };
+    const hug = (pts, r, c, m = LM.METAL, up = r * 0.5) => { const q = pts.map(p => at(p[0], p[1], up)).filter(Boolean); if (q.length > 1) b.pipe(q, r, c, m, 6); };
+    const line = (x0, y0, x1, y1, n = 9) => Array.from({ length: n }, (_, i) => [x0 + (x1 - x0) * i / (n - 1), y0 + (y1 - y0) * i / (n - 1)]);
+    // Rám kabiny: oblouky přes sklo a podélná žebra
+    D.frame.forEach(y => { let w = D.cw; hug(line(-w, y, w, y, 11), 0.017, trim, LM.PAINT); });
+    hug(line(0, D.glass[0], 0, D.glass[1], 10), 0.013, trim, LM.PAINT);
+    // Trysky: vějíř lamel, dva límce a potrubí dovnitř
+    D.eng.forEach(([x, y, ez, r]) => {
+      const n = 18; for (let i = 0; i < n; i++) { const a = i / n * PI * 2, p = (rr, yy) => [x * s + cos(a) * rr * s, yy * s, ez * s + z + sin(a) * rr * s]; b.pipe([p(r * 0.99, y - r * 0.75), p(r * 1.09, y - r * 0.2), p(r * 0.93, y + r * 0.42)], r * s * 0.115, i % 2 ? C.steel : bare, LM.METAL, 6); }
+      [[r * 1.12, -0.85, 0.022], [r * 1.05, -1.35, 0.016]].forEach(([rr, k, t]) => b.pipe(Array.from({ length: 25 }, (_, i) => [x * s + cos(i / 12 * PI) * rr * s, (y + r * k) * s, ez * s + z + sin(i / 12 * PI) * rr * s]), t, C.steel, LM.METAL, 6));
+    });
+    [-1, 1].forEach(q => {
+      // Větrací mřížky: tmavá vana a lamely
+      D.vents.forEach(([x, y, w]) => { for (let i = 0; i < 6; i++) { const yy = y + (i - 2.5) * 0.028; hug(line(q * x - w / 2, yy, q * x + w / 2, yy, 6), 0.016, i % 2 ? dark : bare); } });
+      // Kabely po trupu se sponami
+      D.cable.forEach(([x, y0, y1], k) => { hug(line(q * x, y0, q * (x + 0.02), y1, 12), 0.014, k ? C.coral : dark, LM.PAINT); for (let i = 1; i < 5; i++) { const y = y0 + (y1 - y0) * i / 5; hug([[q * x - 0.018, y], [q * x, y], [q * x + 0.018, y]], 0.013, bare, LM.METAL, 0.02); } });
+      // Poziční světla na koncích křídel
+      const t = at(q * D.tips[0] * 0.97, D.tips[1], 0.02); if (t) { b.box(t[0] - 0.05, t[1] - 0.07, t[2] - 0.03, 0.1, 0.14, 0.04, dark, LM.METAL, 0.015); b.ball(t[0], t[1], t[2] + 0.02, 0.028, 0.045, 0.026, q < 0 ? [2.4, 0.5, 0.25] : [0.4, 2, 1.7], LM.GLOW, 10); }
+      // Hlavně: límce, chladicí kroužky a ústí
+      D.guns.forEach(([x, y, gz, r]) => { for (let i = 0; i < 6; i++) { const yy = (y + (i ? 0.05 + i * 0.035 : 0)) * s, rr = r * s * (i ? 1.18 : 1.35); b.pipe(Array.from({ length: 13 }, (_, k) => [q * x * s + cos(k / 6 * PI) * rr, yy, gz * s + z + sin(k / 6 * PI) * rr]), i ? 0.012 : 0.02, i ? bare : C.brass, LM.METAL, 6); } });
+      D.strap.forEach(([y, x0, x1]) => hug(line(q * x0, y, q * x1, y, 14), 0.016, bare));
+    });
+    // Servisní poklopy: obruba, madlo a rohové šrouby
+    D.hatch.forEach(([x, y, w, h]) => (x ? [-1, 1] : [1]).forEach(q => {
+      const X = q * x, a = w / 2, e = h / 2; hug([...line(X - a, y - e, X + a, y - e, 5), ...line(X + a, y - e, X + a, y + e, 5), ...line(X + a, y + e, X - a, y + e, 5), ...line(X - a, y + e, X - a, y - e, 5)], 0.01, dark);
+      hug(line(X - a * 0.4, y, X + a * 0.4, y, 4), 0.012, C.amber, LM.PAINT, 0.03);
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j]) => { const p = at(X + i * a * 0.8, y + j * e * 0.78, 0.004); if (p) b.ball(p[0], p[1], p[2], 0.016, 0.016, 0.01, bare, LM.METAL, 7); });
+    }));
+    // Sonda na nose a antény na hřbetě
+    const n = D.nose, ny = n[0] * s; b.pipe([[0, ny + 0.12, z], [0, ny - 0.1, z], [0, ny - 0.34, z]], 0.018, bare, LM.METAL, 8); b.ball(0, ny - 0.34, z, 0.026, 0.04, 0.026, C.brass, LM.METAL, 8);
+    const an = at(D.ant[0], D.ant[1]); if (an) { b.pipe([an, [an[0], an[1] + 0.1, an[2] + 0.34]], 0.01, dark, LM.METAL, 6); b.pipe([[an[0] - 0.07, an[1], an[2] + 0.004], [an[0] - 0.07, an[1] + 0.05, an[2] + 0.2]], 0.008, dark, LM.METAL, 6); b.ball(an[0], an[1] + 0.1, an[2] + 0.35, 0.018, 0.018, 0.018, [2.4, 1.1, 0.25], LM.GLOW, 8); }
+    // Podvozek: leštěný píst, hadice a výstražný pruh
+    [[0, -1.75], [0.85, 0.95], [-0.85, 0.95]].forEach(([x, y]) => {
+      b.pipe([[x, y + 0.03, z * 0.52], [x, y, 0.2]], 0.045, [0.6, 0.6, 0.58], LM.METAL, 10); [0.3, 0.52].forEach(k => b.pipe(Array.from({ length: 13 }, (_, i) => [x + cos(i / 6 * PI) * 0.09, y + 0.03 + sin(i / 6 * PI) * 0.09, z * k]), 0.016, C.amber, LM.PAINT, 6));
+      b.pipe([[x + 0.08, y + 0.1, z - 0.12], [x + 0.17, y + 0.06, z * 0.55], [x + 0.08, y + 0.04, 0.2]], 0.014, dark, LM.PAINT, 6);
+      [[-0.19, -0.24], [0.19, -0.24], [-0.19, 0.24], [0.19, 0.24]].forEach(([i, j]) => b.ball(x + i, y + j, 0.13, 0.025, 0.025, 0.016, bare, LM.METAL, 7));
+    });
+  }
+
   // Loď na podvozku. Herní model má čumák v −y a vršek v +z, jen se převede formát a barvy.
   function ship(id, hull, trim, s, z) {
     const src = Models.build[id](), b = mesh(), out = [];
-    const col = { [MAT.HULL]: [hull, LM.METAL], [MAT.DARK]: [C.steel, LM.METAL], [MAT.ACCENT]: [trim, LM.PAINT], [MAT.GLASS]: [[0.03, 0.07, 0.09], LM.GLASS], [MAT.GLOW]: [C.cyan, LM.GLOW], [MAT.HOT]: [[0.05, 0.35, 0.5], LM.GLOW] };
+    const col = { [MAT.HULL]: [hull, LM.HULL], [MAT.DARK]: [C.steel, LM.METAL], [MAT.ACCENT]: [trim, LM.HULL], [MAT.GLASS]: [[0.03, 0.07, 0.09], LM.GLASS], [MAT.GLOW]: [C.cyan, LM.GLOW], [MAT.HOT]: [[0.05, 0.35, 0.5], LM.GLOW] };
     for (let i = 0; i < src.length; i += 7) { const [c, m] = col[src[i + 6]] || col[0]; out.push(src[i] * s, src[i + 1] * s, src[i + 2] * s + z, src[i + 3], src[i + 4], src[i + 5], c[0], c[1], c[2], m); }
     [[0, -1.75], [0.85, 0.95], [-0.85, 0.95]].forEach(([x, y]) => {
       b.pipe([[x, y, z - 0.1], [x, y + 0.08, z * 0.5], [x, y, 0.16]], 0.075, C.cream, LM.METAL); b.pipe([[x, y + 0.45, z - 0.15], [x, y + 0.04, z * 0.45]], 0.045, C.dark, LM.METAL);
       b.box(x - 0.24, y - 0.3, 0, 0.48, 0.6, 0.13, C.dark, LM.METAL, 0.05);
     });
+    shipDetail(id, b, src, s, z, hull, trim);
     // Schůdky ke kokpitu
     [-0.24, 0.24].forEach(q => b.pipe([[-1.5, -1.05 + q, 0], [-0.4, -0.8 + q, z + 0.3]], 0.035, C.amber, LM.METAL)); for (let i = 1; i < 6; i++) { const t = i / 6; b.pipe([[-1.5 + 1.1 * t, -1.29 + 0.25 * t, t * (z + 0.3)], [-1.5 + 1.1 * t, -0.81 + 0.25 * t, t * (z + 0.3)]], 0.028, C.cream, LM.METAL, 6); }
     const extra = b.done(), all = new Float32Array(out.length + extra.length); all.set(out); all.set(extra, out.length); return all;

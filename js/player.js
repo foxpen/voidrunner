@@ -4,6 +4,7 @@ const Player = (() => {
   const p = CFG.PLAYER;
   let x, y, vx, vy, invincible, trail;
   let aiming = false;   // míří hráč sám (myš, pravá páčka)?
+  let dash = { t: 0, x: 0, y: 0, n: 0, cd: 0 }, ghosts = [];   // t = zbývající snímky výpadu, n = nabití
   let heading = 0;   // kam míří čumák: 0 = nahoru, po směru hodin
 
   // Persistent stats (carried between rounds via upgrades)
@@ -22,7 +23,21 @@ const Player = (() => {
     y = H * 0.5;
     vx = 0; vy = 0; heading = 0;
     invincible = p.INVINCIBLE_START;
-    trail = [];
+    trail = []; ghosts = [];
+    dash = { t: 0, x: 0, y: 0, n: dashMax(), cd: 0 };
+  }
+
+  const dashCfg = () => CFG.DASH[stats.ship] || CFG.DASH.fighter;
+  const dashMax = () => dashCfg().n + (stats.dashMax || 0);
+  const dashCd  = () => dashCfg().cd * (stats.dashCd || 1);
+  // Výpad po směru letu, vestoje po směru čumáku
+  function startDash(move) {
+    if (dash.t > 0 || dash.n < 1) return false;
+    const m = Math.hypot(move.x, move.y);
+    dash.x = m > 0.2 ? move.x / m : Math.sin(heading); dash.y = m > 0.2 ? move.y / m : -Math.cos(heading);
+    dash.n--; dash.t = CFG.DASH.FRAMES;
+    invincible = Math.max(invincible, CFG.DASH.FRAMES + CFG.DASH.SAFE);
+    return true;
   }
 
   // Ship visual config — matches onboarding definitions
@@ -46,7 +61,7 @@ const Player = (() => {
     // Base stats
     stats = { speed: p.SPEED, lives: 3, scoreMult: 1, permMagnet: false, dualFire: false, ship: 'fighter',
               scavengerLevel: 0, warheadBonus: 0, critChance: 0.05, pickupRange: CFG.XP.PICKUP_RANGE,
-              armor: 0, armorMax: 0, armorT: 0 };
+              armor: 0, armorMax: 0, armorT: 0, dashMax: 0, dashCd: 1, dashHit: 0 };
 
     // Apply ship selection from onboarding
     const vr = Utils.loadJSON('vr_player', {});
@@ -70,6 +85,9 @@ const Player = (() => {
       case 'shipSpeed':  stats.speed    *= (1 + card.value); break;
       case 'lives':      stats.lives    += card.value; stats.maxLives += card.value; break;
       case 'armor':      stats.armorMax += card.value; stats.armor += card.value; break;
+      case 'dashCd':     stats.dashCd *= 1 - card.value; break;
+      case 'dashMax':    stats.dashMax += card.value; dash.n += card.value; break;
+      case 'dashHit':    stats.dashHit = card.value; break;
       case 'repair':     stats.lives = Math.max(stats.lives, stats.maxLives); break;
       case 'scoreMult':  stats.scoreMult += card.value; break;
       case 'permMagnet': stats.permMagnet = true; break;
@@ -98,6 +116,13 @@ const Player = (() => {
     // Dorovnání drobných zbytků, ať loď úplně zastaví (ne mikro-drift)
     if (moveVec.x === 0 && Math.abs(vx) < 0.05) vx = 0;
     if (moveVec.y === 0 && Math.abs(vy) < 0.05) vy = 0;
+
+    if (dash.t > 0) {
+      dash.t--;
+      const v = dashCfg().v; vx = dash.x * v; vy = dash.y * v;
+      if (dash.t % 2 === 0) ghosts.push({ x, y, h: heading, life: 1 });
+    } else if (dash.n < dashMax()) { if (++dash.cd >= dashCd()) { dash.n++; dash.cd = 0; } } else dash.cd = 0;
+    ghosts.forEach(g => g.life -= 0.055); ghosts = ghosts.filter(g => g.life > 0);
 
     x += vx;
     y += vy;
@@ -379,10 +404,13 @@ const Player = (() => {
     ctx.shadowBlur  = 0;
   }
 
-  function shift(dx, dy) { x -= dx; y -= dy; trail.forEach(t => { t.x -= dx; t.y -= dy; }); }
+  function shift(dx, dy) { x -= dx; y -= dy; trail.concat(ghosts).forEach(t => { t.x -= dx; t.y -= dy; }); }
 
   return {
     shift, get heading() { return heading; }, get aiming() { return aiming; },
+    startDash, get dashing() { return dash.t > 0; }, get dashN() { return dash.n; }, get dashMax() { return dashMax(); },
+    get dashPct() { return dash.cd / dashCd(); }, get dashCdMult() { return stats.dashCd || 1; }, get dashExtra() { return stats.dashMax || 0; },
+    get dashHit() { return stats.dashHit || 0; }, get ghosts() { return ghosts; },
     get x() { return x; },
     get y() { return y; },
     get vx() { return vx; },

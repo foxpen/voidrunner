@@ -16,6 +16,30 @@ const CFG = {
     INVINCIBLE_START: 120,   // frames po spawnu
   },
 
+  MAX_WEAPONS: 3,          // víc zbraní loď neunese, pak se jen vylepšují
+
+  // Dash: malá loď ho má víckrát, velká míň. cd = snímků na jedno nabití
+  DASH: {
+    FRAMES: 11, SAFE: 5,     // délka výpadu + kolik snímků ochrany navíc
+    scout:   { n: 3, cd: 130, v: 23 },
+    fighter: { n: 2, cd: 160, v: 21 },
+    tank:    { n: 1, cd: 200, v: 17 },
+  },
+
+  // Aktivní věci: jedna na loď, spouští se sama jen na povel. cd podle úrovně 1–3
+  ACTIVES: {
+    shield: { name: 'NOUZOVÝ ŠTÍT',  icon: '🛡', color: '#4aa6c9', cd: [1500, 1200, 960], desc: 'Na 3 s tě kryje štít' },
+    push:   { name: 'TLAKOVÁ VLNA',  icon: '🌊', color: '#5cd6c0', cd: [1080, 840, 660],  desc: 'Smaže střely a odhodí nepřátele' },
+    slow:   { name: 'ZPOMALENÍ ČASU', icon: '⏳', color: '#f0c24a', cd: [1680, 1380, 1080], desc: 'Na 3 s zpomalí všechno kromě tebe' },
+  },
+
+  // Ultimátky: NOVA od startu, po bossovi si hráč vybere
+  ULTIMATES: {
+    nova: { name: 'NOVA',         short: 'NOVA',   icon: '💥', color: '#5cd6c0', desc: 'Vlna přes celou obrazovku' },
+    beam: { name: 'HVĚZDNÝ PAPRSEK', short: 'PAPRSEK', icon: '🔆', color: '#f0c24a', desc: 'Silný paprsek tam, kam se loď dívá' },
+    hole: { name: 'ČERNÁ DÍRA',   short: 'DÍRA',   icon: '🌀', color: '#f0953c', desc: 'Vtáhne nepřátele před lodí a drtí je' },
+  },
+
   // Rounds
   ROUNDS: {
     TOTAL: 10,
@@ -208,16 +232,16 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
     { id: 'unlock_missile', rarity: 'rare',      type: 'weapon',  minRound: 5, weight: 3,  price: 380,
       name: 'NAVÁDĚCÍ STŘELA',   desc: 'Samonaváděcí střela, 3× škoda',      icon: '🚀', color: '#e2604c', weaponId: 'missile',
       tags: ['explosive'], category: 'risk' },
-    { id: 'unlock_ring',    rarity: 'legendary', type: 'weapon',  minRound: 7, weight: 2,  price: 900,
+    { id: 'unlock_ring',    rarity: 'legendary', type: 'weapon',  minRound: 5, weight: 2,  price: 900,
       name: 'PLAZMOVÝ PRSTEN',   desc: 'Krátký nábojový pulz → výbušná vlna',  icon: '💥', color: '#e88a6a', weaponId: 'ring',
       tags: ['explosive'], category: 'risk' },
     { id: 'unlock_tesla',   rarity: 'rare',      type: 'weapon',  minRound: 4, weight: 4,  price: 380,
       name: 'TESLA OBLOUK',      desc: 'Auto-výboj na nejbližšího do 260 px', icon: '⚡', color: '#6db7d8', weaponId: 'tesla',
       tags: ['electric'], category: 'synergy' },
-    { id: 'unlock_salvo',   rarity: 'rare',      type: 'weapon',  minRound: 6, weight: 3,  price: 380,
+    { id: 'unlock_salvo',   rarity: 'rare',      type: 'weapon',  minRound: 5, weight: 3,  price: 380,
       name: 'RAKETOVÁ SALVA',    desc: 'Každých 6 s dávka 4 naváděcích raket', icon: '🚀', color: '#e8835c', weaponId: 'salvo',
       tags: ['explosive'], category: 'risk' },
-    { id: 'unlock_rail',    rarity: 'legendary', type: 'weapon',  minRound: 7, weight: 2,  price: 900,
+    { id: 'unlock_rail',    rarity: 'legendary', type: 'weapon',  minRound: 5, weight: 2,  price: 900,
       name: 'RAILGUN',           desc: 'Průrazný paprsek přes celou obrazovku', icon: '🎯', color: '#bfe6dc', weaponId: 'rail',
       tags: ['kinetic'], category: 'risk' },
 
@@ -262,6 +286,17 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
     { id: 'rapid_fire', rarity: 'rare',     type: 'stat', minRound: 2, weight: 5, price: 250,
       name: 'RYCHLOPALBA',        desc: '−32 % čas mezi všemi výstřely',      icon: '🔥',  color: '#8fd6ae', stat: 'fireRateMult', value: -0.32,
       tags: ['tech'], category: 'safe' },
+
+    // ── Dash ──
+    { id: 'dash_cd',   rarity: 'common',    type: 'stat', minRound: 1, weight: 6, price: 150,
+      name: 'RYCHLÝ DASH',        desc: 'Dash se nabíjí o 25 % rychleji',      icon: '💨',  color: '#5cd6c0', stat: 'dashCd',    value: 0.25,
+      tags: ['tech'], category: 'safe' },
+    { id: 'dash_max',  rarity: 'rare',      type: 'stat', minRound: 2, weight: 5, price: 300,
+      name: 'DASH NAVÍC',         desc: '+1 dash do zásoby',                   icon: '💨',  color: '#f0953c', stat: 'dashMax',   value: 1,
+      tags: ['tech'], category: 'safe' },
+    { id: 'dash_hit',  rarity: 'rare',      type: 'stat', minRound: 2, weight: 5, price: 300,
+      name: 'TARANNÝ DASH',       desc: 'Dash zraní nepřátele, kterými proletíš', icon: '☄️',  color: '#e8835c', stat: 'dashHit',   value: 6,
+      tags: ['kinetic'], category: 'synergy' },
 
     // ── Synergy karty — aktivují nebo zlepšují efekty ──
     { id: 'crit_module',  rarity: 'rare',      type: 'stat', minRound: 3, weight: 4, price: 300,

@@ -7,10 +7,19 @@ const Input = (() => {
 
   let _startEdge = false;   // Enter/mezerník stisknutý od posledního kroku
 
+  // Dash a aktivní věc: stisk platí chvilku, ať se neztratí mezi kroky ani nespustí po zavření karet
+  const _press = { dash: -1e9, active: -1e9 };
+  function press(k) { _press[k] = performance.now(); }
+  function take(k) { const ok = performance.now() - _press[k] < 160; _press[k] = -1e9; return ok; }
+  window.addEventListener('mousedown', e => { if (e.button === 2) press('dash'); });
+  window.addEventListener('contextmenu', e => { if (typeof state !== 'undefined' && state === STATE.PLAYING) e.preventDefault(); });
+
   window.addEventListener('keydown', e => {
     // Psaní do políčka (jméno pilota) není herní vstup
     if (e.target && e.target.tagName === 'INPUT') return;
     keys[e.code] = true;
+    if (!e.repeat && (e.code === 'ShiftLeft' || e.code === 'ShiftRight')) press('dash');
+    if (!e.repeat && e.code === 'KeyE') press('active');
     if (!e.repeat && (e.code === 'Enter' || e.code === 'Space')) _startEdge = true;
   });
   window.addEventListener('keyup',   e => { keys[e.code] = false; });
@@ -112,6 +121,7 @@ const Input = (() => {
 
   window.addEventListener('touchstart', e => {
     _touchSeen = true;
+    if (e.target.closest && e.target.closest('button')) return;   // tlačítko není joystick ani ultimátka
     for (const t of e.changedTouches) {
       if (stick.id === null) {
         Object.assign(stick, { id: t.identifier, ox: t.clientX, oy: t.clientY, x: t.clientX, y: t.clientY, t: performance.now(), moved: 0 });
@@ -158,17 +168,20 @@ const Input = (() => {
       if (gp.buttons[12]?.pressed) y = -1;
       if (gp.buttons[13]?.pressed) y =  1;
       const ax = gp.axes[2] || 0, ay = gp.axes[3] || 0;
-      return { x, y, aim: Math.hypot(ax, ay) > 0.35 ? { x: ax, y: ay } : null, a: !!gp.buttons[0]?.pressed, start: !!gp.buttons[9]?.pressed };
+      return { x, y, aim: Math.hypot(ax, ay) > 0.35 ? { x: ax, y: ay } : null, a: !!gp.buttons[0]?.pressed, b: !!gp.buttons[1]?.pressed, x2: !!gp.buttons[2]?.pressed, start: !!gp.buttons[9]?.pressed };
     }
     return { x: 0, y: 0, a: false, start: false };
   }
 
   // Hrany gamepadu (stisk, ne držení). Drží, dokud je nespotřebuje krok hry.
   const pad = { a: false, start: false, left: false, right: false, up: false, down: false };
+  const _padHeld = { b: false, x: false };
   const _padPrev = { ...pad };
   function poll() {
     const g = getGamepad();
     const now = { a: g.a, start: g.start, left: g.x < -0.5, right: g.x > 0.5, up: g.y < -0.5, down: g.y > 0.5 };
+    if (g.b && !_padHeld.b) press('dash'); if (g.x2 && !_padHeld.x) press('active');
+    _padHeld.b = g.b; _padHeld.x = g.x2;
     for (const k in pad) { pad[k] = pad[k] || (now[k] && !_padPrev[k]); _padPrev[k] = now[k]; }
   }
 
@@ -209,6 +222,7 @@ const Input = (() => {
       return pressed;
     },
 
+    press, take,
     takeNovaTap() { const t = _novaTap; _novaTap = false; return t; },
 
     poll, pad, clearPad() { for (const k in pad) pad[k] = false; }, calibrateTilt, setTilt,

@@ -40,12 +40,12 @@ uniform vec3 uEye,uFwd,uKey,uKeyC,uLP[9],uLC[9]; uniform float uLR[9]; uniform m
 float shadow(vec3 p,vec3 n){ vec4 s=uSM*vec4(p+n*.045,1); vec3 q=s.xyz/s.w*.5+.5; if(q.x<0.||q.y<0.||q.x>1.||q.y>1.) return 0.; q.z-=.0006; float a=0.;
   float r=.0011; for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) a+=texture(uSh,vec3(q.xy+vec2(i,j)*r,q.z)); return a/9.; }
 void main(){
-  vec3 P=vW,N=normalize(vN); if(uPass>.5){ P.z=-P.z; N.z=-N.z; }
+  vec3 P=vW,N=normalize(vN),Ng; if(uPass>.5){ P.z=-P.z; N.z=-N.z; }
   vec3 E=uPass>.5?vec3(uEye.xy,-uEye.z):uEye, V=normalize(E-P); vec2 G=vec2(0);
   if(uPass>.5&&P.z<0.&&uOut<.5) discard;
   if(uOut>.5){ G=(E+(P-E)*((9.05-E.y)/(P.y-E.y))).xz; if(E.y<9.&&(P.y<9.1||G.x<-8.2||G.x>4.8||G.y<1.5||G.y>5.3)) discard; }   // venek jen skrz okno
   if(uPass<.5&&dot(N,V)<0.&&vM!=5) N=-N;
-  vec3 an=abs(vLN); vec2 uv=an.z>.6?vL.xy:an.x>an.y?vL.yz:vL.xz; bool suit=vM==6;
+  Ng=N; vec3 an=abs(vLN); vec2 uv=an.z>.6?vL.xy:an.x>an.y?vL.yz:vL.xz; bool suit=vM==6;
   vec4 t=texture(uNo,uv*(suit?1.7:.23)), t2=texture(uNo,uv*(suit?.6:.061)+.3);
   vec3 c=vC; float ro=.62,me=0.,wet=0.; vec3 em=vec3(0);
   if(vM==2){                                               // podlaha: plechy, spáry, nýty, značení, olej
@@ -67,6 +67,21 @@ void main(){
   else if(vM==3) em=vC;
   else if(vM==7){ float l=.75+.25*sin(P.z*60.+P.y*30.-uT*4.); float b=step(.42,texture(uNo,floor(uv*18.)/18.*.7+vec2(0,floor(uT*1.4)*.13)).r); em=vC*(.25+b*.9)*l; }
   else if(vM==4){ ro=.08; me=.7; c=vC; }
+  else if(vM==8){                                          // trup lodi: pláty, spáry, nýty a lak odřený na kov
+    float px=max(max(fwidth(uv.x),fwidth(uv.y)),.0005), fd=smoothstep(.02,.006,px);
+    vec2 S=vec2(.66,.42); float row=floor(uv.y/S.y); vec2 q=vec2(uv.x+fract(sin(row*17.3)*91.7)*.4,uv.y); vec2 id=floor(q/S); float h=fract(sin(dot(id,vec2(127.1,311.7)))*4375.5);
+    vec2 f=fract(q/S)*S,z=S; if(h>.45){ z.x*=.5; id.x+=step(z.x,f.x)*.5; f.x=mod(f.x,z.x); } if(h<.2){ z.y*=.5; id.y+=step(z.y,f.y)*.5; f.y=mod(f.y,z.y); }
+    float h2=fract(sin(dot(id,vec2(12.9,78.2)))*437.5); vec2 g=min(f,z-f); float e=min(g.x,g.y);
+    vec4 n1=texture(uNo,uv*.9),n2=texture(uNo,uv*2.7+.4);
+    float gap=1.-smoothstep(.003,.006+px,e), lip=smoothstep(.022,.006,e)*(1.-gap);
+    c*=.84+.32*h2; if(h2>.86) c=mix(c,vec3(dot(c,vec3(.33)))*.55,.7); c*=.72+.42*n1.r+.16*n2.g;
+    float wear=smoothstep(.68,.76,n1.b*.35+n2.r*.45+lip*.24)*(.35+.65*fd); vec3 bare=vec3(.33,.32,.29)*(.6+.6*n2.g);
+    vec2 rv=vec2(mod(f.x+.0,.066)-.033,g.y-.022), rw=vec2(g.x-.022,mod(f.y,.066)-.033); vec2 rr=length(rv)<length(rw)?rv:rw; float riv=smoothstep(.0085,.0055,length(rr))*fd;
+    c=mix(c,vec3(.17,.12,.08)*(.5+n1.r),smoothstep(.62,.7,n1.b*.4+n2.r*.45+lip*.2)*.4); c=mix(c,bare,wear); c=mix(c,c*1.35+.012,riv*.6);
+    c*=1.-.8*gap*mix(.5,1.,fd); c*=1.-.3*smoothstep(.05,.0,e)*(1.-lip)*n1.g; c*=mix(.62,1.,smoothstep(.7,1.5,P.z+n1.r*.3));
+    me=mix(.32,.85,wear); ro=mix(.4+.28*n1.g,.3+.2*n2.r,wear);
+    vec2 b2=(g.x<g.y?vec2(f.x<z.x*.5?-1.:1.,0.):vec2(0.,f.y<z.y*.5?-1.:1.))*lip*.4*fd+rr*riv*70.+(vec2(n2.r,n2.b)-.5)*.1;
+    N=normalize(N+(an.z>.6?vec3(b2,0.):an.x>an.y?vec3(0.,b2):vec3(b2.x,0.,b2.y))); }
   else {                                                   // lak a kov: tahy štětcem, odřené hrany, špína zdola
     c*=.66+.5*t.r+.24*t.g; if(!suit){ float edge=smoothstep(.68,.8,t.b); c=mix(c,vec3(.2,.2,.19)*(.5+t.g),edge*.4); c*=mix(.5,1.,smoothstep(0.,1.1,P.z+t.r*.7)); float drip=smoothstep(.6,.85,texture(uNo,vec2(uv.x*.6,uv.y*.05)).b)*step(an.z,.6); c=mix(c,vec3(.1,.05,.025),drip*.45); }
     else { c*=mix(.8,1.,smoothstep(.0,.5,P.z)); c+=c*.25*(t.g-.5); }
@@ -90,7 +105,7 @@ void main(){
     float b1=fract((G.x*.55+G.y*.8+E.x*.34-E.y*.2)*.23); float sh2=smoothstep(.0,.03,b1)*smoothstep(.2,.17,b1)+.6*smoothstep(.25,.27,b1)*smoothstep(.33,.31,b1);
     vec3 D=normalize(vec3(G.x,9.05,G.y)-E); vec2 fl=vec3(G.x,9.05,G.y).xy+vec2(D.x,-D.y)*(G.y/max(.05,-D.z)); vec3 gl=vec3(1.,.62,.3)*exp(-dot(fl,fl)*.03)*.05;
     lit=lit*.93; em=em*.93+vec3(.35,.62,.7)*(.012+.035*sh2+.035*sm+.05*ed)+gl; }
-  o=vec4(lit+em,vM==3||vM==5||vM==7?1.:0.); oN=vec4(vM==5?-uFwd:N,min(dot(P-uEye,uFwd),58.)); }`;
+  o=vec4(lit+em,vM==3||vM==5||vM==7?1.:0.); oN=vec4(vM==5?-uFwd:vM==8?Ng:N,min(dot(P-uEye,uFwd),58.)); }`;
   const DEPTH_FS = HEAD + 'void main(){}';
   const FX_VS = HEAD + `layout(location=0) in vec3 aP; layout(location=1) in vec4 aC; layout(location=2) in vec3 aU; uniform mat4 uVP; out vec4 c; out vec3 u; void main(){ c=aC; u=aU; gl_Position=uVP*vec4(aP,1); }`;
   const FX_FS = HEAD + `in vec4 c; in vec3 u; layout(location=0) out vec4 o; layout(location=1) out vec4 oN; uniform sampler2D uNo; uniform float uT;
@@ -308,7 +323,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
     focusK += ((panel ? 1 : 0) - focusK) * (1 - exp(-dt * 3.5));
     const tall = W < H, FC = panel === 'trophy' ? [-10.4, 2.3] : [0, 0.2], back = tall ? 3.4 : 1.5;   // panel leží dole, proto cíl posunutý ke kameře
     const tx = panel ? FC[0] - back * 0.7 : me.x * (tall ? 0.85 : 0.66) + 0.9, ty = panel ? FC[1] - back * 0.7 : me.y * (tall ? 0.8 : 0.62) + 1.5, k = 1 - exp(-dt * 3.2); view.x += (tx - view.x) * k; view.y += (ty - view.y) * k;
-    const pitch = tall ? 0.66 : 0.6, yaw = PI / 4 + sin(now * 0.07) * 0.006, dist = (tall ? 21 : 20.5) * (1 - focusK * (panel === 'trophy' ? (tall ? 0.3 : 0.42) : tall ? 0.05 : 0.22)), mix = (a, b, t) => a + (b - a) * t;
+    const pitch = tall ? 0.66 : 0.6, yaw = PI / 4 + sin(now * 0.07) * 0.006, dist = (tall ? 21 : 20.5) * (1 - focusK * (panel === 'trophy' ? (tall ? 0.3 : 0.42) : tall ? 0.12 : 0.36)), mix = (a, b, t) => a + (b - a) * t;
     // Pohled z okna: kamera přejede sklem ven, pak se dá rozhlížet myší
     lookK = clamp(lookK + (looking ? dt : -dt) / 1.7, 0, 1); const L = ease(lookK), aim = Input.getAim(), wx = aim && aim.x !== undefined ? aim.x / W * 2 - 1 : 0, wy = aim && aim.y !== undefined ? aim.y / H * 2 - 1 : 0;
     gaze.x += ((looking ? wx * 0.16 : 0) - gaze.x) * (1 - exp(-dt * 2.5)); gaze.y += ((looking ? -wy * 0.09 : 0) - gaze.y) * (1 - exp(-dt * 2.5));
@@ -385,9 +400,9 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   // ── Výběr lodi a trofeje ────────────────────────────────────────────────────
   // Čísla odpovídají tomu, co loď opravdu umí (player.js)
   const SHIPS = [
-    { id: 'scout', name: 'Průzkumník', text: 'Nejrychlejší, hodí se na uhýbání.', speed: 1.35, lives: 4 },
-    { id: 'fighter', name: 'Bojovník', text: 'Vyvážená loď, sedne každému.', speed: 1, lives: 4 },
-    { id: 'tank', name: 'Pevnost', text: 'Pomalá, ale vydrží o dva zásahy víc.', speed: 0.75, lives: 6 },
+    { id: 'scout', name: 'Průzkumník', text: 'Nejrychlejší, hodí se na uhýbání.', speed: 1.35, lives: 4, dash: 3 },
+    { id: 'fighter', name: 'Bojovník', text: 'Vyvážená loď, sedne každému.', speed: 1, lives: 4, dash: 2 },
+    { id: 'tank', name: 'Pevnost', text: 'Pomalá, ale vydrží o dva zásahy víc.', speed: 0.75, lives: 6, dash: 1 },
   ];
   const BOSSES = [
     { id: 'cruiser', name: 'Nemesis, živá loď', where: 'Čeká po 4. kole' },
@@ -414,7 +429,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   function closePanel() { panel = ''; ui.querySelector('.lb-panel').className = 'lb-panel'; if (document.activeElement) document.activeElement.blur(); }
   function drawPanel() {
     const el = ui.querySelector('.lb-panel'), w = wins(); el.className = 'lb-panel on ' + panel;
-    el.innerHTML = panel === 'pick' ? '<h2>Vybrat loď</h2><div class="lb-cards">' + SHIPS.map(s => `<button data-ship="${s.id}" class="lb-card${s.id === shipId ? ' sel' : ''}" aria-pressed="${s.id === shipId}"><b>${s.name}</b><span>${s.text}</span><i>Rychlost<u><s style="width:${Math.round(s.speed / 1.35 * 100)}%"></s></u></i><i>Životy<em>${'♥'.repeat(s.lives)}</em></i></button>`).join('') + '</div><button class="lb-ok">Hotovo</button>'
+    el.innerHTML = panel === 'pick' ? '<h2>Vybrat loď</h2><div class="lb-cards">' + SHIPS.map(s => `<button data-ship="${s.id}" class="lb-card${s.id === shipId ? ' sel' : ''}" aria-pressed="${s.id === shipId}"><b>${s.name}</b><span>${s.text}</span><i>Rychlost<u><s style="width:${Math.round(s.speed / 1.35 * 100)}%"></s></u></i><i>Životy<em>${'♥'.repeat(s.lives)}</em></i><i>Dash<em>${s.dash}×</em></i></button>`).join('') + '</div><button class="lb-ok">Hotovo</button>'
       : '<h2>Trofeje</h2><div class="lb-cards">' + BOSSES.map(b => `<div class="lb-card${w[b.id] ? ' won' : ''}"><b>${w[b.id] ? b.name : 'Neznámý boss'}</b><span>${w[b.id] ? `Poraženo ${w[b.id]}×` : b.where}</span></div>`).join('') + '</div><button class="lb-ok">Hotovo</button>';
     el.querySelectorAll('[data-ship]').forEach(c => c.addEventListener('click', () => pickShip(c.dataset.ship))); el.querySelector('.lb-ok').addEventListener('click', closePanel);
   }

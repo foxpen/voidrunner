@@ -396,7 +396,7 @@ const GFX = (() => {
           put('halo', x + ox * 6, yb + oy * 6, -50, hd, pitch, bank, s, s, s, [0, 0, 0], [0, 0, 0], { seed: 0.12, far: 1 });   // tmavý okraj ji odřízne od záře za ní
         }
         put('me', x, yb, 18, hd, pitch, bank, s, s, s, TRIM.map(v => v * 0.6), hullOf(Player.ship), { seed: 0.12, flash: blink });
-        const thr = Utils.clamp(0.7 + fwd * 0.1, 0.6, 1.6) * (boost ? 1.5 : 1), cb = Math.cos(bank);
+        const thr = Utils.clamp(0.7 + fwd * 0.1, 0.6, 1.6) * (Player.dashing ? 2.4 : boost ? 1.5 : 1), cb = Math.cos(bank);
         (Player.ship === 'scout' ? [-0.17, 0.17] : Player.ship === 'tank' ? [-0.6, 0, 0.6] : [-0.42, 0, 0.42]).forEach((e, i) => {
           const L = s * (0.52 + 0.06 * Math.sin(now * 50 + i * 2)) * thr;
           const q = e * s * cb, d = s * 0.6 + L;
@@ -419,15 +419,6 @@ const GFX = (() => {
         light(o.x - s * 0.8, o.y - s * 1.1, 150, s * 4, [1, 0.86, 0.66], 0.9 + h * 0.8, 9);
       });
     }
-    // Menu: vybraná loď letí k černé díře
-    if (state === STATE.MENU && !showroom) {
-      const wide = W > 700, x = W * (wide ? 0.6 : 0.5) + Math.sin(now * 0.5) * 12, y = H * (wide ? 0.76 : 0.87) + Math.sin(now * 0.8) * 7, s = Math.min(W, H) * (wide ? 0.13 : 0.1), ship = SHIP_COL[Utils.loadJSON('vr_player', {}).ship] ? Utils.loadJSON('vr_player', {}).ship : 'fighter';
-      const r = Math.sin(now * 0.6) * 0.45;
-      put(ship, x, y, 60, 0.12 + Math.sin(now * 0.4) * 0.06, -0.25, r, s, s, s, TRIM, hullOf(ship), { seed: 0.12 });
-      (ship === 'scout' ? [-0.17, 0.17] : ship === 'tank' ? [-0.6, 0, 0.6] : [-0.42, 0, 0.42]).forEach((e, i) => { const L = s * (0.5 + 0.05 * Math.sin(now * 50 + i * 2)); fx(3, x + e * s * Math.cos(r) - (s * 0.6 + L) * 0.12, y + e * s * 0.12 + s * 0.6 + L, s * 0.24, L, 1, i * 0.31, 0.12, [0.3, 0.75, 1], 1); });
-      light(x, y + s, 20, s * 4, [0.3, 0.75, 1], 1, 9);
-    }
-
     // Střely svítí na okolí, ale ne na vlastní loď: ta by se jinak přepálila do bílé
     const pr = Weapons.projectiles, st = Math.max(1, Math.ceil(pr.length / 8)), far = p => state !== STATE.PLAYING || Math.hypot(p.x - Player.x, p.y - Player.y) > 150;
     for (let i = 0; i < pr.length; i += st) { const p = pr[i]; if (!p.ring && far(p)) light(p.x, p.y, 20, 90, hex(p.color), 0.8, 2 + (i % 2)); }
@@ -446,6 +437,10 @@ const GFX = (() => {
       const p = i * 0.618 % 1, sp = 0.5 + p, yy = (wrap(p * 7.3 + scroll * 26 * sp - off.y / H * sp * 1.3, 1.3) - 0.15) * H, xx = (wrap(i * 0.377 + 0.03 * Math.sin(now * 0.3 + i) - off.x / W * sp * 1.3, 1.2) - 0.1) * W, r = 13 + p * 24;
       fx(5, xx, yy, r, r, 1, p, 0, i % 3 && !inPlay ? [1, 0.62, 0.34] : [0.35, 0.75, 0.85], inPlay ? 0.045 : 0.075);
     }
+    const ub = Ultimate.beam, uh = Ultimate.hole, ap = Abilities.wave;
+    if (ub && ub.x1 !== undefined) for (let i = 1; i < 5; i++) light(ub.x1 + (ub.x2 - ub.x1) * i * 0.13, ub.y1 + (ub.y2 - ub.y1) * i * 0.13, 40, 240, [1, 0.7, 0.3], 1.3, 12);
+    if (uh) { light(uh.x, uh.y, 50, 300, [1, 0.55, 0.2], 1.4, 12); impact(uh.x, uh.y, 200, 0.4); }
+    if (ap) impact(ap.x, ap.y, ap.r * 1.4, 0.35);
     const w = Ultimate.wave;
     if (w) { fx(2, w.x, w.y, w.r * 1.14, w.r * 1.14, 1, 0.3, 0, [0.35, 1, 0.85], 1); light(w.x, w.y, 70, w.r + 260, [0.3, 1, 0.82], 1.6, 12); impact(w.x, w.y, w.r * 1.5, 0.45); }
   }
@@ -486,7 +481,7 @@ const GFX = (() => {
     // Pozadí se proti pohybu lodi jemně posouvá — kamera není přibitá
     const cx = inGame ? (Player.x - w / 2) * -0.035 : Math.sin(now * 0.12) * 14, cy = inGame ? (Player.y - h * 0.5) * -0.02 : Math.cos(now * 0.1) * 8;
     const menu = state === STATE.MENU, s = cine ? cineD : menu ? (showroom ? 0.62 : 1.15) : BG.scale < 0.55 ? BG.scale : 0.55 + (BG.scale - 0.55) * 0.65,   // s každým kolem blíž
-      dr = inGame ? 1 : 0, bhx = w * (menu && w > 700 ? 0.6 : 0.5) + cx + sx * 0.4 - Math.tanh(off.x / 7000) * w * 0.24 * dr, bhy = h * 0.35 + cy + sy * 0.4 - Math.tanh(off.y / 7000) * h * 0.16 * dr, unit = Math.max(0.01, 150 * Math.pow(s, 0.8) / 2.6) * Math.min(1, Math.max(0.5, w / 900) * (1 + (cam.k - 1) * 0.4)), vis = cine ? (cine.world ? 0 : cine.lev ? 0.12 : 1) : 1 - boss * 0.86;
+      dr = inGame ? 1 : 0, bhx = w * (menu && w > 700 ? 0.6 : 0.5) + cx + sx * 0.4 - Math.tanh(off.x / 7000) * w * 0.24 * dr, bhy = h * (menu && !cine && !showroom && w > 700 ? 0.46 : 0.35) + cy + sy * 0.4 - Math.tanh(off.y / 7000) * h * 0.16 * dr, unit = Math.max(0.01, 150 * Math.pow(s, 0.8) / 2.6) * Math.min(1, Math.max(0.5, w / 900) * (1 + (cam.k - 1) * 0.4)), vis = cine ? (cine.world ? 0 : cine.lev ? 0.12 : 1) : 1 - boss * 0.86;
     const keyC = [1.55, 0.98, 0.6].map((v, i) => v + ([1.22, 1.08, 0.94][i] - v) * mute * 0.75), rayC = keyC.map(v => v * (1 - mute * 0.72)), ox = off.x, oy = off.y, keyR = h * (0.55 + s * 0.35);
 
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.colorMask(true, true, true, true);

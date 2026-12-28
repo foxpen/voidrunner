@@ -102,6 +102,12 @@
 
   <div id="pickup-notify"></div>
 
+  <!-- Dotyk: dash a aktivní věc -->
+  <div id="touch-actions">
+    <button id="btn-active" aria-label="Aktivní věc"></button>
+    <button id="btn-dash" aria-label="Dash">DASH<b></b></button>
+  </div>
+
   <!-- Audio settings -->
   <div id="audio-settings">
     <button id="btn-pause" title="Pauza" onclick="this.blur(); if (_canPause()) setPaused(true)">⏸</button>
@@ -210,9 +216,11 @@
         <div class="m-controls">
           <div><span class="m-ctrl-key">ŠIPKY / WASD</span><span class="m-ctrl-sep"> — </span>POHYB</div>
           <div><span class="m-ctrl-key">MYŠ</span><span class="m-ctrl-sep"> — </span>KAM SE LOĎ DÍVÁ A STŘÍLÍ</div>
-          <div><span class="m-ctrl-key">MEZERNÍK / KLIK</span><span class="m-ctrl-sep"> — </span>NOVA (NABÍJÍ SE KILLY)</div>
-          <div><span class="m-ctrl-key">DOTYK</span><span class="m-ctrl-sep"> — </span>TÁHNI = LETÍŠ, ŤUKNI = NOVA</div>
-          <div><span class="m-ctrl-key">GAMEPAD</span><span class="m-ctrl-sep"> — </span>PÁČKA, A = NOVA, START = PAUZA</div>
+          <div><span class="m-ctrl-key">MEZERNÍK / KLIK</span><span class="m-ctrl-sep"> — </span>ULTIMÁTKA</div>
+          <div><span class="m-ctrl-key">SHIFT / PRAVÉ TLAČÍTKO</span><span class="m-ctrl-sep"> — </span>DASH</div>
+          <div><span class="m-ctrl-key">E</span><span class="m-ctrl-sep"> — </span>AKTIVNÍ VĚC</div>
+          <div><span class="m-ctrl-key">DOTYK</span><span class="m-ctrl-sep"> — </span>TÁHNI = LETÍŠ, ŤUKNI = ULTIMÁTKA</div>
+          <div><span class="m-ctrl-key">GAMEPAD</span><span class="m-ctrl-sep"> — </span>A ULTIMÁTKA, B DASH, X VĚC</div>
           <div><span class="m-ctrl-key">SBÍREJ ORBY</span><span class="m-ctrl-sep"> — </span>XP → KARTA → EVOLUCE</div>
         </div>
       </div>
@@ -361,6 +369,7 @@
 <script src="js/enemies.js"></script>
 <script src="js/boss.js"></script>
 <script src="js/ultimate.js"></script>
+<script src="js/abilities.js"></script>
 <script src="js/upgrades.js"></script>
 <script src="js/hangar.js"></script>
 <script src="js/rounds.js"></script>

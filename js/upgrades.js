@@ -14,7 +14,7 @@ const Upgrades = (() => {
   let pickedTotal = 0;           // všechny vybrané karty včetně opakovaných
   const ownedStats = new Set();  // stat klíče vlastněných modulů (podmínky evolucí)
   // Zapnuto/vypnuto efekty — podruhé by karta nic neudělala
-  const ONE_TIME = new Set(['burnProc', 'explodeProc', 'permMagnet', 'dualFire', 'sideGuns', 'rearGun']);
+  const ONE_TIME = new Set(['burnProc', 'explodeProc', 'permMagnet', 'dualFire', 'sideGuns', 'rearGun', 'dashHit']);
 
   // ── Rozměry karet ───────────────────────────────────────────────────────────
   // Jediný zdroj geometrie: kreslení i zásah myší jdou přes _cardPos
@@ -69,12 +69,14 @@ const Upgrades = (() => {
         const has  = ownedStats.has(evo.needs);
         return { text: `EVOLUCE: LVL 3 + ${need.name}${has ? ' ✓' : ''}`, color: '#f2c75c' };
       }
-      return { text: 'NOVÁ ZBRAŇ', color: '#ea8f6c' };
+      return { text: `NOVÁ ZBRAŇ ${Weapons.equipped.length + 1}/${CFG.MAX_WEAPONS}`, color: '#ea8f6c' };
     }
+    if (card.type === 'active')   return { text: 'AKTIVNÍ VĚC', color: '#f0c24a' };
+    if (card.type === 'ultimate') return { text: 'ULTIMÁTKA', color: '#f2c75c' };
     const id = Object.keys(CFG.EVOLUTIONS).find(k =>
       CFG.EVOLUTIONS[k].needs === card.stat && Weapons.equipped.includes(k) && !Weapons.isEvolved(k));
     if (id && !ownedStats.has(card.stat)) return { text: `EVOLUCE: ${CFG.WEAPONS[id].name}`, color: '#f2c75c' };
-    return { text: 'VYLEPŠENÍ', color: '#8fb9c4' };
+    return { text: 'PASIVNÍ VĚC', color: '#8fb9c4' };
   }
 
   // ── Pool building ───────────────────────────────────────────────────────────
@@ -85,7 +87,7 @@ const Upgrades = (() => {
         const lv = (Weapons.levels && Weapons.levels[c.weaponId]) || 0;
         if (lv === 0) {
           // Neodemčená zbraň — běžná unlock karta
-          if ((c.minRound || 1) <= round) pool.push(c);
+          if ((c.minRound || 1) <= round && Weapons.equipped.length < CFG.MAX_WEAPONS) pool.push(c);
         } else if (lv < 3) {
           // Vlastněná zbraň — nabídni level-up (eskalace každé kolo)
           const next = lv + 1;
@@ -111,10 +113,13 @@ const Upgrades = (() => {
       if (c.stat === 'dualFire'   && Weapons.dualFire) continue;
       if (c.stat === 'repair'     && Player.lives >= Player.maxLives) continue;   // není co opravovat
       if (c.stat === 'armor'      && Player.armorMax >= CFG.PLAYER.ARMOR_MAX) continue;
+      if (c.stat === 'dashCd'     && Player.dashCdMult < 0.5) continue;
+      if (c.stat === 'dashMax'    && Player.dashExtra >= 2) continue;
       if (c.stat === 'orbitCount' && !Weapons.equipped.includes('orbit'))  continue;
       if (c.stat === 'overdrive'  && Weapons.equipped.length < 2)          continue;
       pool.push(c);
     }
+    if (round >= 2) pool.push(...Abilities.cards());
     return pool;
   }
 
@@ -186,6 +191,9 @@ const Upgrades = (() => {
     }
     cards = _categorySplit(pool);
 
+    const ult = opts && opts.ultimate ? Ultimate.cards() : [];
+    if (ult.length) { cards = ult; _setupHandlers(); if (typeof UI !== 'undefined') UI.setCovered('cards', true); return; }
+
     // Splněná evoluce se nabídne vždy — hráč si ji zasloužil
     const evo = pool.find(c => c.type === 'evolution');
     if (evo && !cards.some(c => c.type === 'evolution')) cards[0] = evo;
@@ -202,10 +210,10 @@ const Upgrades = (() => {
   }
 
   // Alias kept for backward compat
-  function showShop(W, H, onBuyCallback, onCloseCallback) {
+  function showShop(W, H, onBuyCallback, onCloseCallback, customTitle, opts) {
     // Close callback fires at 360ms — AFTER hide() at 320ms — so Upgrades.showing=false
     // before any narrative/round transition begins (prevents frozen cutscene bug)
-    show(W, H, card => { onBuyCallback && onBuyCallback(card); if (onCloseCallback) setTimeout(onCloseCallback, 360); }, null);
+    show(W, H, card => { onBuyCallback && onBuyCallback(card); if (onCloseCallback) setTimeout(onCloseCallback, 360); }, customTitle, opts);
   }
 
   function hide() {
