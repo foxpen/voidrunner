@@ -15,7 +15,7 @@ const Ultimate = (() => {
   let kind = 'nova', lv = 1; // vybraná ultimátka a její úroveň
   let beam = null;           // { t, a, hits } paprsek po směru čumáku
   let hole = null;           // { x, y, t } vtahující díra
-  const BEAM_T = 132, HOLE_T = 180, HOLE_R = 270;
+  const BEAM_T = 132, HOLE_T = 180, HOLE_R = 340;
   const need  = () => CHARGE_MAX - (lv - 1) * 4;        // vyšší úroveň se nabíjí rychleji
   const power = () => 1 + (lv - 1) * 0.4;
   const busy  = () => !!(wave || beam || hole);
@@ -72,8 +72,8 @@ const Ultimate = (() => {
     const hx = Math.sin(Player.heading), hy = -Math.cos(Player.heading), len = Math.hypot(W, H) * 1.2;
     Object.assign(beam, { x1: Player.x + hx * 26, y1: Player.y + hy * 26, x2: Player.x + hx * len, y2: Player.y + hy * len });
     if (beam.t % 6) return;
-    const hit = o => { const rx = o.x - Player.x, ry = o.y - Player.y, d = rx * hx + ry * hy; return d > 0 && Math.abs(rx * hy - ry * hx) < 34 + (o.size || 0) * 0.6; };
-    Enemies.list.forEach(e => { if (hit(e)) { e.hp -= 2 * power(); Particles.spawn(e.x, e.y, '#f0c24a', 3); } });
+    const hit = o => { const rx = o.x - Player.x, ry = o.y - Player.y, d = rx * hx + ry * hy; return d > 0 && Math.abs(rx * hy - ry * hx) < 46 + (o.size || 0) * 0.6; };
+    Enemies.list.forEach(e => { if (hit(e)) { e.hp -= 2.6 * power(); Particles.spawn(e.x, e.y, '#f0c24a', 3); } });
     _hitBoss(0.0045 * power(), hit);
   }
 
@@ -82,10 +82,10 @@ const Ultimate = (() => {
     const near = o => Utils.dist(o.x, o.y, hole.x, hole.y) < HOLE_R + (o.size || 0) * 0.5, tick = hole.t % 10 === 0;
     Enemies.list.forEach(e => {
       if (!near(e)) return;
-      if (e.role !== 'elite') { e.x += (hole.x - e.x) * 0.055; e.y += (hole.y - e.y) * 0.055; }
-      if (tick) e.hp -= 0.9 * power();
+      if (e.role !== 'elite') { e.x += (hole.x - e.x) * 0.075; e.y += (hole.y - e.y) * 0.075; }
+      if (tick) e.hp -= 1.4 * power();
     });
-    [Enemies.bullets, Boss.view ? Boss.view.bullets : []].forEach(l => { for (let i = l.length - 1; i >= 0; i--) if (Utils.dist(l[i].x, l[i].y, hole.x, hole.y) < 70) l.splice(i, 1); });
+    [Enemies.bullets, Boss.view ? Boss.view.bullets : []].forEach(l => { for (let i = l.length - 1; i >= 0; i--) if (Utils.dist(l[i].x, l[i].y, hole.x, hole.y) < 150) l.splice(i, 1); });
     if (tick) _hitBoss(0.005 * power(), near);
   }
 
@@ -138,7 +138,7 @@ const Ultimate = (() => {
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 130 * k + 1, 0, Math.PI * 2); ctx.fill();
       ctx.lineCap = 'round';
       for (let i = 0; i < 9; i++) {   // proužky stékající dovnitř
-        const p = (i / 9 + hole.t * -0.012 % 1 + 2) % 1, r = (46 + (1 - p) * 210) * k, q = i * 2.4 + a * (0.5 + p);
+        const p = (i / 9 + hole.t * -0.012 % 1 + 2) % 1, r = (46 + (1 - p) * 285) * k, q = i * 2.4 + a * (0.5 + p);
         ctx.strokeStyle = `rgba(255,214,150,${0.5 * p})`; ctx.lineWidth = 1.5 + p * 2.5;
         ctx.beginPath(); ctx.arc(0, 0, r, q, q + 0.7); ctx.stroke();
       }

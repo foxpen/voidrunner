@@ -572,6 +572,7 @@ const GFX = (() => {
 
   // Chyba ve 3D vrstvě nesmí shodit hru — přepne na 2D a hraje se dál
   function safeRender(...a) {
+    if (!(innerWidth > 1 && innerHeight > 1)) return;   // skryté nebo zmenšené okno: počkat, nevypínat
     try { render(...a); } catch (e) { console.error('3D vrstva vypnuta:', e); on = false; cv.style.display = 'none'; }
   }
 
