@@ -2,8 +2,15 @@
 
 const Weapons = (() => {
   let equipped = [];
-  let weaponLevels = {};   // id → 1..3 (LVL 2: +1 dmg, LVL 3: rychlejší palba / orbit +2 kuličky)
-  let stats = {};
+  let weaponLevels = {};   // id → 1..3 (LVL 2: +2 dmg, LVL 3: rychlejší palba / orbit +2 kuličky)
+  // Bonusy jsou globální a hodnoty zbraní se z nich vždy dopočítají (_getStat),
+  // takže se karty sčítají a platí i pro zbraně odemčené později.
+  let dmgBonus = 0;        // +N ke každému zásahu
+  let dmgMult  = 1;        // overdrive
+  let dualFire = false;
+  let sideGuns = false, rearGun = false;   // laser do boků a dozadu, jen z karet
+  let aimed = null;        // na koho teď míří čumák
+  let dmgDealt = {};       // id → celkové poškození za run (statistika)
   let projectiles = [];
   let orbitBalls = [];
   let beams = [];          // krátkodobé paprsky (tesla / railgun), { x1,y1,x2,y2,ttl,maxTtl,color,rail }
@@ -25,7 +32,10 @@ const Weapons = (() => {
     // musí běžet od první sekundy, ne až od kola 2. Další zbraně jsou upgrade.
     equipped = ['basic'];
     weaponLevels = { basic: 1 };
-    stats = {};
+    dmgBonus = 0;
+    dmgMult = 1;
+    dualFire = false; sideGuns = rearGun = false; aimed = null;
+    dmgDealt = {};
     projectiles = [];
     orbitBalls = [];
     beams = [];
@@ -40,38 +50,34 @@ const Weapons = (() => {
   }
 
   function unlockWeapon(id) {
-    if (!equipped.includes(id)) {
-      equipped.push(id);
-      weaponLevels[id] = 1;
-      // Apply warhead hangar bonus on unlock
-      const wb = (typeof Player !== 'undefined') ? Player.warheadBonus : 0;
-      if (wb > 0) {
-        stats[id] = stats[id] || {};
-        stats[id].damage = (CFG.WEAPONS[id]?.damage || 1) + wb;
-      }
-    }
+    if (equipped.includes(id)) return;
+    equipped.push(id);
+    weaponLevels[id] = 1;
+    if (id === 'orbit') _rebuildOrbits();
   }
 
-  // Level-up vlastněné zbraně: LVL 2 = +1 dmg, LVL 3 = −25 % cooldown (orbit: +2 kuličky)
+  // LVL 2 = +2 dmg, LVL 3 = −35 % cooldown (orbit: +2 kuličky), LVL 4 = evoluce
   function levelUp(id) {
     const lv = (weaponLevels[id] || 1) + 1;
     if (lv > 3) return;
     weaponLevels[id] = lv;
-    stats[id] = stats[id] || {};
-    if (lv === 2) {
-      stats[id].damage = (stats[id].damage || CFG.WEAPONS[id]?.damage || 1) + 1;
-    } else if (lv === 3) {
-      if (id === 'orbit') {
-        orbitCount += 2;
-        _rebuildOrbits();
-      } else {
-        const base = stats[id].fireRate || CFG.WEAPONS[id]?.fireRate || 15;
-        stats[id].fireRate = Math.max(4, Math.round(base * 0.75));
-      }
+    if (id === 'orbit') {
+      if (lv === 3) orbitCount += 2;
+      _rebuildOrbits();
     }
   }
 
+  function evolve(id) {
+    if (weaponLevels[id] !== 3 || !CFG.EVOLUTIONS[id]) return;
+    weaponLevels[id] = 4;
+    if (id === 'orbit') _rebuildOrbits();
+  }
+
+  // Definice evoluce, pokud je zbraň vyvinutá (jinak null)
+  function _evo(id) { return weaponLevels[id] === 4 ? CFG.EVOLUTIONS[id] : null; }
+
   function applyUpgrade(card) {
+    if (card.type === 'evolution') { evolve(card.weaponId); return; }
     if (card.type === 'weapon') {
       if (equipped.includes(card.weaponId)) levelUp(card.weaponId);
       else unlockWeapon(card.weaponId);
@@ -79,30 +85,22 @@ const Weapons = (() => {
     }
     switch (card.stat) {
       case 'damage':
-        for (const id of equipped) {
-          stats[id] = stats[id] || {};
-          stats[id].damage = (stats[id].damage || CFG.WEAPONS[id]?.damage || 1) + card.value;
-        }
+        dmgBonus += card.value;
+        _rebuildOrbits();
         break;
       case 'fireRate':
-        for (const id of equipped) {
-          stats[id] = stats[id] || {};
-          const base = CFG.WEAPONS[id]?.fireRate || 15;
-          stats[id].fireRate = Math.max(4, Math.round(base * (1 + card.value)));
-        }
+      case 'fireRateMult':
+        fireRateMult = Math.max(0.25, fireRateMult * (1 + card.value));
         break;
       case 'orbitCount':
         orbitCount += card.value;
         _rebuildOrbits();
         break;
       case 'dualFire':
-        stats['basic'] = stats['basic'] || {};
-        stats['basic'].dual = true;
+        dualFire = true;
         break;
-      case 'fireRateMult':
-        // Globální zrychlení palby (nahradilo zrušený zásobník)
-        fireRateMult = Math.max(0.4, fireRateMult * (1 + card.value));
-        break;
+      case 'sideGuns': sideGuns = true; break;
+      case 'rearGun':  rearGun = true; break;
       case 'pierce':
         pierceCount += card.value;
         break;
@@ -116,39 +114,50 @@ const Weapons = (() => {
         explodeProcRadius = Math.max(explodeProcRadius, card.value);
         break;
       case 'overdrive':
-        // +30% damage všem zbraním (minimálně +1, aby karta fungovala i na dmg 1–3)
-        for (const id of equipped) {
-          stats[id] = stats[id] || {};
-          const cur = stats[id].damage || CFG.WEAPONS[id]?.damage || 1;
-          stats[id].damage = Math.max(cur + 1, Math.round(cur * 1.3));
-        }
+        dmgMult *= 1.5;
+        _rebuildOrbits();
         break;
     }
   }
 
   function _getStat(id, key) {
-    return (stats[id] && stats[id][key] !== undefined)
-      ? stats[id][key]
-      : CFG.WEAPONS[id][key];
+    const base = CFG.WEAPONS[id][key];
+    const lv   = weaponLevels[id] || 1;
+    if (key === 'damage') {
+      const warhead = (typeof Player !== 'undefined') ? Player.warheadBonus : 0;
+      const flat    = base + dmgBonus + warhead + (lv >= 2 ? 2 : 0);
+      return Math.round(flat * dmgMult * (_evo(id)?.dmgMult || 1) * 10) / 10;
+    }
+    if (key === 'fireRate') {
+      return Math.max(3, Math.round(base * (lv >= 3 ? 0.65 : 1) * fireRateMult));
+    }
+    if (key === 'range') return _evo(id)?.range || base;
+    return base;
   }
 
   function _rebuildOrbits() {
     orbitBalls = [];
     if (!equipped.includes('orbit')) return;
-    for (let i = 0; i < orbitCount; i++) {
-      orbitBalls.push({
-        angle: (i / orbitCount) * Math.PI * 2,
-        radius: 50,
-        speed: 0.04,
-        size: _getStat('orbit', 'size'),
-        color: CFG.WEAPONS.orbit.color,
-        damage: _getStat('orbit', 'damage'),
-      });
+    const evo = _evo('orbit');
+    const rings = evo ? [{ r: 52, dir: 1 }, { r: 98, dir: -1 }] : [{ r: 50, dir: 1 }];
+    for (const ring of rings) {
+      for (let i = 0; i < orbitCount; i++) {
+        orbitBalls.push({
+          angle: (i / orbitCount) * Math.PI * 2,
+          radius: ring.r,
+          speed: 0.04 * (evo ? 2 : 1) * ring.dir,
+          size: _getStat('orbit', 'size'),
+          color: CFG.WEAPONS.orbit.color,
+          damage: _getStat('orbit', 'damage'),
+        });
+      }
     }
   }
 
   function update(px, py, enemies, W, H, frameCount, slowActive) {
     const slowMult = slowActive ? 0.5 : 1;
+
+    aimed = _aim(px, py, Player.heading - Math.PI / 2, enemies, 0, 640).target;
 
     // Fire all equipped weapons — nonstop, žádný zásobník ani reload.
     // Každá zbraň má jen svůj fireRate cooldown (těžké zbraně = dlouhý = "nabíjení").
@@ -159,15 +168,13 @@ const Weapons = (() => {
       fireCooldowns[id] = (fireCooldowns[id] || 0);
       if (fireCooldowns[id] > 0) { fireCooldowns[id] -= slowMult; continue; }
 
-      const fireRate = Math.max(3, Math.round(_getStat(id, 'fireRate') * fireRateMult));
-      fireCooldowns[id] = fireRate;
+      fireCooldowns[id] = _getStat(id, 'fireRate');
 
       _fireWeapon(id, px, py, enemies, W, H);
     }
 
     // Orbit balls
     if (equipped.includes('orbit')) {
-      if (orbitBalls.length !== orbitCount) _rebuildOrbits();
       orbitBalls.forEach(b => {
         b.angle += b.speed * slowMult;
         b.x = px + Math.cos(b.angle) * b.radius;
@@ -178,18 +185,19 @@ const Weapons = (() => {
       // pomalému tanku každý dotykový frame (60×dmg/s)
       for (let i = enemies.length - 1; i >= 0; i--) {
         const e = enemies[i];
+        if (e.hp <= 0) continue;
         if (e._orbitHitFrame !== undefined && frameCount - e._orbitHitFrame < 12) continue;
         for (const b of orbitBalls) {
           if (Utils.dist(b.x, b.y, e.x, e.y) < b.size + e.size * 0.5) {
             e._orbitHitFrame = frameCount;
-            if (e.takeDmg) e.takeDmg(b.damage); else e.hp -= b.damage;
+            _hurt(e, b.damage, 'orbit');
             Particles.spawn(e.x, e.y, CFG.WEAPONS.orbit.color, 6);
             Particles.spawnDebris(e.x, e.y, CFG.WEAPONS.orbit.color, 2);
             if (e.hp <= 0) {
               Particles.spawnExplosion(e.x, e.y, e.size || 20);
-              if (typeof Audio !== 'undefined') Audio.sfx('explode');
+              if (typeof Audio !== 'undefined') Audio.sfx('explode', { x: e.x, size: e.size });
             } else if (typeof Audio !== 'undefined') {
-              Audio.sfx('hit');
+              Audio.sfx('hit', { x: e.x });
             }
             break;
           }
@@ -230,7 +238,7 @@ const Weapons = (() => {
 
     // Projectile bounds
     projectiles = projectiles.filter(p =>
-      p.x > -50 && p.x < W + 50 && p.y > -50 && p.y < H + 50 && !p.dead
+      p.x > -W * 0.1 - 40 && p.x < W * 1.1 + 40 && p.y > -H * 0.1 - 40 && p.y < H * 1.1 + 40 && !p.dead
     );
 
     // Projectile vs enemy collisions
@@ -238,13 +246,16 @@ const Weapons = (() => {
       const proj = projectiles[pi];
       for (let ei = enemies.length - 1; ei >= 0; ei--) {
         const e = enemies[ei];
+        // Mrtvé i už zasažené cíle přeskoč — jinak průraz spálí všechny průchody
+        // na jednom nepříteli a mrtvoly pohlcují střely
+        if (e.hp <= 0 || proj.hitSet?.has(e)) continue;
         if (proj.ring) {
           if (proj.chargeFrames > 0) continue; // no damage during charge-up
           // Ring: hit when projectile radius matches enemy distance (±8px)
           const d = Utils.dist(proj.x, proj.y, e.x, e.y);
-          if (Math.abs(d - proj.radius) < 8 && !proj.hitSet?.has(ei)) {
+          if (Math.abs(d - proj.radius) < 8) {
             proj.hitSet = proj.hitSet || new Set();
-            proj.hitSet.add(ei);
+            proj.hitSet.add(e);
             _applyHit(proj, e, enemies);
           }
         } else {
@@ -254,8 +265,8 @@ const Weapons = (() => {
             // Pierce: projectile passes through if pierceLeft > 0
             if (proj.pierceLeft > 0) {
               proj.pierceLeft--;
-              // Mark this enemy as hit so we don't double-hit on overlap
-              proj._chained = true; // reuse flag to suppress chain recursion
+              proj.hitSet = proj.hitSet || new Set();
+              proj.hitSet.add(e);
             } else {
               proj.dead = true;
               break;
@@ -279,49 +290,64 @@ const Weapons = (() => {
     const damage  = _getStat(id, 'damage');
     const speed   = _getStat(id, 'speed');
     const size    = _getStat(id, 'size');
-    const isDual  = stats[id]?.dual;
+    const isDual  = dualFire;
+    const evo     = _evo(id);
 
     switch (wCfg.pattern) {
       case 'single': {
-        // Shoot toward nearest enemy or straight up
-        const target = _findNearest(px, py, enemies);
-        const angle  = target ? Utils.angleTo(px, py, target.x, target.y) : -Math.PI / 2;
-        _addProj(px, py, Math.cos(angle)*speed, Math.sin(angle)*speed, damage, size, wCfg.color, id);
-        if (isDual) {
-          _addProj(px-10, py, Math.cos(angle)*speed, Math.sin(angle)*speed, damage, size, wCfg.color, id);
-        }
+        // Laser jde tam, kam míří čumák. Do boků a dozadu až s kartou.
+        const fwd = Player.heading - Math.PI / 2, n = (evo ? evo.bolts : 1) + (isDual ? 1 : 0);
+        const volley = (dir, count, dmg) => {
+          const { angle } = _aim(px, py, dir, enemies, speed);
+          // Loď letí skoro jako střela, proto si střela bere její rychlost ve směru výstřelu
+          const v = speed + Math.max(0, Player.vx * Math.cos(angle) + Player.vy * Math.sin(angle));
+          const sx = -Math.sin(angle), sy = Math.cos(angle);
+          for (let i = 0; i < count; i++) {
+            const off  = (i - (count - 1) / 2) * 11;
+            const proj = _addProj(px + sx * off + Math.cos(angle) * 24, py + sy * off + Math.sin(angle) * 24, Math.cos(angle) * v, Math.sin(angle) * v, dmg, size, wCfg.color, id);
+            if (evo) proj.pierceLeft += evo.pierce;
+          }
+        };
+        volley(fwd, n, damage);
+        if (sideGuns) { volley(fwd - Math.PI / 2, 1, damage * 0.8); volley(fwd + Math.PI / 2, 1, damage * 0.8); }
+        if (rearGun) volley(fwd + Math.PI, 1, damage);
         break;
       }
       case 'spread': {
         // SHOTGUN — 5 pellets in randomized cone, varied speed for stagger
-        const target = _findNearest(px, py, enemies);
-        const base   = target ? Utils.angleTo(px, py, target.x, target.y) : -Math.PI / 2;
-        const PELLETS    = 5;
-        const CONE_HALF  = 0.32;       // ~37° total cone
+        const base = _aim(px, py, Player.heading - Math.PI / 2, enemies, speed, 420).angle;
+        const carry = Math.max(0, Player.vx * Math.cos(base) + Player.vy * Math.sin(base));
+        const PELLETS    = evo ? evo.pellets : 5;
+        const CONE_HALF  = evo ? 0.55 : 0.32;   // ~37° / ~63°
         for (let i = 0; i < PELLETS; i++) {
           // Spread pellets: 2 outer + 3 inner with jitter
           const t   = (i / (PELLETS - 1)) * 2 - 1; // -1 → +1
           const jitter = (Math.random() - 0.5) * 0.10;
           const a   = base + t * CONE_HALF + jitter;
-          const sp  = speed * (0.85 + Math.random() * 0.30); // varied bullet speed
-          _addProj(px, py, Math.cos(a)*sp, Math.sin(a)*sp, damage, size, wCfg.color, id);
+          const sp  = speed * (0.85 + Math.random() * 0.30) + carry; // varied bullet speed
+          const pellet = _addProj(px + Math.cos(a) * 24, py + Math.sin(a) * 24, Math.cos(a)*sp, Math.sin(a)*sp, damage, size, wCfg.color, id);
+          if (evo) pellet.burnProc = true;
         }
         break;
       }
       case 'homing': {
         const target = _findNearest(px, py, enemies);
         if (!target) return;
-        const angle = Utils.angleTo(px, py, target.x, target.y);
-        const proj = _addProj(px, py, Math.cos(angle)*speed, Math.sin(angle)*speed, damage, size, wCfg.color, id);
-        proj.homing = true;
-        proj.speed  = speed;   // homing navigace čte proj.speed — bez něj NaN a raketa zmizí
+        const n = evo ? evo.missiles : 1;
+        for (let i = 0; i < n; i++) {
+          const angle = Utils.angleTo(px, py, target.x, target.y) + (i - (n - 1) / 2) * 0.6;
+          const proj = _addProj(px, py, Math.cos(angle)*speed, Math.sin(angle)*speed, damage, size, wCfg.color, id);
+          proj.homing = true;
+          proj.speed  = speed;   // homing navigace čte proj.speed — bez něj NaN a raketa zmizí
+          if (evo) proj.explodeProc = Math.max(proj.explodeProc, evo.aoe);
+        }
         break;
       }
       case 'salvo': {
         // Dávka 4 mini-raket ve vějíři, všechny navádějí
-        const N = 4;
+        const N = evo ? evo.count : 4;
         for (let i = 0; i < N; i++) {
-          const a = -Math.PI / 2 + (i - (N - 1) / 2) * 0.38;
+          const a = Player.heading - Math.PI / 2 + (i - (N - 1) / 2) * (evo ? 0.30 : 0.38);
           const proj = _addProj(px, py, Math.cos(a) * speed, Math.sin(a) * speed, damage, size, wCfg.color, id);
           proj.homing = true;
           proj.speed  = speed;
@@ -330,37 +356,49 @@ const Weapons = (() => {
       }
       case 'tesla': {
         // Instantní výboj na nejbližšího v dosahu
-        const target = _findNearest(px, py, enemies);
-        if (!target || Utils.dist(px, py, target.x, target.y) > (wCfg.range || 260)) return;
-        _applyHit({ damage, color: wCfg.color, weaponId: id, dead: false, ..._procFields() }, target, enemies);
-        beams.push({ x1: px, y1: py, x2: target.x, y2: target.y, ttl: 10, maxTtl: 10, color: wCfg.color, rail: false });
+        const range = _getStat(id, 'range');
+        const hits  = enemies
+          .filter(e => e.hp > 0 && Utils.dist(px, py, e.x, e.y) <= range)
+          .sort((a, b) => Utils.dist(px, py, a.x, a.y) - Utils.dist(px, py, b.x, b.y))
+          .slice(0, evo ? evo.targets : 1);
+        for (const target of hits) {
+          _applyHit({ damage, color: wCfg.color, weaponId: id, dead: false, ..._procFields() }, target, enemies);
+          beams.push({ x1: px, y1: py, x2: target.x, y2: target.y, ttl: 10, maxTtl: 10, color: wCfg.color, rail: false });
+        }
         break;
       }
       case 'rail': {
         // Průrazný paprsek přes celou obrazovku — zasáhne vše na přímce
-        const target = _findNearest(px, py, enemies);
-        const angle  = target ? Utils.angleTo(px, py, target.x, target.y) : -Math.PI / 2;
-        const nx2 = Math.cos(angle), ny2 = Math.sin(angle);
-        for (const e of enemies) {
-          const dx = e.x - px, dy = e.y - py;
-          const t = dx * nx2 + dy * ny2;
-          if (t < 0) continue;                       // jen před hlavní
-          const perp = Math.abs(dx * ny2 - dy * nx2);
-          if (perp < e.size * 0.6 + 8) {
-            _applyHit({ damage, color: wCfg.color, weaponId: id, dead: false, ..._procFields() }, e, enemies);
-          }
-        }
+        const { angle } = _aim(px, py, Player.heading - Math.PI / 2, enemies, 0, 1400);
         const len = Math.max(W, H) * 1.5;
-        beams.push({ x1: px, y1: py, x2: px + nx2 * len, y2: py + ny2 * len, ttl: 14, maxTtl: 14, color: wCfg.color, rail: true });
+        const n   = evo ? evo.beams : 1;
+        for (let i = 0; i < n; i++) {
+          const a   = angle + (i - (n - 1) / 2) * 0.35;
+          const nx2 = Math.cos(a), ny2 = Math.sin(a);
+          for (const e of enemies) {
+            if (e.hp <= 0) continue;
+            const dx = e.x - px, dy = e.y - py;
+            const t = dx * nx2 + dy * ny2;
+            if (t < 0) continue;                       // jen před hlavní
+            const perp = Math.abs(dx * ny2 - dy * nx2);
+            if (perp < e.size * 0.6 + 8) {
+              _applyHit({ damage, color: wCfg.color, weaponId: id, dead: false, ..._procFields() }, e, enemies);
+            }
+          }
+          beams.push({ x1: px, y1: py, x2: px + nx2 * len, y2: py + ny2 * len, ttl: 14, maxTtl: 14, color: wCfg.color, rail: true });
+        }
         break;
       }
       case 'ring': {
         // Ring: short charge-up at player position, then explosive expand
-        const proj = _addProj(px, py, 0, 0, damage, size, wCfg.color, id);
-        proj.ring        = true;
-        proj.radius      = 6;
-        proj.chargeFrames = 22;       // ~0.37s wind-up
-        proj.followPlayer = true;     // sticks to player during charge
+        const n = evo ? evo.waves : 1;
+        for (let i = 0; i < n; i++) {
+          const proj = _addProj(px, py, 0, 0, damage, size, wCfg.color, id);
+          proj.ring         = true;
+          proj.radius       = 6;
+          proj.chargeFrames = 22 + i * 16;  // ~0.37s wind-up, druhá vlna chvíli po první
+          proj.followPlayer = true;         // sticks to player during charge
+        }
         break;
       }
     }
@@ -377,6 +415,12 @@ const Weapons = (() => {
       explodeProc:  explodeProcRadius > 0 ? explodeProcRadius
                   : (typeof Synergies !== 'undefined' && Synergies.has('aoe')) ? 50 : 0,
     };
+  }
+
+  // Jediné místo, kde zbraně ubírají HP — sčítá statistiku poškození
+  function _hurt(target, dmg, weaponId) {
+    dmgDealt[weaponId] = (dmgDealt[weaponId] || 0) + Math.min(dmg, Math.max(0, target.hp));
+    if (target.takeDmg) target.takeDmg(dmg); else target.hp -= dmg;
   }
 
   function _addProj(x, y, vx, vy, damage, size, color, weaponId) {
@@ -397,33 +441,35 @@ const Weapons = (() => {
     const isCrit     = Math.random() < critChance;
     const finalDmg   = isCrit ? Math.round(proj.damage * critMult) : proj.damage;
 
-    if (target.takeDmg) target.takeDmg(finalDmg); else target.hp -= finalDmg;
+    _hurt(target, finalDmg, proj.weaponId);
 
     // ── Audio + FX feedback ──
     const isBoss = target.isBoss === true;
     if (isBoss) {
       // Boss hit handled in Boss.takeDamage — skip generic hit sfx
     } else if (isCrit) {
-      if (typeof Audio !== 'undefined') Audio.sfx('crit');
+      if (typeof Audio !== 'undefined') Audio.sfx('crit', { x: target.x });
       if (typeof Fx !== 'undefined') Fx.critFlash = Math.max(Fx.critFlash, 0.55);
     } else {
-      if (typeof Audio !== 'undefined') Audio.sfx('hit');
+      if (typeof Audio !== 'undefined') Audio.sfx('hit', { x: target.x });
     }
 
     // Crit visual — brighter burst
-    if (isCrit) {
-      Particles.spawn(target.x, target.y, '#ffcc00', 14);
-      Particles.spawnDebris(target.x, target.y, '#ffcc00', 4);
+    if (isBoss) {   // na bossovi jen jiskra v místě zásahu, ať je vidět, co dělá
+      Particles.spawn(proj.x || target.x, proj.y || target.y, proj.color, 3);
+    } else if (isCrit) {
+      Particles.spawn(target.x, target.y, '#f0c24a', 14);
+      Particles.spawnDebris(target.x, target.y, '#f0c24a', 4);
     } else {
       Particles.spawn(target.x, target.y, proj.color, 8);
       Particles.spawnDebris(target.x, target.y, proj.color, 3);
     }
-    if (Particles.spawnDamageNumber) {
-      Particles.spawnDamageNumber(target.x, target.y, finalDmg, isCrit);
+    if (!isBoss || isCrit) {
+      Particles.spawnDamageNumber(target.x + (isBoss ? (Math.random() - 0.5) * target.size * 2 : 0), target.y - (isBoss ? target.size : 0), finalDmg, isCrit);
     }
     if (target.hp <= 0) {
       Particles.spawnExplosion(target.x, target.y, target.size || 20);
-      if (!isBoss && typeof Audio !== 'undefined') Audio.sfx('explode');
+      if (!isBoss && typeof Audio !== 'undefined') Audio.sfx('explode', { x: target.x, size: target.size });
     }
 
     // ── Burn DoT — mark enemy for burn ──
@@ -435,20 +481,20 @@ const Weapons = (() => {
     // ── AoE explosion ──
     if (proj.explodeProc > 0) {
       const aoeR = proj.explodeProc;
-      Particles.spawnExplosion(target.x, target.y, aoeR * 0.7);
+      if (!isBoss) Particles.spawnExplosion(target.x, target.y, aoeR * 0.7);
       for (const other of allEnemies) {
         if (other === target || other.hp <= 0) continue;
         if (Utils.dist(target.x, target.y, other.x, other.y) < aoeR) {
           const aoeDmg = Math.max(1, Math.round(finalDmg * 0.5));
-          if (other.takeDmg) other.takeDmg(aoeDmg); else other.hp -= aoeDmg;
-          Particles.spawn(other.x, other.y, '#ff8800', 6);
+          _hurt(other, aoeDmg, proj.weaponId);
+          Particles.spawn(other.x, other.y, '#f0953c', 6);
           if (other.hp <= 0) Particles.spawnExplosion(other.x, other.y, other.size || 20);
         }
       }
     }
 
     // ── Chain effect — bounce to 2 nearby enemies ──
-    if (proj.chainProc > 0 && !proj._chained) {
+    if (proj.chainProc > 0) {
       // thunderCrit: chain shots use 2× crit chance
       const effectiveChance = (typeof Synergies !== 'undefined' && Synergies.has('thunderCrit'))
         ? Math.min(proj.chainProc * 2, 1)
@@ -463,13 +509,12 @@ const Weapons = (() => {
           .slice(0, 2);
         nearby.forEach(chainTarget => {
           const chainDmg = Math.max(1, Math.round(finalDmg * 0.5));
-          if (chainTarget.takeDmg) chainTarget.takeDmg(chainDmg);
-          else chainTarget.hp -= chainDmg;
-          Particles.spawn(chainTarget.x, chainTarget.y, '#44aaff', 8);
+          _hurt(chainTarget, chainDmg, proj.weaponId);
+          Particles.spawn(chainTarget.x, chainTarget.y, '#6db7d8', 8);
           // Visual arc between hit point and chain target
           const mx = (target.x + chainTarget.x) / 2;
           const my = (target.y + chainTarget.y) / 2;
-          Particles.spawn(mx, my, '#44aaff', 4);
+          Particles.spawn(mx, my, '#6db7d8', 4);
           if (chainTarget.hp <= 0) {
             Particles.spawnExplosion(chainTarget.x, chainTarget.y, chainTarget.size || 20);
           }
@@ -478,9 +523,33 @@ const Weapons = (() => {
     }
   }
 
+  // Míření čumákem s malou pomocí: cíl do ±17° od směru si střela dorovná
+  // a počítá s jeho pohybem. Dál už musí loď natočit hráč.
+  function _aim(px, py, dir, enemies, speed, range = 640) {
+    let best = null, score = Infinity;
+    for (const e of enemies) {
+      if (e.hp <= 0) continue;
+      const dx = e.x - px, dy = e.y - py, d = Math.hypot(dx, dy);
+      if (d > range + (e.size || 0)) continue;
+      const lead = speed ? d / speed : 0, a = Math.atan2(dy + (e.vy || 0) * lead, dx + (e.vx || 0) * lead);
+      const off = Math.abs(Math.atan2(Math.sin(a - dir), Math.cos(a - dir)));
+      if (off > 0.3 + Math.atan2((e.size || 0) * 0.7, d)) continue;
+      const sc = off * 500 + d;
+      if (sc < score) { score = sc; best = { target: e, angle: a }; }
+    }
+    return best || { target: null, angle: dir };
+  }
+
+  function shift(dx, dy) {
+    projectiles.forEach(p => { p.x -= dx; p.y -= dy; });
+    beams.forEach(b => { b.x1 -= dx; b.x2 -= dx; b.y1 -= dy; b.y2 -= dy; });
+    orbitBalls.forEach(b => { if (b.x !== undefined) { b.x -= dx; b.y -= dy; } });
+  }
+
   function _findNearest(x, y, enemies) {
     let best = null, bestDist = Infinity;
     for (const e of enemies) {
+      if (e.hp <= 0) continue;
       const d = Utils.dist(x, y, e.x, e.y);
       if (d < bestDist) { bestDist = d; best = e; }
     }
@@ -532,48 +601,40 @@ const Weapons = (() => {
     // Orbit balls
     orbitBalls.forEach(b => {
       if (b.x === undefined) return;
+      ctx.globalAlpha = 0.6;
       ctx.shadowColor = b.color;
-      ctx.shadowBlur = 15;
+      ctx.shadowBlur = 6;
       ctx.fillStyle = b.color;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, b.size * 0.8, 0, Math.PI * 2);
       ctx.fill();
-      ctx.shadowBlur = 0;
+      ctx.shadowBlur = 0; ctx.globalAlpha = 1;
     });
 
-    // Projectiles
+    // Projectiles — při husté palbě tenčí a slabší, ať nezakryjí cizí střely
+    const busy = Utils.clamp((projectiles.length - 14) / 50, 0, 1), thin = 1 - busy * 0.35, dim = 0.92 - busy * 0.34;
     projectiles.forEach(proj => {
       if (proj.ring) {
         if (proj.chargeFrames > 0) {
-          // Charge-up: pulsing inner ring + bright core glow
-          const t  = 1 - proj.chargeFrames / 22;
-          const r  = 8 + t * 14 + Math.sin((proj.chargePulse || 0)) * 3;
-          const a  = 0.5 + 0.5 * Math.sin((proj.chargePulse || 0));
-          ctx.shadowColor = proj.color;
-          ctx.shadowBlur  = 22;
-          // Core glow
-          const cg = ctx.createRadialGradient(proj.x, proj.y, 0, proj.x, proj.y, r * 2);
-          cg.addColorStop(0,   proj.color + 'cc');
-          cg.addColorStop(0.6, proj.color + '44');
-          cg.addColorStop(1,   'rgba(0,0,0,0)');
-          ctx.fillStyle = cg;
-          ctx.beginPath(); ctx.arc(proj.x, proj.y, r * 2, 0, Math.PI * 2); ctx.fill();
-          // Charging ring
-          ctx.strokeStyle = proj.color + Math.floor(a * 255).toString(16).padStart(2,'0');
-          ctx.lineWidth   = 2 + t * 2;
-          ctx.beginPath(); ctx.arc(proj.x, proj.y, r, 0, Math.PI * 2); ctx.stroke();
+          // Nabíjení: tenký kruh se stahuje kolem lodi, přes ni se nic nekreslí
+          const t = Utils.clamp(1 - proj.chargeFrames / 22, 0, 1);
+          ctx.strokeStyle = proj.color + Math.floor(40 + t * 110).toString(16).padStart(2, '0');
+          ctx.lineWidth   = 2;
+          ctx.beginPath(); ctx.arc(proj.x, proj.y, 74 - t * 22, 0, Math.PI * 2); ctx.stroke();
           ctx.shadowBlur = 0;
         } else {
+          // Vlna slábne, jak se rozbíhá, ať nezakryje celou obrazovku
+          ctx.save(); ctx.globalAlpha = Utils.clamp(0.75 - proj.radius / 520, 0.1, 0.7);
           ctx.strokeStyle = proj.color + 'cc';
-          ctx.lineWidth   = 4;
+          ctx.lineWidth   = 3;
           ctx.shadowColor = proj.color;
           ctx.shadowBlur  = 16;
           ctx.beginPath(); ctx.arc(proj.x, proj.y, proj.radius, 0, Math.PI * 2); ctx.stroke();
           // Inner trail ring
           ctx.strokeStyle = proj.color + '44';
           ctx.lineWidth   = 2;
-          ctx.beginPath(); ctx.arc(proj.x, proj.y, proj.radius - 6, 0, Math.PI * 2); ctx.stroke();
-          ctx.shadowBlur = 0;
+          ctx.beginPath(); ctx.arc(proj.x, proj.y, Math.max(1, proj.radius - 6), 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
         }
       } else {
         // Elongated laser bolt
@@ -581,41 +642,42 @@ const Weapons = (() => {
         const nx    = proj.vx / speed, ny = proj.vy / speed;
         const boltLen = proj.size * 5 + speed * 1.8;
 
-        // Glow trail
-        const grad = ctx.createLinearGradient(
-          proj.x - nx * boltLen, proj.y - ny * boltLen,
-          proj.x + nx * proj.size, proj.y + ny * proj.size
-        );
-        grad.addColorStop(0,   'rgba(0,0,0,0)');
-        grad.addColorStop(0.4, proj.color + '55');
-        grad.addColorStop(1,   proj.color + 'ff');
-        ctx.strokeStyle = grad;
-        ctx.lineWidth   = proj.size * 1.8;
+        // Těsně u lodi jsou vlastní střely slabé, ať nezakryjí její tvar
+        const near = Utils.clamp((Utils.dist(proj.x, proj.y, Player.x, Player.y) - 45) / 90, 0.15, 1);
+        ctx.globalAlpha = dim * near;
+        // Dvě vrstvy stopy + záře ze spritu místo gradientu a shadowBlur na střelu
         ctx.lineCap     = 'round';
-        ctx.shadowColor = proj.color;
-        ctx.shadowBlur  = 14;
+        ctx.strokeStyle = proj.color + '44';
+        ctx.lineWidth   = proj.size * 1.7 * thin;
         ctx.beginPath();
         ctx.moveTo(proj.x - nx * boltLen, proj.y - ny * boltLen);
         ctx.lineTo(proj.x, proj.y);
         ctx.stroke();
+        ctx.strokeStyle = proj.color;
+        ctx.lineWidth   = proj.size * 1.2 * thin;
+        ctx.beginPath();
+        ctx.moveTo(proj.x - nx * boltLen * 0.55, proj.y - ny * boltLen * 0.55);
+        ctx.lineTo(proj.x, proj.y);
+        ctx.stroke();
+        Glow.draw(ctx, proj.x, proj.y, proj.size * 3.6 * thin, proj.color, 0.6 * near);
 
         // Bright core
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth   = proj.size * 0.7;
-        ctx.shadowBlur  = 6;
+        ctx.strokeStyle = '#eafcff';
+        ctx.lineWidth   = proj.size * 0.6 * thin;
         ctx.beginPath();
         ctx.moveTo(proj.x - nx * boltLen * 0.4, proj.y - ny * boltLen * 0.4);
         ctx.lineTo(proj.x, proj.y);
         ctx.stroke();
 
-        ctx.shadowBlur = 0; ctx.lineCap = 'butt';
+        ctx.lineCap = 'butt';
+        ctx.globalAlpha = 1;
       }
     });
   }
 
   // Cooldown lišty těžkých zbraní (railgun/salva/prsten) = jejich "nabíjení".
   // Základní zbraně střílejí nonstop, ty se tu nezobrazují.
-  const HEAVY = { rail: '#aaffee', salvo: '#ff6644', ring: '#ff44ff' };
+  const HEAVY = { rail: '#d8f6f4', salvo: '#9cccf2', ring: '#86e6d6' };
 
   function drawMagHUD(ctx, W, H, frameCount) {
     const heavies = equipped.filter(id => HEAVY[id]);
@@ -627,18 +689,18 @@ const Weapons = (() => {
     const y = H - 70;
 
     heavies.forEach(id => {
-      const baseRate = Math.max(3, Math.round(_getStat(id, 'fireRate') * fireRateMult));
+      const baseRate = _getStat(id, 'fireRate');
       const cd  = fireCooldowns[id] || 0;
       const pct = baseRate > 0 ? 1 - cd / baseRate : 1;   // 1 = připraveno
       const col = HEAVY[id];
       const ready = cd <= 0;
 
-      ctx.font      = '8px Orbitron, monospace';
-      ctx.fillStyle = ready ? col + 'cc' : '#ffffff33';
+      ctx.font      = `700 12px ${Utils.WORD}`;
+      ctx.fillStyle = ready ? '#efe6d6' : 'rgba(239,230,214,0.5)';
       ctx.textAlign = 'center';
       ctx.fillText((CFG.WEAPONS[id]?.name || id).split(' ')[0], x + barW / 2, y - 5);
 
-      ctx.fillStyle = '#1a1a2e';
+      ctx.fillStyle = '#2e3238';
       ctx.fillRect(x, y, barW, barH);
       ctx.fillStyle = col;
       if (ready) { ctx.shadowColor = col; ctx.shadowBlur = 8; }
@@ -653,10 +715,15 @@ const Weapons = (() => {
 
   return {
     reset, unlockWeapon, applyUpgrade, update, draw, drawMagHUD, clearProjectiles,
+    shift, get aimed() { return aimed; },
     get equipped()   { return equipped; },
     get levels()     { return weaponLevels; },
-    get dualFire()   { return !!(stats.basic && stats.basic.dual); },
+    get dualFire()   { return dualFire; },
+    get dmgDealt()   { return dmgDealt; },
+    getStat: _getStat,
+    isEvolved(id)    { return weaponLevels[id] === 4; },
     get orbitBalls() { return orbitBalls; },
+    get projectiles() { return projectiles; },
     get fireRateMult() { return fireRateMult; },
   };
 })();

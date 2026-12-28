@@ -3,6 +3,7 @@
 const Player = (() => {
   const p = CFG.PLAYER;
   let x, y, vx, vy, invincible, trail;
+  let heading = 0;   // kam míří čumák: 0 = nahoru, po směru hodin
 
   // Persistent stats (carried between rounds via upgrades)
   let stats = {
@@ -17,17 +18,17 @@ const Player = (() => {
 
   function reset(W, H) {
     x = W / 2;
-    y = H * 0.75;
-    vx = 0; vy = 0;
+    y = H * 0.5;
+    vx = 0; vy = 0; heading = 0;
     invincible = p.INVINCIBLE_START;
     trail = [];
   }
 
   // Ship visual config — matches onboarding definitions
   const SHIP_CFG = {
-    scout:   { color: '#00ffc8', sw: 1.0,  sh: 1.15, noseH: 1.15 },
-    fighter: { color: '#ff8c00', sw: 1.0,  sh: 1.0,  noseH: 1.0  },
-    tank:    { color: '#ff3355', sw: 1.25, sh: 0.85, noseH: 0.75  },
+    scout:   { color: '#5cd6c0', sw: 1.0,  sh: 1.15, noseH: 1.15 },
+    fighter: { color: '#4aaee6', sw: 1.0,  sh: 1.0,  noseH: 1.0  },
+    tank:    { color: '#7fdcae', sw: 1.25, sh: 0.85, noseH: 0.75  },
   };
 
   function applyHangarBonus(id, level) {
@@ -43,14 +44,17 @@ const Player = (() => {
   function resetStats() {
     // Base stats
     stats = { speed: p.SPEED, lives: 3, scoreMult: 1, permMagnet: false, dualFire: false, ship: 'fighter',
-              scavengerLevel: 0, warheadBonus: 0, critChance: 0.05 };
+              scavengerLevel: 0, warheadBonus: 0, critChance: 0.05, pickupRange: CFG.XP.PICKUP_RANGE };
 
     // Apply ship selection from onboarding
     const vr = Utils.loadJSON('vr_player', {});
     stats.ship = vr.ship || 'fighter';
-    if (vr.ship === 'scout')   { stats.speed *= 1.35; stats.lives = 3; }
-    if (vr.ship === 'fighter') { stats.speed *= 1.0;  stats.lives = 3; }
-    if (vr.ship === 'tank')    { stats.speed *= 0.7; stats.lives = 5; }
+    if (vr.ship === 'scout')   { stats.speed *= 1.35; stats.lives = 4; }
+    if (vr.ship === 'fighter') { stats.speed *= 1.0;  stats.lives = 4; }
+    if (vr.ship === 'tank')    { stats.speed *= 0.75; stats.lives = 6; }
+
+    // Telefon: úzká plocha odpouští míň, proto jeden život navíc
+    if (window.innerWidth < 560) stats.lives += 1;
 
     // Apply mode
     if (vr.mode === 'hardcore') stats.lives = 1;
@@ -60,12 +64,13 @@ const Player = (() => {
 
   function applyUpgrade(card) {
     switch (card.stat) {
+      case 'pickupRange': stats.pickupRange *= (1 + card.value); break;
       case 'shipSpeed':  stats.speed    *= (1 + card.value); break;
       case 'lives':      stats.lives    += card.value; stats.maxLives += card.value; break;
       case 'scoreMult':  stats.scoreMult += card.value; break;
       case 'permMagnet': stats.permMagnet = true; break;
       case 'dualFire':   stats.dualFire  = true; break;
-      case 'overdrive':  stats.speed *= 1.3; break;
+      case 'overdrive':  stats.speed *= 1.2; break;
       case 'critChance': stats.critChance = Math.min((stats.critChance || 0.05) + card.value, 0.80); break;
     }
   }
@@ -86,16 +91,19 @@ const Player = (() => {
     x += vx;
     y += vy;
 
-    x = Utils.clamp(x, p.W, W - p.W);
-    // Keep player above the bottom HUD zone (powerup icons 48px + bar 52px + gap)
-    y = Utils.clamp(y, p.H + 80, H - p.H - 120);
+    // Vesmír nemá okraj: loď letí kam chce, svět se pod ní posouvá (viz _followShip v game.js)
+    if (Math.hypot(moveVec.x, moveVec.y) > 0.2) {
+      let d = Math.atan2(moveVec.y, moveVec.x) + Math.PI / 2 - heading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      heading += Utils.clamp(d * 0.24, -0.2, 0.2);
+    }
 
     if (invincible > 0) invincible--;
 
     // Trail
-    const trailColor = activePU.speed > 0 ? '#00ff88'
-                     : activePU.shield > 0 ? '#00aaff'
-                     : '#00ffc8';
+    const trailColor = activePU.speed > 0 ? '#7fcf9a'
+                     : activePU.shield > 0 ? '#4aa6c9'
+                     : '#5cd6c0';
     trail.push({ x, y, life: 1, color: trailColor });
     const maxLen = activePU.speed > 0 ? p.TRAIL_LEN_BOOST : p.TRAIL_LEN;
     if (trail.length > maxLen) trail.shift();
@@ -125,7 +133,7 @@ const Player = (() => {
         grad.addColorStop(1, 'rgba(0,40,180,0)');
       }
       ctx.fillStyle   = grad;
-      ctx.shadowColor = isBoosting ? '#00ff88' : '#00ffc8';
+      ctx.shadowColor = isBoosting ? '#7fcf9a' : '#5cd6c0';
       ctx.shadowBlur  = isBoosting ? 24 : 14;
       ctx.beginPath();
       ctx.moveTo(px+port.ox - port.w, py+port.oy);
@@ -138,10 +146,11 @@ const Player = (() => {
   }
 
   function draw(ctx, frameCount, activePU) {
+    if (GFX.on) return;   // loď, plameny i štít kreslí 3D vrstva
     const cfg       = SHIP_CFG[stats.ship] || SHIP_CFG.fighter;
     const baseColor = cfg.color;
-    const shipColor = activePU.speed  > 0 ? '#00ff88'
-                    : activePU.shield > 0 ? '#00aaff'
+    const shipColor = activePU.speed  > 0 ? '#7fcf9a'
+                    : activePU.shield > 0 ? '#4aa6c9'
                     : baseColor;
     const pw = p.W * cfg.sw;
     const ph = p.H * cfg.sh;
@@ -157,7 +166,7 @@ const Player = (() => {
       ctx.shadowBlur  = 8;
       const s = (3 + frac * 4) * t.life;
       ctx.beginPath();
-      ctx.arc(t.x, t.y + ph * 0.5, s, 0, Math.PI * 2);
+      ctx.arc(t.x, t.y, s, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -167,6 +176,8 @@ const Player = (() => {
     if (blink) return;
 
     const isBoosting = activePU.speed > 0;
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(heading); ctx.translate(-x, -y);
 
     _drawEngines(ctx, x, y, shipColor, isBoosting, frameCount, pw, ph);
 
@@ -184,7 +195,7 @@ const Player = (() => {
     ctx.shadowBlur  = 22;
 
     // ── Outer wing panels ──
-    ctx.fillStyle = '#0a1a2a';
+    ctx.fillStyle = '#b9b3a4';
     ctx.strokeStyle = shipColor + '88';
     ctx.lineWidth = 1;
     // Left outer wing
@@ -205,7 +216,7 @@ const Player = (() => {
     ctx.fill(); ctx.stroke();
 
     // ── Main hull body ──
-    ctx.fillStyle = '#0d2035';
+    ctx.fillStyle = '#d8d1c1';
     ctx.strokeStyle = shipColor;
     ctx.lineWidth = 1.5;
     ctx.shadowBlur = 22;
@@ -239,7 +250,7 @@ const Player = (() => {
     ctx.fill();
 
     // ── Engine pods ──
-    ctx.fillStyle = '#081828';
+    ctx.fillStyle = '#efe6d6';
     ctx.strokeStyle = shipColor + 'aa';
     ctx.lineWidth = 1;
     // Left pod
@@ -291,12 +302,13 @@ const Player = (() => {
     // ── Wing-tip lights ──
     const blinkLight = Math.floor(frameCount / 18) % 2;
     ctx.shadowBlur = 12;
-    ctx.fillStyle  = blinkLight ? '#ff4455' : '#ff334455';
+    ctx.fillStyle  = blinkLight ? '#e2604c' : '#e2604c55';
     ctx.beginPath(); ctx.arc(-pw * 1.3, ph * 0.44, 2.8, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle  = blinkLight ? '#44ff88' : '#33ff5533';
     ctx.beginPath(); ctx.arc( pw * 1.3, ph * 0.44, 2.8, 0, Math.PI * 2); ctx.fill();
 
     ctx.shadowBlur = 0;
+    ctx.restore();
     ctx.restore();
 
     // Shield bubble and magnet handled below
@@ -306,7 +318,7 @@ const Player = (() => {
       const shieldAlpha = activePU.shield < 120 ? (activePU.shield / 120) * 0.3 : 0.3;
       ctx.strokeStyle = `rgba(0, 170, 255, ${shieldAlpha * shieldPulse + 0.1})`;
       ctx.lineWidth = 2;
-      ctx.shadowColor = '#00aaff';
+      ctx.shadowColor = '#4aa6c9';
       ctx.shadowBlur = 15;
       ctx.beginPath();
       ctx.arc(x, y, 32 + shieldPulse * 4, 0, Math.PI * 2);
@@ -339,7 +351,7 @@ const Player = (() => {
       const filled = i < stats.lives;
       const fading = filled && i === 0 && invincible > 0;
       ctx.globalAlpha = fading ? 0.25 : filled ? 1 : 0.30;
-      ctx.fillStyle   = filled ? '#ff3355' : '#552233';
+      ctx.fillStyle   = filled ? '#e2604c' : '#552233';
       ctx.shadowColor = '#ff2244';
       ctx.shadowBlur  = filled && !fading ? 14 : 0;
       ctx.font        = `${sz}px sans-serif`;
@@ -350,9 +362,15 @@ const Player = (() => {
     ctx.shadowBlur  = 0;
   }
 
+  function shift(dx, dy) { x -= dx; y -= dy; trail.forEach(t => { t.x -= dx; t.y -= dy; }); }
+
   return {
+    shift, get heading() { return heading; },
     get x() { return x; },
     get y() { return y; },
+    get vx() { return vx; },
+    get vy() { return vy; },
+    get ship() { return stats.ship; },
     get w() { return p.W; },
     get h() { return p.H; },
     get invincible() { return invincible; },
@@ -363,6 +381,7 @@ const Player = (() => {
     get dualFire() { return stats.dualFire; },
     get scavengerLevel() { return stats.scavengerLevel || 0; },
     get warheadBonus()   { return stats.warheadBonus || 0; },
+    get pickupRange()    { return stats.pickupRange || CFG.XP.PICKUP_RANGE; },
     get critChance()     { return stats.critChance || 0.05; },
 
     set invincible(v) { invincible = v; },

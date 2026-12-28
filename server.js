@@ -13,15 +13,28 @@ const mime = {
   '.png':  'image/png',
   '.jpg':  'image/jpeg',
   '.ico':  'image/x-icon',
+  '.mp3':  'audio/mpeg',
 };
 
+const ROOT = __dirname;
+
 function handler(req, res) {
-  let filePath = '.' + decodeURIComponent(req.url.split('?')[0]);
-  if (filePath === './') filePath = './index.html';
+  let rel;
+  try { rel = decodeURIComponent(req.url.split('?')[0]); }
+  catch (e) { res.writeHead(400); res.end('Bad request'); return; }
+  if (rel === '/') rel = '/index.html';
+
+  // Jen soubory uvnitř hry: žádné ../, skryté složky ani TLS klíč
+  const filePath = path.join(ROOT, rel);
+  const inside   = path.relative(ROOT, filePath);
+  if (inside.startsWith('..') || path.isAbsolute(inside)
+      || inside.split(path.sep).some(p => p.startsWith('.')) || /\.(key|pem)$/i.test(inside)) {
+    res.writeHead(404); res.end('Not found'); return;
+  }
 
   const ext = path.extname(filePath);
   fs.readFile(filePath, (err, data) => {
-    if (err) { res.writeHead(404); res.end('Not found: ' + filePath); return; }
+    if (err) { res.writeHead(404); res.end('Not found'); return; }
     res.writeHead(200, { 'Content-Type': mime[ext] || 'text/plain', 'Cache-Control': 'no-store' });
     res.end(data);
   });

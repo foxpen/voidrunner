@@ -33,16 +33,19 @@ let crystalsThisRun = 0;
 let killsThisRun = 0;
 
 // ─── XP / LEVEL-UP (Vampire Survivors smyčka) ──────────────────────────────
-// Killy dávají XP → lišta → level-up → výběr 1 ze 3 karet přímo v akci.
+// Z killů padají XP orby → sebrat → lišta → level-up → výběr 1 ze 3 karet přímo v akci.
 let xp          = 0;
 let xpLevel     = 1;
-let xpToNext    = 8;
+let xpToNext    = 0;
 let pendingLevelUps = 0;
-function _xpThreshold(level) { return 8 + level * 6; }   // 14, 20, 26, … roste s úrovní
+let pendingChests   = 0;
+function _xpThreshold(level) {   // na telefonu je méně nepřátel, tedy i méně XP
+  return Math.round((CFG.XP.BASE + level * CFG.XP.PER_LEVEL + level * level * CFG.XP.PER_SQ) * (W < 560 ? 0.5 : 1));
+}
 
-// Aplikace karty (stejně jako Rounds._applyCard — Synergie řeší Upgrades._pickCard)
+// Aplikace karty (Synergie řeší Upgrades._pickCard)
 function applyUpgradeCard(card) {
-  if (card.type === 'weapon') {
+  if (card.type === 'weapon' || card.type === 'evolution') {
     Weapons.applyUpgrade(card);
   } else {
     Player.applyUpgrade(card);
@@ -57,7 +60,7 @@ let frameCount = 0;
 // Active power-up timers (frames)
 let activePU = { shield: 0, slow: 0, speed: 0, magnet: 0, double: 0, emp: 0 };
 let empFlash = 0;
-let screenFlash = { a: 0, r: 255, g: 51, b: 85 };
+let screenFlash = { a: 0, r: 226, g: 96, b: 76 };
 
 // Combo system
 let comboCount = 0;
@@ -65,10 +68,14 @@ let comboTimer = 0;   // frames before combo expires
 function comboMult(c) { return c >= 20 ? 3 : c >= 10 ? 2 : c >= 5 ? 1.5 : 1; }
 
 // Round target tracking
-let roundScoreStart = 0;
+let roundKillStart = 0;
 let roundTargetHit  = false;
 let lastRoundsPhase = '';
 let _bossDefeatedHandled = false;
+let hitThisRound  = false;   // synergie REGENERACE
+let eliteSpawned  = false;
+let runFrames     = 0;       // jen skutečně hrané framy
+let deadFrames    = 0;       // framy od konce runu — krátká pojistka proti restartu
 
 // Warp transition
 let warpFlash = 0;
@@ -115,15 +122,16 @@ function startGame() {
   shakeTime = 0; slowmo = 0;
   activePU = { shield: 0, slow: 0, speed: 0, magnet: 0, double: 0, emp: 0 };
   empFlash = 0;
-  screenFlash = { a: 0, r: 255, g: 51, b: 85 };
+  screenFlash = { a: 0, r: 226, g: 96, b: 76 };
   comboCount = 0; comboTimer = 0;
-  roundScoreStart = 0; roundTargetHit = false; lastRoundsPhase = '';
+  roundKillStart = 0; roundTargetHit = false; lastRoundsPhase = '';
   _bossDefeatedHandled = false;
+  pendingChests = 0; hitThisRound = false; eliteSpawned = false; runFrames = 0; deadFrames = 0;
   warpFlash = 0;
   // (no credits to reset)
 
   Player.resetStats();
-  Player.reset(W, H);
+  Player.reset(W, H); _follow.vx = _follow.vy = 0;
   Weapons.reset();
   if (typeof Ultimate !== 'undefined') Ultimate.reset();
   Hangar.applyBonuses();   // after resetStats + Weapons.reset — so bonuses stick
@@ -156,25 +164,26 @@ function takeDamage() {
     activePU.shield = 0;
     Player.invincible = 60;
     shakeTime = 10; shakeIntensity = 6;
-    Particles.spawn(Player.x, Player.y, '#00aaff', 25);
-    UI.showNotify('ŠTÍT ABSORBOVAL NÁRAZ', '#00aaff');
+    Particles.spawn(Player.x, Player.y, '#4aa6c9', 25);
+    UI.showNotify('ŠTÍT ABSORBOVAL NÁRAZ', '#4aa6c9');
     screenFlash = { a: 0.18, r: 0, g: 170, b: 255 };
     Audio.sfx('shieldDown');
     return;
   }
 
   Player.lives -= 1;
+  hitThisRound = true;
   comboCount = 0; comboTimer = 0;
   Fx.damagePulse = 1;
 
   if (Player.lives <= 0) {
     die();
   } else {
-    Player.invincible = 90;
+    Player.invincible = 130;
     shakeTime = 15; shakeIntensity = 8;
-    Particles.spawn(Player.x, Player.y, '#ff3355', 20);
-    UI.showNotify(`♥ ŽIVOTY: ${Player.lives}`, '#ff3355');
-    screenFlash = { a: 0.22, r: 255, g: 30, b: 50 };
+    Particles.spawn(Player.x, Player.y, '#e2604c', 20);
+    UI.showNotify(`♥ ŽIVOTY: ${Player.lives}`, '#e2604c');
+    screenFlash = { a: 0.22, r: 226, g: 96, b: 76 };
     Audio.sfx('hit');
   }
 }
@@ -198,27 +207,40 @@ function saveRunResults() {
 function die() {
   state = STATE.DEAD;
   Audio.sfx('death');
-  setTimeout(() => Audio.stopMusic(), 800);
-  Particles.spawn(Player.x, Player.y, '#ff3355', 50);
-  Particles.spawn(Player.x, Player.y, '#00ffc8', 30);
+  setTimeout(() => { if (state === STATE.DEAD) Audio.stopMusic(); }, 800);
+  Particles.spawn(Player.x, Player.y, '#e2604c', 50);
+  Particles.spawn(Player.x, Player.y, '#5cd6c0', 30);
   shakeTime = 30; shakeIntensity = 12; slowmo = 20;
 
+  _finishRun(false);
+}
+
+function _finishRun(won) {
   const isNew = saveRunResults();
-  UI.showGameOver(score, highScore, pickupsCollected, isNew, crystalsThisRun);
+  UI.showGameOver({
+    score, highScore, isNew, won, crystals: crystalsThisRun, kills: killsThisRun,
+    level: xpLevel, round: Rounds.current, frames: runFrames, damage: Weapons.dmgDealt,
+  });
+}
+
+function _fireNova() {
+  if (!Ultimate.fire(Player.x, Player.y)) return;
+  shakeTime = 18; shakeIntensity = 9;
+  screenFlash = { a: 0.25, r: 92, g: 214, b: 192 };
 }
 
 // ─── UPDATE ────────────────────────────────────────────────────────────────
 function update() {
   frameCount++;
 
-  // If upgrade screen is showing — tick upgrades; also tick narrative if transitioning
+  // If upgrade screen is showing — tick upgrades
   if (Upgrades.showing) {
     Upgrades.update();
-    if (typeof Narrative !== 'undefined' && Narrative.active) Narrative.tick();
     return;
   }
 
   if (state !== STATE.PLAYING) {
+    if (state === STATE.DEAD) deadFrames++;
     Particles.update(state, frameCount, W, H, 1, false);
     return;
   }
@@ -233,35 +255,37 @@ function update() {
   // ── Round phase transitions ──
   const _curPhase = Rounds.phase;
   if (_curPhase === 'PLAYING' && lastRoundsPhase !== 'PLAYING') {
-    roundScoreStart = score;
+    roundKillStart = killsThisRun;
     roundTargetHit  = false;
+    hitThisRound    = false;
+    eliteSpawned    = false;
   }
+  if (_curPhase === 'BOSS' && lastRoundsPhase !== 'BOSS') _bossDefeatedHandled = false;
+  if (_curPhase === 'PLAYING' || _curPhase === 'BOSS') runFrames++;
   if (_curPhase === 'INTERMISSION' && lastRoundsPhase === 'PLAYING') {
     warpFlash = 50;
     // Regen synergy: restore 1 HP if survived round without taking damage
     if (typeof Synergies !== 'undefined' && Synergies.has('regen')) {
-      if (Player.invincible <= 0) { // rough proxy: not currently recovering from hit
-        Player.lives = Math.min(Player.lives + 1, 5);
-        UI.showNotify('💙 REGENERACE +1 HP', '#44aaff');
+      if (!hitThisRound && Player.lives < Math.max(5, Player.maxLives)) {
+        Player.lives += 1;
+        UI.showNotify('💙 REGENERACE +1 HP', '#6db7d8');
       }
     }
   }
   lastRoundsPhase = _curPhase;
 
-  // ── Round score target — early advance ──
-  if (_curPhase === 'PLAYING' && !roundTargetHit) {
-    const target = Rounds.getScoreTarget();
-    if (target > 0 && (score - roundScoreStart) >= target) {
-      roundTargetHit = true;
-      score += 500;
-      UI.showNotify('🎯 CÍLE DOSAŽENO! +500', '#00ff88');
-      Rounds.forceEndRound();
-    }
+  // ── Bonusový úkol kola: sestřely → krystaly (kolo běží dál) ──
+  if (_curPhase === 'PLAYING' && !roundTargetHit && killsThisRun - roundKillStart >= Rounds.getKillGoal()) {
+    roundTargetHit = true;
+    score += 500;
+    crystalsThisRun += CFG.BALANCE.GOAL_CRYSTALS;
+    UI.showNotify(`ÚKOL SPLNĚN: +${CFG.BALANCE.GOAL_CRYSTALS} KRYSTALŮ`, '#7fcf9a');
+    Audio.sfx('round');
   }
 
   // Music intensity — higher near boss
-  const intensity = (Rounds.current - 1) / 9;
-  if (frameCount % 300 === 0) Audio.setIntensity(Rounds.isBossRound() ? 1 : intensity);
+  const intensity = Math.min(0.9, (Rounds.current - 1) / 9)   /* 1 = jen boss */;
+  if (frameCount % 60 === 0) Audio.setIntensity(Rounds.isBossRound() ? 1 : intensity);
 
   // Power-up timers
   for (const key of Object.keys(activePU)) {
@@ -270,43 +294,55 @@ function update() {
 
   // FX decay + auto-tracked aura/tint values
   Fx.decay();
+  if (frameCount % 30 === 0 && Audio.setDanger) Audio.setDanger(Player.lives <= 1);
   Fx.shieldAura  = activePU.shield > 0 ? Math.min(1, activePU.shield / 90) : 0;
   Fx.slowmoTint  = activePU.slow   > 0 ? Math.min(1, activePU.slow   / 90) : 0;
 
   // Input → player
   const move = Input.getMove();
   Player.update(W, H, move, activePU);
+  _followShip();
 
   // Spawn enemies — stálé kapání + vlny nájezdů (s FPS stropem)
   if (Rounds.shouldSpawnEnemies()) {
     const cap = CFG.MAX_ENEMIES || 70;
-    const spawnRate = Math.max(6, Rounds.getSpawnRate() - score * 0.01);
+    // Menší plocha = řidší vlny, jinak by na telefonu nebylo kam uhnout
+    const room = Utils.clamp(Math.sqrt(W * H / 1024000) * (W < 560 ? 0.85 : 1), 0.45, 1);
+    const spawnRate = Rounds.getSpawnRate() / room;
     if (frameCount % Math.floor(spawnRate) === 0 && Enemies.list.length < cap) {
       Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), activePU.slow > 0);
     }
     // Vlna každých ~5s: obstacleCount nepřátel naráz — masakr ve špičkách
     if (frameCount > 0 && frameCount % 300 === 0) {
-      const burst = Math.min(Rounds.getObstacleCount(), cap - Enemies.list.length);
+      const burst = Math.min(Math.round(Rounds.getObstacleCount() * room), cap - Enemies.list.length);
       for (let i = 0; i < burst; i++) {
         Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), activePU.slow > 0);
       }
-      if (burst >= 3) UI.showNotify('⚠ NÁJEZD', '#ff8800');
+      if (burst >= 3) UI.showNotify('⚠ NÁJEZD', '#f0953c');
     }
     const scavMult = 1 - Player.scavengerLevel * 0.175;  // -17.5% per level (up to -35%)
-    const puRate = Math.max(70, (200 - score * 0.05) * scavMult);
+    const puRate = CFG.BALANCE.PICKUP_FRAMES * scavMult;
     if (frameCount % Math.floor(puRate) === 0) {
-      Enemies.spawnPickupItem(W);
+      Enemies.spawnPickupItem(W, H);
+    }
+
+    // Elita s truhlou — v každém sudém kole
+    if (!eliteSpawned && Rounds.current >= CFG.ELITE.MIN_ROUND && Rounds.current % 2 === 0 && Rounds.roundFrames >= CFG.ELITE.SPAWN_AT) {
+      eliteSpawned = true;
+      Enemies.spawnElite(W, H, Rounds.current, Upgrades.pickedCount);
+      UI.showNotify('★ ELITA NESE TRUHLU', '#f2c75c');
+      Audio.sfx('round');
     }
 
     // Loot objekty — neutrální cíle na rozstřílení (offsety mimo frame vln)
-    if (frameCount % 540 === 270) Enemies.spawnCrystalRock(W);                            // ~9s
+    if (frameCount % 540 === 270) Enemies.spawnCrystalRock(W, H);                            // ~9s
     if (Rounds.current >= 2 && frameCount % 900 === 600) Enemies.spawnCargoDrone(W, H);   // ~15s
-    if (Rounds.current >= 3 && frameCount % 660 === 150) Enemies.spawnFuelTank(W);        // ~11s
+    if (Rounds.current >= 3 && frameCount % 660 === 150) Enemies.spawnFuelTank(W, H);        // ~11s
   }
 
   // Spawn pickups during boss fight (slow rate — every ~5s)
   if (Rounds.isBossRound() && frameCount % 300 === 0) {
-    Enemies.spawnPickupItem(W);
+    Enemies.spawnPickupItem(W, H);
   }
 
   // Hazards (planets, pillars, clusters — can't be destroyed)
@@ -329,8 +365,13 @@ function update() {
     if (typeof Ultimate !== 'undefined') {
       Ultimate.addCharge(Enemies.recentKills * (comboCount >= 5 ? 1.5 : 1));
     }
-    // XP — každý kill 1 XP, level-up se nakupí do fronty (vyřeší se v PLAYING fázi)
-    xp += Enemies.recentKills;
+  }
+
+  // ── XP orby a truhly ──
+  const gotXp = Enemies.collectGems();
+  if (gotXp > 0) {
+    Audio.sfx('gem');
+    xp += gotXp;
     while (xp >= xpToNext) {
       xp -= xpToNext;
       xpLevel++;
@@ -338,25 +379,36 @@ function update() {
       xpToNext = _xpThreshold(xpLevel);
     }
   }
+  const chests = Enemies.collectChests();
+  pendingChests += chests;
+  if (chests && Player.lives < Player.maxLives) {   // truhla od elity zároveň spraví trup — odměna za riziko
+    Player.lives += 1;
+    UI.showNotify('TRUP OPRAVEN, +1 ŽIVOT', '#7fcf9a');
+  }
 
-  // Vyřeš čekající level-up — otevři výběr karty přímo v akci (VS smyčka).
-  // Jen v aktivní hře, ne přes shop/narrativ/boss intro.
-  if (pendingLevelUps > 0 && !Upgrades.showing && !Hangar.showing
-      && !(typeof Narrative !== 'undefined' && Narrative.active)
-      && (Rounds.phase === 'PLAYING' || Rounds.isBossRound())) {
-    pendingLevelUps--;
-    Audio.sfx('rare');
-    Upgrades.show(W, H, card => applyUpgradeCard(card), `ÚROVEŇ ${xpLevel}`);
+  // Výběr karty přímo v akci. Ne přes shop/narrativ/boss intro.
+  if ((pendingLevelUps > 0 || pendingChests > 0) && !Upgrades.showing && !Hangar.showing
+      && (Rounds.phase === 'PLAYING' || Rounds.phase === 'INTERMISSION' || Rounds.isBossRound())) {
+    const onCard = card => {
+      applyUpgradeCard(card);
+      Player.invincible = Math.max(Player.invincible, 45);   // čas znovu se zorientovat
+    };
+    if (pendingChests > 0) {
+      pendingChests--;
+      Audio.sfx('legendary');
+      Upgrades.show(W, H, onCard, 'TRUHLA', { chest: true });
+    } else {
+      pendingLevelUps--;
+      Audio.sfx('rare');
+      Upgrades.show(W, H, onCard, `ÚROVEŇ ${xpLevel - pendingLevelUps}`);
+    }
   }
 
   // NOVA — update vlny + odpal mezerníkem
   if (typeof Ultimate !== 'undefined') {
     Ultimate.update(W, H);
-    if (Ultimate.isReady() && Input.isDown('Space')) {
-      Ultimate.fire(Player.x, Player.y);
-      shakeTime = 18; shakeIntensity = 9;
-      screenFlash = { a: 0.25, r: 0, g: 255, b: 200 };
-    }
+    const novaTap = Input.takeNovaTap();
+    if (Input.isDown('Space') || Input.pad.a || novaTap) _fireNova();
   }
   if (comboTimer > 0) {
     comboTimer--;
@@ -372,13 +424,14 @@ function update() {
 
   // Boss update
   Boss.update(W, H, activePU.slow > 0);
+  if (Boss.view) { _bossAt.x = Boss.view.b.x; _bossAt.y = Boss.view.b.y; }
   if (Rounds.isBossRound()) {
     UI.updateBossBar(Boss.hp, Boss.maxHp, Boss.phase);
     if (Boss.checkPlayerBulletHit()) takeDamage();
     // Spawn boss crystal reward when defeated
     if (Boss.defeated && !_bossDefeatedHandled) {
       _bossDefeatedHandled = true;
-      Enemies.spawnBossCrystals(W / 2, H * 0.35);
+      Enemies.spawnBossCrystals(_bossAt.x, _bossAt.y);
     }
   } else {
     UI.hideBossBar();
@@ -388,7 +441,8 @@ function update() {
   const earnedCrystals = Enemies.checkCrystalCollision();
   if (earnedCrystals > 0) {
     crystalsThisRun += earnedCrystals;
-    UI.showNotify(`◆ +${earnedCrystals} KRYSTALŮ`, '#aa44ff');
+    Audio.sfx('pickup');
+    if (earnedCrystals >= 4) UI.showNotify(`◆ +${earnedCrystals} KRYSTALŮ`, '#f2d488');
   }
 
   // Pickup collection
@@ -400,7 +454,7 @@ function update() {
       score += Enemies.triggerEMP();
       empFlash = 30;
       shakeTime = 15; shakeIntensity = 8;
-      UI.showNotify('⚡ EMP IMPULS ⚡', '#ff44ff');
+      UI.showNotify('⚡ EMP IMPULS ⚡', '#e88a6a');
       Audio.sfx('emp');
     } else {
       activePU[item.type] = def.duration;
@@ -436,10 +490,78 @@ function update() {
   // Game won?
   if (Rounds.isGameDone()) {
     state = STATE.DEAD;
-    saveRunResults();
-    setTimeout(() => Audio.stopMusic(), 800);
+    _finishRun(true);
+    setTimeout(() => { if (state === STATE.DEAD) Audio.stopMusic(); }, 800);
     UI.updateHighScore(highScore);
   }
+}
+
+// ─── VOLNÝ VESMÍR ──────────────────────────────────────────────────────────
+// Loď nemá žádné okraje. Kamera letí s ní: místo ní se posouvá celý svět, takže
+// loď zůstává poblíž středu a před čumákem je vidět víc než za ním.
+const _follow = { vx: 0, vy: 0 }, _bossAt = { x: 0, y: 0 };
+function _followShip() {
+  const f = _follow;
+  f.vx += (Player.vx - f.vx) * 0.12; f.vy += (Player.vy - f.vy) * 0.12;
+  const ahead = Math.min(W, H) * 0.012;
+  const dx = f.vx + (Player.x - (W * 0.5 - f.vx * ahead)) * 0.06;
+  const dy = f.vy + (Player.y - (H * 0.5 - f.vy * ahead)) * 0.06;
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+  [Player, Enemies, Hazards, BG, Boss, Weapons, Particles, Ultimate, GFX].forEach(m => { if (m.shift) m.shift(dx, dy); });
+  _bossAt.x -= dx; _bossAt.y -= dy;
+}
+
+// Moje loď: tenký kroužek se šipkou ve směru čumáku, nakreslený až nad výbuchy
+function _drawShipMark() {
+  const r = Player.w * 2, h = Player.heading, a = Player.invincible > 0 ? 0.95 : 0.6;
+  ctx.save();
+  ctx.translate(Player.x, Player.y); ctx.rotate(h);
+  ctx.lineCap = 'round';
+  [['rgba(6,16,20,0.55)', 5], [`rgba(214,246,240,${a})`, 2]].forEach(([c, w]) => {
+    ctx.strokeStyle = c; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2 + 0.42, Math.PI * 1.5 - 0.42); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-7, -r + 1); ctx.lineTo(0, -r - 9); ctx.lineTo(7, -r + 1); ctx.stroke();
+  });
+  ctx.restore();
+}
+
+// Šipky na okraji obrazu: kde je boss, elita, truhla a bonus, když nejsou vidět
+function _drawEdgeArrows(cam) {
+  const list = [], add = (o, c, s) => list.push([o, c, s]);
+  if (Boss.view) add(Boss.view.b, '#ff8a5c', 15);
+  Enemies.list.forEach(o => { if (o.role === 'elite') add(o, '#f2c75c', 13); });
+  Enemies.chests.forEach(o => add(o, '#f2c75c', 11));
+  Enemies.pickups.forEach(o => add(o, '#7fe6a0', 9));
+  const top = 96, bot = H - 140, side = 26;
+  list.forEach(([o, c, s]) => {
+    const x = o.x * cam.k + cam.x, y = o.y * cam.k + cam.y, m = (o.size || 0) * 0.5;
+    if (x > -m && x < W + m && y > -m && y < H + m) return;
+    const px = Utils.clamp(x, side, W - side), py = Utils.clamp(y, top, bot);
+    ctx.save(); ctx.translate(px, py); ctx.rotate(Math.atan2(y - py, x - px));
+    ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * 0.7, -s * 0.8); ctx.lineTo(-s * 0.3, 0); ctx.lineTo(-s * 0.7, s * 0.8); ctx.closePath();
+    ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(6,16,20,0.8)'; ctx.stroke(); ctx.fillStyle = c; ctx.fill();
+    ctx.restore();
+  });
+}
+
+// ─── KAMERA ────────────────────────────────────────────────────────────────
+// Pomalá, bez škubání: předsune se ve směru letu, při nástupu a pádu bosse
+// na něj najede. Obrazovka = svět * k + (x, y). HUD kamera nehýbe.
+const Cam = { k: 1, fx: 0, fy: 0, lx: 0, ly: 0,
+  get mx() { return Math.max(0, (1 / this.k - 1) * W / 2); }, get my() { return Math.max(0, (1 / this.k - 1) * H / 2); } };   // o kolik je vidět za okraj
+const _calmCamera = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function _updateCamera() {
+  const v = Boss.view, live = state === STATE.PLAYING && !_calmCamera;
+  const dying = live && v && v.b.dying, focus = live && v && (dying || Boss.entering);
+  // V davu a proti bossovi se pomalu oddálí, ať je kam uhýbat (2D záloha nemá co ukázat za okrajem)
+  const crowd = Utils.clamp((Enemies.list.length - 9) / 22, 0, 1);
+  const base  = W < 560 ? 0.85 : 1;   // telefon: úzká plocha, kamera drží odstup pořád
+  const wide  = !live || !GFX.on ? 1 : v ? Math.min(base, 0.9) : base - (W < 560 ? 0.08 : 0.13) * crowd;
+  const goal  = dying ? 1.22 : focus ? 1.12 : wide;
+  const e = focus ? 0.035 : Cam.k > 1.01 ? 0.05 : 0.014;
+  Cam.k += (goal - Cam.k) * e;
+  if (focus) { Cam.fx += (v.b.x - Cam.fx) * 0.12; Cam.fy += (v.b.y - Cam.fy) * 0.12; }
+  else if (Cam.k < 1.004) { Cam.fx = W / 2; Cam.fy = H / 2; }
 }
 
 // ─── DRAW ──────────────────────────────────────────────────────────────────
@@ -455,9 +577,14 @@ function draw() {
     sy = (Math.cos(t * 0.8) * 0.6 + Math.cos(t * 1.7) * 0.4) * shakeIntensity * decay;
   }
 
-  ctx.save();
-  ctx.translate(sx, sy);
+  _updateCamera();
+  const camera = { k: Cam.k, x: Cam.fx * (1 - Cam.k) + Cam.lx + sx, y: Cam.fy * (1 - Cam.k) + Cam.ly + sy };
+  const camOn  = () => { ctx.save(); ctx.translate(camera.x, camera.y); ctx.scale(camera.k, camera.k); };
+  const camOff = () => ctx.restore();
+  camOn();
 
+  if (GFX.on) GFX.render(W, H, sx, sy, camera);   // 3D vrstva leží pod tímto plátnem
+  if (!GFX.on) {
   // Background — fialové pro boss arenu, jinak normální
   const isBoss = Rounds.isBossRound();
   const bg = ctx.createRadialGradient(W/2, H*0.4, 0, W/2, H*0.4, W*0.85);
@@ -502,10 +629,11 @@ function draw() {
 
   // Stars
   Particles.drawStars(ctx, frameCount);
+  }
 
   // Speed lines — pruhy pohybu za letu
   if (state === STATE.PLAYING) {
-    Particles.drawSpeedLines(ctx, Rounds.getDifficulty());
+    if (!GFX.on) Particles.drawSpeedLines(ctx, Rounds.getDifficulty());
   }
 
 
@@ -530,35 +658,12 @@ function draw() {
   // Player
   if (state === STATE.PLAYING) {
     Player.draw(ctx, frameCount, activePU);
-    Player.drawLivesHUD(ctx, W);
+    camOff();
     Weapons.drawMagHUD(ctx, W, H, frameCount);
     if (typeof Ultimate !== 'undefined') Ultimate.drawHUD(ctx, W, H, frameCount);
     UI.drawSynergiesHUD(ctx, W, H, frameCount);
-
-    // ── Combo display — nad lodí ──
-    if (comboCount >= 3) {
-      const cMult  = comboMult(comboCount);
-      const cColor = comboCount >= 20 ? '#ffcc00' : comboCount >= 10 ? '#ff8800' : '#00ffc8';
-      const cSize  = comboCount >= 10 ? 15 : 12;
-      ctx.save();
-      ctx.textAlign   = 'center';
-      ctx.font        = `bold ${cSize}px Orbitron, monospace`;
-      ctx.fillStyle   = cColor;
-      ctx.shadowColor = cColor;
-      ctx.shadowBlur  = 18;
-      ctx.fillText(`×${cMult}  ${comboCount}↑`, Player.x, Player.y - 46);
-      ctx.shadowBlur  = 0;
-      ctx.restore();
-    }
-
-    // ── VOIDRUNNER watermark — very subtle, below HUD row ──
-    ctx.save();
-    ctx.textAlign   = 'center';
-    ctx.font        = `700 ${Utils.clamp(W * 0.018, 8, 11)}px Orbitron, monospace`;
-    ctx.fillStyle   = 'rgba(140,200,230,0.12)';
-    ctx.shadowBlur  = 0;
-    ctx.fillText('V O I D R U N N E R', W / 2, 96);
-    ctx.restore();
+    UI.drawLoadoutHUD(ctx, W, H);
+    Input.drawStick(ctx);
 
     // ── XP lišta — tenký pruh přes celý horní okraj + číslo úrovně ──
     {
@@ -567,61 +672,35 @@ function draw() {
       ctx.fillStyle = 'rgba(255,255,255,0.06)';
       ctx.fillRect(0, 0, W, bh);
       const xg = ctx.createLinearGradient(0, 0, W, 0);
-      xg.addColorStop(0, '#7a3cff');
-      xg.addColorStop(1, '#c46bff');
+      xg.addColorStop(0, '#21687b');
+      xg.addColorStop(1, '#7fcbe0');
       ctx.fillStyle = xg;
-      ctx.shadowColor = '#aa44ff'; ctx.shadowBlur = 8;
       ctx.fillRect(0, 0, W * pct, bh);
       ctx.shadowBlur = 0;
       // Číslo úrovně vlevo nahoře
-      ctx.font      = `900 ${Utils.clamp(W * 0.016, 9, 12)}px Orbitron, monospace`;
-      ctx.fillStyle = 'rgba(200,150,255,0.85)';
+      ctx.font      = `700 15px ${Utils.WORD}`;
+      ctx.fillStyle = 'rgba(239,230,214,0.85)';
       ctx.textAlign = 'left';
-      ctx.fillText(`LVL ${xpLevel}`, 8, bh + 16);
+      ctx.fillText(`ÚROVEŇ ${xpLevel}`, 12, H - 62);
     }
 
-    // ── Targeting reticle — tracks nearest enemy ──
-    const nearestEnemy = Enemies.nearest(Player.x, Player.y);
-    if (nearestEnemy) {
-      const dx   = nearestEnemy.x - Player.x;
-      const dy   = nearestEnemy.y - Player.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      const isClose = dist < 200;
-      const rc  = isClose ? '#ff4455' : '#00d4ff';
-      const rPulse = 0.7 + 0.3 * Math.sin(frameCount * 0.1);
-      ctx.save();
-      ctx.translate(nearestEnemy.x, nearestEnemy.y);
-      ctx.strokeStyle = rc + (isClose ? 'cc' : '99');
-      ctx.lineWidth   = isClose ? 2 : 1.5;
-      ctx.shadowColor = rc;
-      ctx.shadowBlur  = 12;
-      // Outer circle
-      const rr = Math.max(nearestEnemy.r + 14, 22) * rPulse;
-      ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.stroke();
-      // 4 corner ticks
-      const tl = rr * 0.35;
-      [0, Math.PI/2, Math.PI, Math.PI*1.5].forEach(a => {
-        const cx2 = Math.cos(a), cy2 = Math.sin(a);
-        ctx.beginPath();
-        ctx.moveTo(cx2 * rr * 0.7, cy2 * rr * 0.7);
-        ctx.lineTo(cx2 * (rr + tl), cy2 * (rr + tl));
-        ctx.stroke();
+    // ── Zaměřovač: na koho míří čumák ──
+    camOn();
+    const aim = Weapons.aimed;
+    if (aim && aim.hp > 0) {
+      const rr = Math.max(aim.size + 12, 22);
+      ctx.save(); ctx.translate(aim.x, aim.y); ctx.lineCap = 'round';
+      [['rgba(6,16,20,0.6)', 5], ['#9fe8ff', 2]].forEach(([c, w]) => {
+        ctx.strokeStyle = c; ctx.lineWidth = w;
+        for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(0, 0, rr, i * Math.PI / 2 + 0.55, i * Math.PI / 2 + 1.02); ctx.stroke(); }
       });
-      // Distance label
-      if (dist > 60) {
-        ctx.font      = `bold ${Utils.clamp(1.2 * W / 100, 9, 11)}px Orbitron, monospace`;
-        ctx.fillStyle = rc + 'cc';
-        ctx.textAlign = 'center';
-        ctx.shadowBlur = 6;
-        ctx.fillText(`${Math.round(dist)}m`, 0, -rr - 8);
-      }
-      ctx.shadowBlur = 0;
       ctx.restore();
     }
+    camOff();
 
     // ── Warning overlay — close big asteroid ──
     const dangerEnemy = Enemies.nearest(Player.x, Player.y, 140);
-    if (dangerEnemy) {
+    if (dangerEnemy && !GFX.on) {   // ve 3D blízkost čtou světla a kontury, celoplošná červená jen ruší
       const wa = 0.06 + 0.04 * Math.sin(frameCount * 0.25);
       ctx.fillStyle = `rgba(255,20,20,${wa})`;
       ctx.fillRect(0, 0, W, H);
@@ -650,46 +729,56 @@ function draw() {
     const col     = W / 3;
     const labelY  = hudY + 14;
     const valueY  = hudY + 40;
-    const labelSz = Utils.clamp(W * 0.016, 7, 9);
+    const labelSz = 13;
     const valueSz = Utils.clamp(W * 0.038, 13, 20);
 
     function _hudStat(label, value, cx2, warn) {
       ctx.textAlign  = 'center';
       ctx.shadowBlur = 0;
       // Label
-      ctx.font      = `700 ${labelSz}px Orbitron, monospace`;
-      ctx.fillStyle = 'rgba(180, 210, 220, 0.38)';
+      ctx.font      = `700 ${labelSz}px ${Utils.WORD}`;
+      ctx.fillStyle = 'rgba(239,230,214,0.72)';
       ctx.fillText(label, cx2, labelY);
       // Value
       ctx.font      = `900 ${valueSz}px Orbitron, monospace`;
       ctx.fillStyle = warn
-        ? 'rgba(240, 80, 90, 0.90)'
+        ? 'rgba(226, 96, 76, 0.90)'
         : 'rgba(255, 255, 255, 0.84)';
       // Subtle drop shadow for depth
       ctx.fillStyle = 'rgba(0,0,0,0.5)';
       ctx.fillText(value, cx2 + 1, valueY + 1);
-      ctx.fillStyle = warn ? 'rgba(240,80,90,0.90)' : 'rgba(255,255,255,0.84)';
+      ctx.fillStyle = warn ? 'rgba(226,96,76,0.90)' : 'rgba(255,255,255,0.84)';
       ctx.fillText(value, cx2, valueY);
     }
 
-    _hudStat('KILLŮ',  killsThisRun,   col * 0.5, false);
+    _hudStat('SESTŘELY',  killsThisRun,   col * 0.5, false);
 
     // COMBO místo dřívějšího fake SPEED (score*4+400 nic neměřilo)
     const comboVal = comboCount >= 3 ? `${comboCount} ×${comboMult(comboCount)}` : '—';
     _hudStat('COMBO',  comboVal,       col * 1.5, false);
 
-    const shieldPct = Math.round((Player.lives / Player.maxLives) * 100);
-    _hudStat('SHIELDS', shieldPct + '%', col * 2.5, shieldPct <= 34);
+    // Životy: srdce, při větším počtu číslo
+    const lives = Player.lives, full = Math.max(Player.maxLives, lives), hx = col * 2.5;
+    _hudStat('ŽIVOTY', full > 6 ? `♥ ${lives}` : '', hx, lives <= 1);
+    if (full <= 6) {
+      const hs = valueSz * 0.92, step = hs * 1.12;
+      ctx.font = `${hs}px sans-serif`; ctx.textAlign = 'center';
+      for (let i = 0; i < full; i++) {
+        const on = i < lives;
+        ctx.fillStyle = !on ? 'rgba(239,230,214,0.14)' : lives <= 1 ? '#e2604c' : '#efe6d6';
+        ctx.fillText('♥', hx + (i - (full - 1) / 2) * step, valueY);
+      }
+    }
 
     // Progress bar
     if (Rounds.phase === 'PLAYING') {
-      const target = Rounds.getScoreTarget();
-      if (target > 0) {
-        const pct    = Math.min(1, (score - roundScoreStart) / target);
+      const target = Rounds.getKillGoal();
+      {
+        const pct    = Math.min(1, (killsThisRun - roundKillStart) / target);
         const bw     = W * 0.5;
         const bx     = (W - bw) / 2;
         const by     = H - 5;
-        const barCol = pct >= 1 ? '#00ff88' : pct > 0.6 ? '#ffcc00' : '#00d4ff';
+        const barCol = pct >= 1 ? '#7fcf9a' : pct > 0.6 ? '#f0c24a' : '#62c4d8';
         ctx.fillStyle = 'rgba(255,255,255,0.07)';
         ctx.fillRect(bx, by, bw, 3);
         ctx.fillStyle = barCol; ctx.shadowColor = barCol; ctx.shadowBlur = 6;
@@ -701,19 +790,25 @@ function draw() {
     // ── Tilt indicator (mobile) ──
     if (Input.tiltEnabled) {
       ctx.font      = '10px Orbitron, monospace';
-      ctx.fillStyle = '#00d4ff22';
+      ctx.fillStyle = '#62c4d822';
       ctx.textAlign = 'center';
       ctx.fillText('↕↔ NAKLON', W / 2, hudY - 8);
     }
+    camOn();
   }
 
   // Explosions (behind particles)
-  Particles.drawExplosions(ctx);
+  if (!GFX.on) Particles.drawExplosions(ctx);
 
   // Particles
   Particles.drawParticles(ctx);
-  Particles.drawDebris(ctx);
+  if (!GFX.on) Particles.drawDebris(ctx);
+  Particles.drawWords(ctx);
   if (Particles.drawDamageNumbers) Particles.drawDamageNumbers(ctx);
+  if (state === STATE.PLAYING && !(Boss.view && Boss.view.b.dying)) _drawShipMark();
+
+  camOff();
+  if (state === STATE.PLAYING) _drawEdgeArrows(camera);
 
   // Slow-mo tint
   if (activePU.slow > 0) {
@@ -721,27 +816,16 @@ function draw() {
     ctx.fillRect(0, 0, W, H);
   }
 
-  // Double score indicator
-  if (activePU.double > 0) {
-    ctx.save();
-    ctx.font = '900 14px Orbitron, monospace';
-    ctx.fillStyle = `rgba(255, 51, 136, ${0.5 + 0.3 * Math.sin(frameCount * 0.1)})`;
-    ctx.textAlign = 'left';
-    ctx.fillText('×2', 34, 110);
-    ctx.restore();
-  }
-
-  ctx.restore();
-
   // ── Screen-space FX (post-process layer) ──────────────────────────────
   if (state === STATE.PLAYING) _drawScreenFX();
 
   // ── Warp flash (round transition) ──
-  if (warpFlash > 0) {
+  if (warpFlash > 0 && GFX.on) warpFlash--;   // ve 3D se místo mřížky protáhnou hvězdy
+  else if (warpFlash > 0) {
     warpFlash--;
     const wf = warpFlash / 50;
     const wg = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W,H) * 0.9);
-    wg.addColorStop(0,   `rgba(0,255,200,${wf * 0.7})`);
+    wg.addColorStop(0,   `rgba(92,214,192,${wf * 0.7})`);
     wg.addColorStop(0.4, `rgba(0,180,255,${wf * 0.3})`);
     wg.addColorStop(1,   `rgba(0,0,0,0)`);
     ctx.fillStyle = wg;
@@ -751,7 +835,7 @@ function draw() {
       const a   = (i / lineCount) * Math.PI * 2;
       const len = (1 - wf) * Math.max(W, H) * 0.85;
       const sr  = wf * 60;
-      ctx.strokeStyle = `rgba(0,255,200,${wf * 0.5})`;
+      ctx.strokeStyle = `rgba(92,214,192,${wf * 0.5})`;
       ctx.lineWidth   = 1.2;
       ctx.beginPath();
       ctx.moveTo(W/2 + Math.cos(a)*sr,       H/2 + Math.sin(a)*sr);
@@ -777,16 +861,12 @@ function draw() {
   // Overlay screens (drawn outside shake)
   if (Hangar.showing) {
     Hangar.draw(ctx, W, H, frameCount);
-  } else if (Rounds.isNarrative && Rounds.isNarrative() && typeof Narrative !== 'undefined') {
-    Narrative.draw(ctx, W, H);
   } else if (Upgrades.showing) {
     Upgrades.draw(ctx, W, H, frameCount);
   } else if (Rounds.isCountdown() && state === STATE.PLAYING) {
     UI.drawCountdownOverlay(ctx, W, H, Rounds.countdownValue, frameCount);
   } else if (Rounds.isIntermission() && state === STATE.PLAYING) {
     UI.drawIntermissionOverlay(ctx, W, H, Rounds.current, CFG.ROUNDS.TOTAL, frameCount);
-  } else if (Rounds.isGameDone()) {
-    UI.drawDoneOverlay(ctx, W, H, frameCount);
   }
 }
 
@@ -809,8 +889,8 @@ function _drawScreenFX() {
     const a = Fx.bossHitFlash;
     const bg = ctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.30, W/2, H/2, Math.max(W,H)*0.85);
     bg.addColorStop(0,   'rgba(0,0,0,0)');
-    bg.addColorStop(0.55, `rgba(255, 60, 40, ${a * 0.10})`);
-    bg.addColorStop(1,    `rgba(255, 30, 20, ${a * 0.45})`);
+    bg.addColorStop(0.55, `rgba(217, 100, 74, ${a * 0.10})`);
+    bg.addColorStop(1,    `rgba(217, 100, 74, ${a * 0.45})`);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
   }
@@ -820,7 +900,7 @@ function _drawScreenFX() {
     const a = Fx.damagePulse;
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    ctx.fillStyle = `rgba(255, 30, 60, ${a * 0.12})`;
+    ctx.fillStyle = `rgba(217, 100, 74, ${a * 0.12})`;
     ctx.fillRect(-3 * a, 0, W, H);
     ctx.fillStyle = `rgba(40, 200, 255, ${a * 0.10})`;
     ctx.fillRect( 3 * a, 0, W, H);
@@ -854,8 +934,8 @@ function _drawScreenFX() {
     const pulse = 0.30 + 0.20 * Math.sin(frameCount * 0.15);
     const lg = ctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.25, W/2, H/2, Math.max(W,H)*0.85);
     lg.addColorStop(0,   'rgba(0,0,0,0)');
-    lg.addColorStop(0.6, `rgba(180, 0, 20, ${pulse * 0.10})`);
-    lg.addColorStop(1,   `rgba(255, 0, 30, ${pulse * 0.40})`);
+    lg.addColorStop(0.6, `rgba(150, 50, 36, ${pulse * 0.10})`);
+    lg.addColorStop(1,   `rgba(196, 74, 54, ${pulse * 0.40})`);
     ctx.fillStyle = lg;
     ctx.fillRect(0, 0, W, H);
   }
@@ -866,7 +946,6 @@ let paused = false;
 
 function _canPause() {
   return state === STATE.PLAYING && !Upgrades.showing && !Hangar.showing
-    && !(typeof Narrative !== 'undefined' && Narrative.active)
     && !Rounds.isGameDone();
 }
 
@@ -889,15 +968,14 @@ function _drawPauseOverlay() {
   ctx.fillRect(0, 0, W, H);
   ctx.save();
   ctx.textAlign   = 'center';
-  ctx.font        = `900 ${Utils.clamp(W * 0.06, 28, 54)}px Orbitron, monospace`;
-  ctx.fillStyle   = '#00ffc8';
-  ctx.shadowColor = '#00ffc8';
-  ctx.shadowBlur  = 24;
-  ctx.fillText('PAUZA', W / 2, H / 2 - 10);
-  ctx.shadowBlur  = 0;
-  ctx.font        = '700 13px Orbitron, monospace';
-  ctx.fillStyle   = 'rgba(255,255,255,0.6)';
-  ctx.fillText('ESC / P / ŤUKNUTÍ — POKRAČOVAT', W / 2, H / 2 + 28);
+  const pw = Math.min(W - 40, 420), ph = 150;
+  Utils.panel(ctx, W / 2 - pw / 2, H / 2 - ph / 2, pw, ph);
+  ctx.fillStyle = '#efe6d6';
+  ctx.font      = `700 46px ${Utils.WORD}`;
+  ctx.fillText('PAUZA', W / 2, H / 2 + 2);
+  ctx.font      = `600 16px ${Utils.WORD}`;
+  ctx.fillStyle = 'rgba(239,230,214,0.75)';
+  ctx.fillText('Esc, P nebo ťuknutí: pokračovat', W / 2, H / 2 + 38);
   ctx.restore();
 }
 
@@ -908,15 +986,10 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('pointerdown', () => { if (paused) setPaused(false); });
 
-// Tap/klik během hry = odpal NOVY (mobil nemá mezerník)
-document.addEventListener('pointerdown', () => {
-  if (state === STATE.PLAYING && !paused && !Upgrades.showing && !Hangar.showing
-      && !(typeof Narrative !== 'undefined' && Narrative.active)
-      && typeof Ultimate !== 'undefined' && Ultimate.isReady()) {
-    Ultimate.fire(Player.x, Player.y);
-    shakeTime = 18; shakeIntensity = 9;
-    screenFlash = { a: 0.25, r: 0, g: 255, b: 200 };
-  }
+// Klik myší = NOVA. Dotyk řeší Input (ťuknutí / druhý prst), jinak by ji
+// odpálilo každé položení prstu na joystick.
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && _canPause() && !paused) _fireNova();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && _canPause()) setPaused(true);
@@ -930,17 +1003,13 @@ let _lastTime = performance.now();
 let _acc = 0;
 
 function _stepGame() {
-  // Start/restart input
-  if (Input.isStartPressed()) {
-    if (Hangar.showing) {
-      // Enter in hangar = buy selected item (handled by Hangar keydown listener)
-    } else if (state === STATE.MENU) {
-      startGame();
-    } else if (state === STATE.DEAD) {
-      startGame();
-    } else if (Rounds.isGameDone()) {
-      startGame();
-    }
+  if (Hangar.showing) Hangar.padInput(Input.pad);
+
+  // Enter / mezerník / gamepad: start z menu a restart po konci runu.
+  // Z menu jen když je opravdu vidět (ne pod onboardingem).
+  if (Input.isStartPressed() && !Hangar.showing) {
+    const menuVisible = !document.getElementById('start-screen').classList.contains('hidden');
+    if ((state === STATE.MENU && menuVisible) || (state === STATE.DEAD && deadFrames > 45)) startGame();
   }
 
   if (slowmo > 0) {
@@ -956,7 +1025,11 @@ function loop(now) {
   _acc += now - _lastTime;
   _lastTime = now;
 
+  Input.poll();
+  if (Input.pad.start && (paused || _canPause()) ) { setPaused(!paused); Input.clearPad(); }
+
   if (paused) {
+    Input.clearPad();
     // Frame je zamrzlý (vykreslený v setPaused) — jen čekáme na odpauzování
     _acc = 0;
     requestAnimationFrame(loop);
@@ -969,16 +1042,17 @@ function loop(now) {
   while (_acc >= STEP_MS) {
     _acc -= STEP_MS;
     _stepGame();
+    Input.clearPad();   // hrana platí jen pro první krok
   }
 
-  draw();
+  // Chyba v jednom snímku nesmí hru zastavit: další snímek se plánuje vždy
   requestAnimationFrame(loop);
+  draw();
 }
 
 // Auto-start if coming from onboarding
 if (localStorage.getItem('vr_autostart')) {
   localStorage.removeItem('vr_autostart');
-  document.getElementById('start-screen').style.display = 'none';
   startGame();
 }
 loop();

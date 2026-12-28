@@ -16,12 +16,12 @@ const UI = (() => {
   const statsRow    = document.getElementById('stats-row');
   const newRecord   = document.getElementById('new-record');
   const roundDisp   = document.getElementById('round-display');
-  const roundTimer  = document.getElementById('round-timer');
   const bossBar     = document.getElementById('boss-bar-wrap');
   const bossHpFill  = document.getElementById('boss-hp-fill');
   const bossLabel   = document.getElementById('boss-label');
 
-  let notifyTimer = 0;
+  let _roundHtml = '';
+  let _notifyT = 0;
 
   // Power-up HUD slot refs
   const puSlots = {};
@@ -51,14 +51,34 @@ const UI = (() => {
     updateLeaderboard();
   }
 
-  function showGameOver(score, highScore, pickups, isNew, crystals) {
-    finalScore.textContent = score;
-    const crystalLine = crystals > 0 ? `  ◆ +${crystals} KRYSTALŮ` : '';
-    statsRow.textContent   = `VYLEPŠENÍ SEBRÁNO: ${pickups}${crystalLine}`;
-    newRecord.textContent  = isNew ? '★ NOVÝ REKORD ★' : '';
-    highVal.textContent    = highScore;
+  // r: { score, highScore, isNew, won, crystals, kills, level, round, frames, damage }
+  function showGameOver(r) {
+    finalScore.textContent = r.score.toLocaleString('cs-CZ');
+    document.getElementById('go-title').textContent = r.won ? 'VÍTĚZSTVÍ' : 'KONEC';
+    gameOverScreen.classList.toggle('won', !!r.won);
+    const sec  = Math.floor(r.frames / 60);
+    const time = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    statsRow.innerHTML = [
+      ['Kolo', r.round], ['Čas', time], ['Killy', r.kills], ['Úroveň', r.level], ['Krystaly', `+${r.crystals}`],
+    ].map(([k, v]) => `<span><b>${v}</b>${k}</span>`).join('');
+
+    // Poškození po zbraních — ukáže, co v buildu opravdu táhlo
+    const rows  = Object.entries(r.damage).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const max   = rows.length ? rows[0][1] : 1;
+    document.getElementById('dmg-table').innerHTML = rows.map(([id, d]) => {
+      const name = Weapons.isEvolved(id) ? CFG.EVOLUTIONS[id].name : CFG.WEAPONS[id].name;
+      return `<div class="dmg-row"><span>${name}</span>
+        <i style="--w:${(d / max * 100).toFixed(1)}%;--c:${CFG.WEAPONS[id].color}"></i>
+        <b>${Math.round(d).toLocaleString('cs-CZ')}</b></div>`;
+    }).join('');
+
+    newRecord.textContent  = r.isNew ? '★ NOVÝ REKORD ★' : '';
+    highVal.textContent    = r.highScore;
     setTimeout(() => {
-      if (typeof Hangar !== 'undefined' && Hangar.showing) return;
+      if (state !== STATE.DEAD || Hangar.showing) return;   // hráč mezitím začal znovu
+      const kids = [...gameOverScreen.children].filter(el => el.offsetHeight);
+      const h = kids[kids.length - 1].getBoundingClientRect().bottom - kids[0].getBoundingClientRect().top;
+      gameOverScreen.style.setProperty('--go-h', `${Math.round(h + 88)}px`);
       gameOverScreen.classList.add('visible');
     }, 600);
   }
@@ -73,14 +93,13 @@ const UI = (() => {
 
   function updateRound(round, total, timeLeft, phase) {
     if (!roundDisp) return;
-    if (phase === 'BOSS') {
-      roundDisp.innerHTML = `<span class="label">KOL</span><span class="value" style="color:#ff3355">BOSS</span>`;
-    } else {
-      roundDisp.innerHTML = `<span class="label">KOLO</span><span class="value">${round}<span style="font-size:18px;color:#ffffff55"> / ${total}</span></span>`;
-    }
-    if (roundTimer) {
-      roundTimer.textContent = phase === 'PLAYING' ? `${timeLeft}s` : '';
-    }
+    // Voláno každý frame — do DOM sahat jen při změně
+    const inf  = Rounds.endless;
+    const time = phase === 'PLAYING' ? `${timeLeft}s` : '';
+    const html = phase === 'BOSS'
+      ? `<span class="label">KOLO ${round}</span><span class="value boss">BOSS</span>`
+      : `<span class="label">KOLO</span><span class="value">${round}<span class="of"> / ${inf ? '∞' : total}</span></span><span id="round-timer">${time}</span>`;
+    if (html !== _roundHtml) { _roundHtml = html; roundDisp.innerHTML = html; }
   }
 
   function updateBossBar(hp, maxHp, phase) {
@@ -88,20 +107,14 @@ const UI = (() => {
     if (hp <= 0) { bossBar.classList.remove('visible'); return; }
     bossBar.classList.add('visible');
     const pct = hp / maxHp;
+    // Voláno každý frame — barvu měnit jen při přechodu pásma
+    const band = pct > 0.5 ? '' : pct > 0.25 ? 'mid' : 'low';
     if (bossHpFill) {
       bossHpFill.style.transform = `scaleX(${pct})`;
-      bossHpFill.style.background = pct > 0.5
-        ? 'linear-gradient(90deg,#00bb88,#00ffc8 60%,#44ffdd)'
-        : pct > 0.25
-          ? 'linear-gradient(90deg,#cc8800,#ffcc00 60%,#ffee44)'
-          : 'linear-gradient(90deg,#cc0033,#ff3355 60%,#ff6688)';
-      bossHpFill.style.boxShadow = pct > 0.5
-        ? '0 0 10px rgba(0,255,200,0.6)'
-        : pct > 0.25
-          ? '0 0 10px rgba(255,200,0,0.6)'
-          : '0 0 10px rgba(255,51,85,0.7)';
+      if (bossHpFill.dataset.band !== band) bossHpFill.dataset.band = band;
     }
-    if (bossLabel) bossLabel.textContent = `GUARDIAN  ·  FÁZE ${phase}`;
+    const label = `${Boss.name}, FÁZE ${phase}`;
+    if (bossLabel && bossLabel.textContent !== label) bossLabel.textContent = label;
   }
 
   function hideBossBar() {
@@ -124,12 +137,16 @@ const UI = (() => {
   }
 
   function showNotify(text, color) {
-    notifyTimer = 90;
-    pickupNote.textContent = text;
-    pickupNote.style.color = color;
-    pickupNote.style.textShadow = `0 0 20px ${color}66`;
+    // Emoji v textu → jedna tištěná ikona před zprávou
+    const emoji = text.match(/\p{Extended_Pictographic}\uFE0F?|×2(?= )/u);
+    const words = text.replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').replace(/^×2 /, '').replace(/ {2,}/g, ' ').trim();
+    pickupNote.replaceChildren();
+    if (emoji) pickupNote.append(Utils.iconEl(emoji[0], 22, color));
+    pickupNote.append(words);
+    pickupNote.style.setProperty('--note', color);
     pickupNote.classList.add('show');
-    setTimeout(() => pickupNote.classList.remove('show'), 1500);
+    clearTimeout(_notifyT);
+    _notifyT = setTimeout(() => pickupNote.classList.remove('show'), 1500);
   }
 
   function setGamepad(connected, id) {
@@ -141,6 +158,26 @@ const UI = (() => {
       gpText.textContent = 'GAMEPAD NEPŘIPOJEN';
     }
   }
+
+  // Karty a hangár zakryjí celou plochu — DOM HUD se mezitím schová
+  const _covers = new Set();
+  function setCovered(who, on) {
+    if (on) _covers.add(who); else _covers.delete(who);
+    document.getElementById('ui-overlay').classList.toggle('covered', _covers.size > 0);
+  }
+
+  // Emoji v HTML (sloty, menu, zvuk) nahradit stejným tiskem jako na plátně
+  function _inkDomIcons() {
+    const swap = (sel, size, color) => document.querySelectorAll(sel).forEach(el => {
+      const c = typeof color === 'function' ? color(el) : color;
+      el.replaceChildren(Utils.iconEl(el.textContent.trim(), size, c));
+    });
+    swap('.pu-icon', 24, el => el.closest('.pu-slot').style.getPropertyValue('--pu-color').trim());
+    swap('.m-pu-ico', 24, '#f0953c');
+    swap('#btn-music, #btn-sfx', 18, '#5d9fb0');
+    swap('#btn-music-menu, #btn-sfx-menu', 18, '#f0953c');
+  }
+  _inkDomIcons();
 
   // Zprávy pro každé kolo — co přichází dál
   const ROUND_MSGS = [
@@ -156,189 +193,116 @@ const UI = (() => {
     'BOSS SE PROBOUZÍ Z TEMNOTY',     // 9
   ];
 
-  function _panelRect(ctx, x, y, w, h, r, borderColor) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(0,2,8,0.70)';
-    ctx.fill();
-    ctx.strokeStyle = borderColor || 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.restore();
-  }
-
+  // ── Celoplošné překryvy (mezikolí, odpočet) ───────────────────────────────
   function drawIntermissionOverlay(ctx, W, H, round, totalRounds, frameCount) {
-    ctx.fillStyle = 'rgba(0,2,8,0.65)';
-    ctx.fillRect(0, 0, W, H);
-    ctx.textAlign = 'center';
-
-    const fadeIn = Math.min(1, frameCount / 22);
-    ctx.globalAlpha = fadeIn;
-
+    const I = Utils.INK;
     const isBoss   = round >= totalRounds;
-    const mainText = isBoss ? 'BOSS SE PROBOUZÍ...' : `KOLO ${round}  DOKONČENO`;
-    const mainSz   = Math.min(42, W * 0.048);
-    const subSz    = Math.min(20, W * 0.028);
+    const mainText = isBoss ? 'BOSS SE PROBOUZÍ' : `KOLO ${round} DOKONČENO`;
+    const msg      = isBoss ? '' : (ROUND_MSGS[round] || '');
 
-    const pw = Math.min(W * 0.72, 620), ph = 96;
-    const px = W / 2 - pw / 2, py = H / 2 - ph / 2 - 12;
-    _panelRect(ctx, px, py, pw, ph, 6, isBoss ? 'rgba(220,50,70,0.18)' : 'rgba(255,255,255,0.07)');
-
-    ctx.font      = `900 ${mainSz}px Orbitron, monospace`;
-    ctx.fillStyle = isBoss ? 'rgba(230,80,90,0.90)' : 'rgba(255,255,255,0.88)';
+    ctx.save();
     ctx.shadowBlur = 0;
-    // Subtle drop shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fillText(mainText, W/2 + 1, H/2 + mainSz * 0.28 - 12 + 1);
-    ctx.fillStyle = isBoss ? 'rgba(230,80,90,0.90)' : 'rgba(255,255,255,0.88)';
-    ctx.fillText(mainText, W/2, H/2 + mainSz * 0.28 - 12);
+    ctx.fillStyle = 'rgba(16,19,22,0.5)';
+    ctx.fillRect(0, 0, W, H);
 
-    const msg = isBoss ? '' : (ROUND_MSGS[round] || '');
+    const pw = Math.round(Math.min(W - 40, 620)), ph = msg ? 116 : 84;
+    const px = Math.round(W / 2 - pw / 2), py = Math.round(H / 2 - ph / 2 - 12);
+    Utils.panel(ctx, px, py, pw, ph, { seed: 8, line: 5, off: 7, accent: isBoss ? I.coral : I.petrol, halftone: 56 });
+
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    const sz = Utils.fitFont(ctx, mainText, 700, 46, 22, Utils.WORD, pw - 44);
+    ctx.fillStyle = I.cream;
+    ctx.fillText(mainText, W / 2, py + (msg ? 40 : ph / 2) + sz * 0.33);
     if (msg) {
-      ctx.font      = `500 ${subSz}px Rajdhani, sans-serif`;
-      ctx.fillStyle = 'rgba(220, 175, 100, 0.70)';
-      ctx.fillText(msg, W / 2, H / 2 + mainSz * 0.28 + subSz * 1.5 - 12);
+      Utils.fitFont(ctx, msg, 500, 21, 14, Utils.WORD, pw - 44);
+      ctx.fillStyle = I.gold;
+      ctx.fillText(msg, W / 2, py + 88);
     }
-
-    ctx.font      = `500 ${Math.min(12, W * 0.015)}px Orbitron, monospace`;
-    ctx.fillStyle = 'rgba(180, 210, 220, 0.35)';
-    ctx.fillText('VYBER  VYLEPŠENÍ', W / 2, py + ph + 24);
-
-    ctx.globalAlpha = 1;
+    ctx.font = `700 16px ${Utils.WORD}`;
+    ctx.fillStyle = I.dim;
+    ctx.fillText('VYBER VYLEPŠENÍ', W / 2, py + ph + 36);
+    ctx.restore();
   }
 
   function drawCountdownOverlay(ctx, W, H, value, frameCount) {
-    const col = value === 1 ? 'rgba(230,70,80,0.88)' : value === 2 ? 'rgba(220,180,60,0.85)' : 'rgba(255,255,255,0.88)';
-
+    const I = Utils.INK;
+    const col  = value === 1 ? I.coral : value === 2 ? I.amber : I.cream;
+    const sz   = Math.round(Utils.clamp(W * 0.17, 92, 150));
+    // Číslice s inkoustovým okrajem a posunutou petrolovou vrstvou — jeden sprite, jen se škáluje
+    const spr  = Utils.sprite(`count|${value}|${Utils.fontVer}`, sz, sz, Math.round(sz * 0.3), g => {
+      g.font = `900 ${sz}px ${Utils.NUM}`;
+      g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+      const x = sz / 2, y = sz * 0.86;
+      g.fillStyle = g.strokeStyle = I.petrol; g.lineWidth = sz * 0.08;
+      g.strokeText(value, x + sz * 0.05, y + sz * 0.05);
+      g.strokeStyle = I.line; g.lineWidth = sz * 0.1; g.strokeText(value, x, y);
+      g.fillStyle = col; g.fillText(value, x, y);
+    });
     const frac  = (frameCount % 60) / 60;
-    const scale = 1.30 - frac * 0.30;
-    const alpha = Math.min(1, frac < 0.12 ? frac / 0.12 : 1.0);
-    const sz    = Math.floor(Math.min(148, W * 0.17) * scale);
+    const scale = 1 + Math.pow(1 - Math.min(1, frac * 2.4), 3) * 0.3;   // dosedne a drží
 
     ctx.save();
-    ctx.translate(W / 2, H / 2);
-    ctx.globalAlpha = alpha;
-    ctx.textAlign   = 'center';
-
-    // Dark backdrop
-    ctx.fillStyle = 'rgba(0,2,8,0.60)';
-    ctx.beginPath(); ctx.arc(0, 0, sz * 0.68, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth   = 1;
-    ctx.beginPath(); ctx.arc(0, 0, sz * 0.70, 0, Math.PI * 2); ctx.stroke();
-
-    // Number — drop shadow for readability
-    ctx.font      = `900 ${sz}px Orbitron, monospace`;
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillText(value, 1, sz * 0.36 + 1);
-    ctx.fillStyle = col;
-    ctx.fillText(value, 0, sz * 0.36);
     ctx.shadowBlur = 0;
-
-    // Subtitle
-    ctx.globalAlpha = alpha * 0.55;
-    ctx.font        = `700 ${Math.max(10, Math.floor(W * 0.016))}px Orbitron, monospace`;
-    ctx.fillStyle   = 'rgba(200, 220, 225, 0.85)';
-    ctx.fillText('PŘIPRAV  SE', 0, sz * 0.36 + 30);
-
-    ctx.restore();
+    ctx.globalAlpha = Math.min(1, frac / 0.1);
+    const s = spr.cssW * scale;
+    ctx.drawImage(spr, W / 2 - s / 2, H / 2 - s / 2, s, s);
     ctx.globalAlpha = 1;
+    ctx.font = `700 20px ${Utils.WORD}`;
+    ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 5; ctx.strokeStyle = I.line; ctx.fillStyle = I.cream;
+    ctx.strokeText('PŘIPRAV SE', W / 2, H / 2 + sz * 0.5 + 40);
+    ctx.fillText('PŘIPRAV SE', W / 2, H / 2 + sz * 0.5 + 40);
+    ctx.restore();
   }
 
-  function drawDoneOverlay(ctx, W, H, frameCount) {
-    ctx.fillStyle = 'rgba(0,2,8,0.80)';
-    ctx.fillRect(0, 0, W, H);
-    ctx.textAlign = 'center';
-
-    const pw = Math.min(W * 0.65, 520), ph = 110;
-    _panelRect(ctx, W/2 - pw/2, H/2 - ph/2, pw, ph, 6, 'rgba(220,180,60,0.18)');
-
-    const sz = Math.min(46, W * 0.054);
-    ctx.font = `900 ${sz}px Orbitron, monospace`;
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillText('VÍTĚZ!', W/2 + 1, H/2 + 16 + 1);
-    ctx.fillStyle = 'rgba(255,255,255,0.90)';
-    ctx.fillText('VÍTĚZ!', W / 2, H / 2 + 16);
-
-    ctx.font      = `500 ${Math.min(13, W * 0.017)}px Orbitron, monospace`;
-    ctx.fillStyle = 'rgba(180, 210, 220, 0.45)';
-    ctx.fillText('BOSS PORAŽEN  ·  STISKNI ENTER', W / 2, H / 2 + 48);
-  }
-
-  // ── Active synergies HUD — left-side vertical badge stack ────────────────
-  // Shows icon + name for each unlocked synergy this run.
+  // ── Aktivní synergie — odznaky na levém okraji ────────────────────────────
   function drawSynergiesHUD(ctx, W, H, frameCount) {
     if (typeof Synergies === 'undefined') return;
     const list = Synergies.getActive();
     if (!list.length) return;
 
-    // Position: vertical stack on left edge, centered vertically
-    const badgeH    = 26;
-    const gap       = 6;
-    const padX      = 10;
-    const totalH    = list.length * badgeH + (list.length - 1) * gap;
-    const startY    = H / 2 - totalH / 2;
-    const x         = 8;
-    const showLabel = W > 700; // collapse to icon-only on narrow screens
+    const badgeH = 30, gap = 8, x = 8;
+    const showLabel = W > 700;               // na úzkém displeji jen ikona
+    let y = Math.round(H / 2 - (list.length * (badgeH + gap) - gap) / 2);
 
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = `700 14px ${Utils.WORD}`;
     list.forEach((syn, i) => {
-      const y = startY + i * (badgeH + gap);
-      // Pulse newest synergy
-      const isNew = i === list.length - 1;
-      const pulse = isNew ? 0.85 + 0.15 * Math.sin(frameCount * 0.12) : 1;
-
-      // Measure text width
-      ctx.font = '700 10px Orbitron, monospace';
-      const labelW = showLabel ? Math.min(120, ctx.measureText(syn.name).width + 6) : 0;
-      const badgeW = padX + 18 + (showLabel ? labelW + padX : padX * 0.4);
-
-      // Background pill
-      ctx.save();
-      ctx.globalAlpha = 0.92 * pulse;
-      ctx.fillStyle   = 'rgba(8, 12, 22, 0.85)';
-      ctx.strokeStyle = syn.color + '88';
-      ctx.lineWidth   = 1;
-      ctx.shadowColor = syn.color;
-      ctx.shadowBlur  = 8 * pulse;
-      _roundRect(ctx, x, y, badgeW, badgeH, 5);
-      ctx.fill(); ctx.stroke();
-      ctx.shadowBlur = 0;
-
-      // Icon
-      ctx.font         = '14px sans-serif';
-      ctx.textAlign    = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle    = syn.color;
-      ctx.fillText(syn.icon, x + padX - 2, y + badgeH / 2 + 1);
-
-      // Label
+      const w = showLabel ? Math.ceil(ctx.measureText(syn.name).width) + 46 : 32;
+      Utils.panel(ctx, x, y, w, badgeH, { seed: i + 3, line: 2, off: 2, flat: true });
+      Utils.icon(ctx, syn.icon, x + 17, y + badgeH / 2, 18, syn.color);
       if (showLabel) {
-        ctx.font      = '700 10px Orbitron, monospace';
-        ctx.fillStyle = 'rgba(230, 240, 255, 0.92)';
-        ctx.fillText(syn.name, x + padX + 16, y + badgeH / 2 + 1);
+        ctx.fillStyle = Utils.INK.cream;
+        ctx.fillText(syn.name, x + 34, y + badgeH / 2 + 1);
       }
-      ctx.restore();
+      y += badgeH + gap;
     });
+    ctx.restore();
   }
 
-  function _roundRect(ctx, x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
+  // ── Výzbroj — pravý okraj: ikona + dílky úrovně, evoluce zlatě ───────────
+  function drawLoadoutHUD(ctx, W, H) {
+    const I = Utils.INK, ids = Weapons.equipped;
+    const sz = W > 700 && H > 480 ? 42 : 34, gap = 7;
+    const x = W - sz - 12;
+    let y = Math.round(H / 2 - (ids.length * (sz + gap) - gap) / 2);
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ids.forEach((id, n) => {
+      const evo = Weapons.isEvolved(id), lv = Weapons.levels[id];
+      const col = evo ? I.gold : CFG.WEAPONS[id].color;
+      Utils.panel(ctx, x, y, sz, sz, { seed: n + 1, line: 2.5, off: evo ? 3 : 2, accent: evo ? I.gold : I.petrol, flat: true });
+      Utils.icon(ctx, evo ? CFG.EVOLUTIONS[id].icon : CFG.WEAPONS[id].icon, x + sz / 2, y + sz * 0.42, sz * 0.5, col);
+      const dw = Math.floor((sz - 14) / 3);
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = i < lv ? (evo ? I.gold : I.cream) : 'rgba(20,23,26,0.8)';
+        ctx.fillRect(x + (sz - dw * 3 - 4) / 2 + i * (dw + 2), y + sz - 9, dw, 3);
+      }
+      y += sz + gap;
+    });
+    ctx.restore();
   }
 
   function updateLeaderboard() {
@@ -361,7 +325,7 @@ const UI = (() => {
   return {
     showGame, showMenu, showGameOver, updateScore, updateHighScore,
     updateRound, updateBossBar, hideBossBar, updatePowerups,
-    showNotify, setGamepad, drawIntermissionOverlay, drawDoneOverlay, drawCountdownOverlay,
+    showNotify, setGamepad, setCovered, drawIntermissionOverlay, drawLoadoutHUD, drawCountdownOverlay,
     drawSynergiesHUD, updateLeaderboard,
   };
 })();

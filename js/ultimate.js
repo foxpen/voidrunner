@@ -21,7 +21,7 @@ const Ultimate = (() => {
     if (before < CHARGE_MAX && charge >= CHARGE_MAX) {
       flashT = 45;
       if (typeof Audio !== 'undefined') Audio.sfx('rare');
-      if (typeof UI !== 'undefined') UI.showNotify('💥 NOVA PŘIPRAVENA — MEZERNÍK / TAP', '#00ffc8');
+      if (typeof UI !== 'undefined') UI.showNotify(Input.touchSeen ? '💥 NOVA: ŤUKNI' : Input.gpConnected ? '💥 NOVA: TLAČÍTKO A' : '💥 NOVA: MEZERNÍK', '#5cd6c0');
     }
   }
 
@@ -31,6 +31,7 @@ const Ultimate = (() => {
     if (!isReady()) return false;
     charge = 0;
     wave = { x: px, y: py, r: 12, hitSet: new Set(), bossHit: false };
+    Particles.spawnWord(px, py - 90, 'NOVA!', '#efe6d6', 46);
     if (typeof Audio !== 'undefined') Audio.sfx('emp');
     return true;
   }
@@ -47,7 +48,7 @@ const Ultimate = (() => {
       if (Utils.dist(wave.x, wave.y, e.x, e.y) <= wave.r) {
         wave.hitSet.add(e);
         e.hp -= WAVE_DMG;
-        Particles.spawn(e.x, e.y, '#00ffc8', 10);
+        Particles.spawn(e.x, e.y, '#5cd6c0', 10);
       }
     }
 
@@ -65,11 +66,11 @@ const Ultimate = (() => {
 
   // Expandující vlna — kreslí se mezi nepřáteli a hráčem
   function draw(ctx) {
-    if (!wave) return;
+    if (!wave || GFX.on) return;   // ve 3D vlnu kreslí GFX
     ctx.save();
-    ctx.strokeStyle = 'rgba(0,255,200,0.85)';
+    ctx.strokeStyle = 'rgba(92,214,192,0.85)';
     ctx.lineWidth   = 5;
-    ctx.shadowColor = '#00ffc8';
+    ctx.shadowColor = '#5cd6c0';
     ctx.shadowBlur  = 24;
     ctx.beginPath(); ctx.arc(wave.x, wave.y, wave.r, 0, Math.PI * 2); ctx.stroke();
     ctx.strokeStyle = 'rgba(120,255,230,0.35)';
@@ -96,8 +97,8 @@ const Ultimate = (() => {
 
     // Progress oblouk
     if (pct > 0) {
-      ctx.strokeStyle = ready ? `rgba(0,255,200,${pulse})` : 'rgba(0,200,170,0.75)';
-      ctx.shadowColor = '#00ffc8';
+      ctx.strokeStyle = ready ? `rgba(92,214,192,${pulse})` : 'rgba(98,196,216,0.7)';
+      ctx.shadowColor = '#5cd6c0';
       ctx.shadowBlur  = ready ? 16 * pulse : 6;
       ctx.beginPath();
       ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
@@ -118,9 +119,9 @@ const Ultimate = (() => {
     ctx.textAlign    = 'center';
     ctx.textBaseline = 'middle';
     if (ready) {
-      ctx.font        = '900 11px Orbitron, monospace';
-      ctx.fillStyle   = `rgba(0,255,200,${pulse})`;
-      ctx.shadowColor = '#00ffc8';
+      ctx.font        = `700 13px ${Utils.WORD}`;
+      ctx.fillStyle   = `rgba(92,214,192,${pulse})`;
+      ctx.shadowColor = '#5cd6c0';
       ctx.shadowBlur  = 10;
       ctx.fillText('NOVA', x, y);
       ctx.shadowBlur  = 0;
@@ -133,10 +134,14 @@ const Ultimate = (() => {
     ctx.restore();
   }
 
+  function shift(dx, dy) { if (wave) { wave.x -= dx; wave.y -= dy; } }
+
   return {
+    shift,
     reset, addCharge, isReady, fire, update, draw, drawHUD,
     get charge()     { return charge; },
     get max()        { return CHARGE_MAX; },
     get waveActive() { return !!wave; },
+    get wave()       { return wave; },
   };
 })();
