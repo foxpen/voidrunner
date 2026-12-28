@@ -4,6 +4,8 @@ const Enemies = (() => {
   let list = [];
   let pickups = [];
   let crystals = [];
+  let gems = [];           // XP orby { x,y,vx,vy,value,pull,age }
+  let chests = [];         // truhly z elit
   let enemyBullets = [];   // projectiles fired by 'shooter' role enemies
   let deathExplosions = []; // frame-1 bomber explosions checked for player collision
   let recentKills = 0;
@@ -17,12 +19,98 @@ const Enemies = (() => {
   function _isLoot(o) { return LOOT_ROLES[o.role] !== undefined; }
   function _killValue(o) {
     if (_isLoot(o)) return LOOT_ROLES[o.role];
+    if (o.role === 'elite') return 600;
     const base = KILL_VALUE[o.tier] || 25;
     const roleMult = (o.role === 'tank' || o.role === 'bomber') ? 1.5 : 1;
     return Math.round(base * roleMult);
   }
 
-  function clear() { list = []; pickups = []; crystals = []; enemyBullets = []; deathExplosions = []; }
+  function clear() {
+    list = []; pickups = []; crystals = []; gems = []; chests = [];
+    enemyBullets = []; deathExplosions = [];
+  }
+
+  // Konec kola: hrozby zmizí, ale loot doletí k lodi — hráč o nic nepřijde
+  function endRound() {
+    list = []; enemyBullets = []; deathExplosions = []; pickups = [];
+    [...gems, ...crystals, ...chests].forEach(g => { g.pull = Math.max(g.pull || 0, 9); });
+  }
+
+  // ── XP ORBY ───────────────────────────────────────────────────────────────
+  function _dropGem(x, y, value) {
+    if (gems.length >= CFG.XP.MAX_ORBS) {
+      Utils.randFrom(gems).value += value;
+      return;
+    }
+    const a = Math.random() * Math.PI * 2, s = 0.6 + Math.random() * 1.4;
+    gems.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, value, pull: 0, age: Math.random() * 60 });
+  }
+
+  function _xpValue(o) {
+    if (o.role === 'elite') return CFG.XP.ELITE;
+    return CFG.XP.PER_TIER[o.tier - 1] || 1;
+  }
+
+  // Přitažení k lodi. Jakmile se orb chytí, letí za hráčem a zrychluje.
+  function _pullToPlayer(g, range, slowMult) {
+    const dx = Player.x - g.x, dy = Player.y - g.y;
+    const d  = Math.hypot(dx, dy) || 1;
+    if (!g.pull && d < range) g.pull = 3;
+    if (!g.pull) return false;
+    g.pull = Math.min(22, g.pull + 0.45);
+    const step = Math.min(d, g.pull * slowMult);
+    g.x += dx / d * step;
+    g.y += dy / d * step;
+    return true;
+  }
+
+  // Co zůstalo daleko za lodí, zmizí
+  function _near(o, W, H, m) { return o.x > -m && o.x < W + m && o.y > -m && o.y < H + m; }
+
+  function _updateLoot(W, H, hasMagnet, slowMult) {
+    // Magnet vysaje orby z celé mapy, jinak rozhoduje dosah sběru
+    const range = hasMagnet ? Infinity : Player.pickupRange;
+    gems.forEach(g => {
+      g.age += slowMult;
+      if (_pullToPlayer(g, range, slowMult)) return;
+      g.x += g.vx * slowMult; g.y += g.vy * slowMult;
+      g.vx *= 0.94; g.vy *= 0.94;
+    });
+    chests.forEach(c => {
+      c.age += slowMult;
+      _pullToPlayer(c, Player.pickupRange, slowMult);
+    });
+    gems = gems.filter(g => _near(g, W, H, 900));
+  }
+
+  function collectGems() {
+    let total = 0;
+    gems = gems.filter(g => {
+      if (Utils.dist(Player.x, Player.y, g.x, g.y) > Player.w + 6) return true;
+      total += g.value;
+      return false;
+    });
+    return total;
+  }
+
+  function collectChests() {
+    const before = chests.length;
+    chests = chests.filter(c => Utils.dist(Player.x, Player.y, c.x, c.y) > Player.w + 18);
+    return before - chests.length;
+  }
+
+  // ── ELITA — jednou za kolo, zlatá, tuhá, nese truhlu ─────────────────────
+  function spawnElite(W, H, round, cards) {
+    const E  = CFG.ELITE;
+    const hp = Math.round(E.HP + round * E.HP_PER_ROUND + cards * E.HP_PER_CARD);
+    const e = edge(W, H), v = _inward(e, E.SPEED, 0.3);
+    list.push({
+      ..._baseLootFields(),
+      x: e.x, y: e.y, vx: v.vx, vy: v.vy, baseVx: v.vx, baseVy: v.vy, initSpd: E.SPEED,
+      size: E.SIZE, vertices: [], tier: 3, hue: 45, role: 'elite',
+      hp, maxHp: hp, _lastHp: hp,
+    });
+  }
 
   // ── Role picker: which combat role a tier-2/3 enemy gets ─────────────────
   function _pickRole(tier, round) {
@@ -49,8 +137,29 @@ const Enemies = (() => {
     return 'splitter';
   }
 
+  // Místo zrodu těsně za okrajem obrazu. Za letu častěji před lodí, v prvních
+  // kolech skoro jen před čumákem, ať má začátečník všechno na mušce.
+  function edge(W, H, pad = 60) {
+    const moving = Math.hypot(Player.vx, Player.vy) > 2, round = typeof Rounds !== 'undefined' ? Rounds.current : 1;
+    const front = Player.heading - Math.PI / 2;
+    const ahead = Math.random() < (moving ? 0.6 : 0.45) + (round <= 3 ? 0.25 : 0);
+    const a = ahead ? front + (Math.random() - 0.5) * 1.7 : Math.random() * Math.PI * 2;
+    const c = Math.cos(a), s = Math.sin(a), t = Math.min((W * 0.6 + pad) / (Math.abs(c) || 1e-6), (H * 0.6 + pad) / (Math.abs(s) || 1e-6));
+    return { x: W / 2 + c * t, y: H / 2 + s * t, a };
+  }
+  // Směr od okraje k lodi s rozptylem
+  function _inward(e, spd, spread) {
+    const a = Math.atan2(Player.y - e.y, Player.x - e.x) + (Math.random() - 0.5) * spread;
+    return { vx: Math.cos(a) * spd, vy: Math.sin(a) * spd };
+  }
+
+  // Svět se posouvá pod lodí
+  function shift(dx, dy) {
+    [list, pickups, crystals, gems, chests, enemyBullets, deathExplosions].forEach(l => l.forEach(o => { o.x -= dx; o.y -= dy; }));
+    list.forEach(o => { if (o.aimX !== undefined) { o.aimX -= dx; o.aimY -= dy; } });
+  }
+
   function spawnObstacle(W, H, difficulty, slowActive) {
-    const side = Math.random();
     let x, y, vx, vy;
     const slowMult = slowActive ? 0.35 : 1;
     const round = (typeof Rounds !== 'undefined') ? Rounds.current : 1;
@@ -89,9 +198,16 @@ const Enemies = (() => {
       hue  = 280 + Math.random() * 20; // fialová
     }
 
-    if (side < 0.6)      { x = Math.random() * W; y = -50; vx = (Math.random()-0.5)*spd; vy = spd; }
-    else if (side < 0.8) { x = -50; y = Math.random()*H*0.7; vx = spd; vy = (Math.random()-0.3)*spd*0.5; }
-    else                 { x = W+50; y = Math.random()*H*0.7; vx = -spd; vy = (Math.random()-0.3)*spd*0.5; }
+    // Úzký displej: menší a pomalejší nepřátelé, ať zbude místo na manévr
+    const nar = Utils.clamp(W / 800, 0.74, 1);
+    size *= nar; spd *= nar;
+
+    // Výdrž roste s kolem, aby vylepšená loď pořád měla s čím bojovat
+    const BL = CFG.BALANCE;
+    hp = Math.max(1, Math.round(hp * (nar < 0.8 ? 0.7 : 1) * (1 + (round - 1) * BL.ENEMY_HP + (round - 1) * (round - 1) * BL.ENEMY_HP_SQ + Math.pow(Math.max(0, round - 10), 2) * BL.ENEMY_HP_LATE)));
+
+    const e = edge(W, H), v = _inward(e, spd, 0.9);
+    x = e.x; y = e.y; vx = v.vx; vy = v.vy;
 
     vx *= slowMult; vy *= slowMult;
 
@@ -135,7 +251,7 @@ const Enemies = (() => {
       verts.push({ x: Math.cos(a)*r, y: Math.sin(a)*r });
     }
     const vx = Math.cos(ang) * spd;
-    const vy = Math.sin(ang) * spd + 0.6; // gentle downward bias
+    const vy = Math.sin(ang) * spd;
     list.push({
       x, y, vx, vy,
       baseVx: vx, baseVy: vy,
@@ -153,15 +269,14 @@ const Enemies = (() => {
     });
   }
 
-  function spawnPickupItem(W, atX, atY) {
+  function spawnPickupItem(W, H, atX, atY) {
     const typeKeys = Object.keys(CFG.POWERUPS);
     const type = Utils.randFrom(typeKeys);
     const def  = CFG.POWERUPS[type];
+    const here = atX !== undefined, e = here ? { x: atX, y: atY } : edge(W, H, 20);
+    const v = here ? { vx: 0, vy: 0 } : _inward(e, 1.4 + Math.random() * 0.8, 0.6);
     pickups.push({
-      type,
-      x: atX !== undefined ? atX : 60 + Math.random() * (W - 120),
-      y: atY !== undefined ? atY : -30,
-      vy: 1.2 + Math.random() * 0.8,
+      type, x: e.x, y: e.y, vx: v.vx, vy: v.vy,
       size: 16, bobPhase: Math.random() * Math.PI * 2,
       color: def.color, icon: def.icon,
     });
@@ -176,7 +291,7 @@ const Enemies = (() => {
     };
   }
 
-  function spawnCrystalRock(W) {
+  function spawnCrystalRock(W, H) {
     const size = 22 + Math.random() * 8;
     const nv = 7, vertices = [];
     for (let i = 0; i < nv; i++) {
@@ -184,9 +299,9 @@ const Enemies = (() => {
       const r = size * (0.6 + Math.random() * 0.4);
       vertices.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
     }
-    const vx = (Math.random() - 0.5) * 0.4, vy = 0.7 + Math.random() * 0.4;
+    const e = edge(W, H), { vx, vy } = _inward(e, 0.9 + Math.random() * 0.4, 0.7);
     list.push({
-      x: 60 + Math.random() * (W - 120), y: -50,
+      x: e.x, y: e.y,
       vx, vy, baseVx: vx, baseVy: vy, initSpd: 1,
       size, vertices, tier: 1, hue: 275, role: 'crystalRock',
       hp: 4, maxHp: 4, _lastHp: 4,
@@ -195,21 +310,20 @@ const Enemies = (() => {
   }
 
   function spawnCargoDrone(W, H) {
-    const fromLeft = Math.random() < 0.5;
-    const vx = (fromLeft ? 1 : -1) * 4.2;
+    const e = edge(W, H), { vx, vy } = _inward(e, 3.8, 0.9);
     list.push({
-      x: fromLeft ? -50 : W + 50, y: H * (0.15 + Math.random() * 0.35),
-      vx, vy: 0, baseVx: vx, baseVy: 0, initSpd: 4.2,
+      x: e.x, y: e.y, vx, vy, baseVx: vx, baseVy: vy, initSpd: 3.8,
       size: 16, vertices: [], tier: 1, hue: 180, role: 'cargo',
       hp: 2, maxHp: 2, _lastHp: 2,
       ..._baseLootFields(),
     });
   }
 
-  function spawnFuelTank(W) {
+  function spawnFuelTank(W, H) {
+    const e = edge(W, H), { vx, vy } = _inward(e, 0.7, 0.8);
     list.push({
-      x: 80 + Math.random() * (W - 160), y: -40,
-      vx: 0, vy: 0.55, baseVx: 0, baseVy: 0.55, initSpd: 0.55,
+      x: e.x, y: e.y,
+      vx, vy, baseVx: vx, baseVy: vy, initSpd: 0.7,
       size: 15, vertices: [], tier: 1, hue: 30, role: 'fuel',
       hp: 1, maxHp: 1, _lastHp: 1,
       ..._baseLootFields(),
@@ -219,12 +333,15 @@ const Enemies = (() => {
   function triggerEMP() {
     let bonus = 0;
     list.forEach(o => {
-      Particles.spawn(o.x, o.y, '#ff44ff', 8);
+      Particles.spawn(o.x, o.y, '#e88a6a', 8);
       bonus += [0, 12, 30, 60][o.tier] || 12;
       // EMP kill nesmí hráče připravit o měnu — 50% šance na normální drop
       if (Math.random() < 0.5) _spawnCrystals(o);
+      if (o.role !== 'elite') _dropGem(o.x, o.y, _xpValue(o));
     });
-    list = [];
+    // Elitu EMP jen poškodí, jinak by zmizela i s truhlou
+    list = list.filter(o => o.role === 'elite');
+    list.forEach(o => { o.hp -= Math.ceil(o.maxHp * 0.4); });
     Particles.spawnEmpWave(Player.x, Player.y, window.innerWidth, window.innerHeight);
     return bonus;
   }
@@ -292,9 +409,11 @@ const Enemies = (() => {
         }
       } else if (o.role === 'shooter') {
         // Shooter: strafe like chaser
-        const dx = Player.x - o.x;
-        o.baseVx += Math.sign(dx) * 0.025 * slowMult;
-        o.baseVx = Utils.clamp(o.baseVx, -o.initSpd * 1.3, o.initSpd * 1.3);
+        const dx = Player.x - o.x, dy = Player.y - o.y, dist = Math.hypot(dx, dy) || 1;
+        // Drží odstup a krouží: blízko couvá, daleko se přibližuje
+        const k = dist > 330 ? 1 : dist < 220 ? -0.8 : 0, side = o.rotSpeed > 0 ? 0.8 : -0.8;
+        o.baseVx += ((dx * k - dy * side) / dist * o.initSpd - o.baseVx) * 0.02 * slowMult;
+        o.baseVy += ((dy * k + dx * side) / dist * o.initSpd - o.baseVy) * 0.02 * slowMult;
 
         // ── Aim → Telegraph → Fire cycle ──
         // Cooldown counts down → spawns telegraph (30f aim) → fires.
@@ -346,9 +465,9 @@ const Enemies = (() => {
         }
       } else if (o.tier === 2) {
         // Default chaser (tier 2)
-        const dx = Player.x - o.x;
-        o.baseVx += Math.sign(dx) * 0.03 * slowMult;
-        o.baseVx = Utils.clamp(o.baseVx, -o.initSpd * 1.4, o.initSpd * 1.4);
+        const dx = Player.x - o.x, dy = Player.y - o.y, dist = Math.hypot(dx, dy) || 1;
+        o.baseVx += (dx / dist * o.initSpd - o.baseVx) * 0.012 * slowMult;
+        o.baseVy += (dy / dist * o.initSpd - o.baseVy) * 0.012 * slowMult;
       } else if (o.tier === 3) {
         // Default hunter (tier 3)
         const dx = Player.x - o.x, dy = Player.y - o.y;
@@ -366,7 +485,8 @@ const Enemies = (() => {
       o.y += o.vy;
       o.rot += o.rotSpeed * slowMult;
     });
-    list = list.filter(o => o.x > -100 && o.x < W+100 && o.y > -100 && o.y < H+100);
+    // Zůstávají i kus za obrazem, ať se k nim dá vrátit. Elita s truhlou neuteče nikdy.
+    list = list.filter(o => o.role === 'elite' || _near(o, W, H, 200 + W * 0.1));
 
     // ── Enemy bullet movement ──
     enemyBullets.forEach(b => {
@@ -382,7 +502,7 @@ const Enemies = (() => {
     const hasMagnet = activePU.magnet > 0 || Player.permMagnet;
     const magnetRange = 300;
     pickups.forEach(p => {
-      p.y += p.vy * slowMult;
+      p.x += p.vx * slowMult; p.y += p.vy * slowMult;
       p.bobPhase += 0.05;
       if (hasMagnet) {
         const dx = Player.x - p.x;
@@ -395,32 +515,32 @@ const Enemies = (() => {
         }
       }
     });
-    pickups = pickups.filter(p => p.y < H + 60);
+    pickups = pickups.filter(p => _near(p, W, H, 700));
 
     // Crystals movement + magnet pull
     crystals.forEach(c => {
-      c.x += c.vx * slowMult;
-      c.y += c.vy * slowMult;
+      c.x += c.vx * slowMult; c.y += c.vy * slowMult;
+      c.vx *= 0.97; c.vy *= 0.97;
       c.bobPhase += 0.06;
-      if (hasMagnet) {
-        const dx = Player.x - c.x;
-        const dy = Player.y - c.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist < magnetRange && dist > 1) {
-          const force = 5 * (1 - dist / magnetRange);
-          c.x += (dx / dist) * force;
-          c.y += (dy / dist) * force;
-        }
-      }
+      _pullToPlayer(c, hasMagnet ? Math.max(magnetRange, Player.pickupRange) : Player.pickupRange, slowMult);
     });
-    crystals = crystals.filter(c => c.y < H + 60);
+    crystals = crystals.filter(c => _near(c, W, H, 700));
+
+    _updateLoot(W, H, hasMagnet, slowMult);
 
     // Remove dead enemies — spawn crystals, handle special death effects
     const dying = list.filter(o => o.hp <= 0);
     dying.forEach(o => {
       recentKillValue += _killValue(o);
       _spawnCrystals(o);
-      Particles.spawn(o.x, o.y, o.tier === 3 ? '#ff8800' : '#ff3355', 8 + o.tier * 4);
+      _dropGem(o.x, o.y, _xpValue(o));
+      if (o.role === 'elite') {
+        chests.push({ x: o.x, y: o.y, pull: 0, age: 0 });
+        Particles.spawnWord(o.x, o.y - 50, 'KRACH!', '#ffc23d', 44);
+        Particles.spawnExplosion(o.x, o.y, 60);
+        Particles.spawn(o.x, o.y, '#f2c75c', 40);
+      }
+      Particles.spawn(o.x, o.y, o.tier === 3 ? '#f0953c' : '#e2604c', 8 + o.tier * 4);
 
       // ── Loot objekty — odměny ──
       if (o.role === 'crystalRock') {
@@ -435,12 +555,12 @@ const Enemies = (() => {
             size: 10,
           });
         }
-        Particles.spawn(o.x, o.y, '#cc77ff', 18);
+        Particles.spawn(o.x, o.y, '#d9b08a', 18);
       }
       if (o.role === 'cargo') {
         // Garantovaný power-up na místě sestřelu
-        spawnPickupItem(0, o.x, o.y);
-        Particles.spawn(o.x, o.y, '#00ffc8', 14);
+        spawnPickupItem(0, 0, o.x, o.y);
+        Particles.spawn(o.x, o.y, '#5cd6c0', 14);
       }
       if (o.role === 'fuel') {
         // Exploze — AoE 4 dmg všemu okolo (taktika: nalákat vlnu k nádrži)
@@ -450,13 +570,13 @@ const Enemies = (() => {
             other.hp -= 4;
           }
         });
-        if (typeof Audio !== 'undefined') Audio.sfx('explode');
+        if (typeof Audio !== 'undefined') Audio.sfx('explode', { x: o.x, size: 90 });
       }
 
       // Bomber: death explosion — registers for player collision check
       if (o.role === 'bomber') {
-        deathExplosions.push({ x: o.x, y: o.y, radius: 85 });
-        Particles.spawnExplosion(o.x, o.y, 85);
+        deathExplosions.push({ x: o.x, y: o.y, radius: 85 * Utils.clamp(window.innerWidth / 800, 0.7, 1) });
+        Particles.spawnExplosion(o.x, o.y, 85 * Utils.clamp(window.innerWidth / 800, 0.7, 1));
         // Spawn 2 burning fragments on random arcs
         for (let k = 0; k < 2; k++) {
           const ang = Math.random() * Math.PI * 2;
@@ -467,7 +587,7 @@ const Enemies = (() => {
       // Splitter: fragment into 2 mini splitters when killed (not on fragments themselves)
       if (o.role === 'splitter' && !o._isFragment) {
         for (let k = 0; k < 2; k++) {
-          const ang = (Math.random() * 0.8 - 0.4) + (k === 0 ? -Math.PI * 0.4 : -Math.PI * 0.6);
+          const ang = Math.atan2(o.vy, o.vx) + (k ? 1 : -1) * (0.9 + Math.random() * 0.5);
           _spawnFragment(o.x, o.y, ang, 14 + Math.random() * 4, 280 + Math.random() * 20);
         }
         Particles.spawn(o.x, o.y, '#cc66ff', 14);
@@ -524,7 +644,7 @@ const Enemies = (() => {
     for (let i = enemyBullets.length - 1; i >= 0; i--) {
       const b = enemyBullets[i];
       if (Utils.dist(Player.x, Player.y, b.x, b.y) < b.size + Player.w * 0.5) {
-        Particles.spawn(b.x, b.y, '#ff8800', 8);
+        Particles.spawn(b.x, b.y, '#f0953c', 8);
         enemyBullets.splice(i, 1);
         return true;
       }
@@ -548,7 +668,7 @@ const Enemies = (() => {
       const c = crystals[i];
       if (Utils.dist(Player.x, Player.y, c.x, c.y) < c.size + Player.w) {
         total += c.value;
-        Particles.spawn(c.x, c.y, '#aa44ff', 10);
+        Particles.spawn(c.x, c.y, '#ff8f7a', 10);
         crystals.splice(i, 1);
       }
     }
@@ -582,15 +702,16 @@ const Enemies = (() => {
     ctx.rotate(angle);
 
     // Barva trupu podle role — okamžitá čitelnost bojiště
-    // (chaser/hunter červená, tank zelená, bomber oranžová, splitter fialová, shooter žlutá)
+    // (všechno nebezpečné je teplé: korálová, jantarová, hnědá; studené barvy patří hráči)
     const ROLE_COLORS = {
-      tank:     '#44dd77',
-      bomber:   '#ff8822',
-      splitter: '#cc66ff',
-      shooter:  '#ffcc33',
+      tank:     '#c2784a',
+      bomber:   '#ff8a2a',
+      splitter: '#ffab82',
+      shooter:  '#ffb23d',
+      elite:    '#f2c75c',
     };
-    const sc  = ROLE_COLORS[o.role] || '#ff2233';
-    const s   = o.tier === 3 ? 1.35 : 1.0;
+    const sc  = ROLE_COLORS[o.role] || '#e8694a';
+    const s   = o.role === 'elite' ? 2.3 : o.tier === 3 ? 1.35 : 1.0;
     const pw  = 14 * s, ph = 18 * s;
 
     // Engine glow
@@ -689,19 +810,19 @@ const Enemies = (() => {
     ctx.shadowBlur = 0;
 
     // ── Role visuals ──
-    if (o.role === 'tank') {
+    if (o.role === 'tank' || o.role === 'elite') {
       // HP bar above ship
       const barW = pw * 2.5, barH = 4;
       const pct  = Math.max(0, o.hp / o.maxHp);
       ctx.fillStyle = '#111';
       ctx.fillRect(-barW/2, -ph * 1.25, barW, barH);
-      ctx.fillStyle = pct > 0.5 ? '#00cc44' : pct > 0.25 ? '#ffcc00' : '#ff3300';
+      ctx.fillStyle = pct > 0.5 ? '#efe6d6' : pct > 0.25 ? '#ffb23d' : '#e8694a';
       ctx.fillRect(-barW/2, -ph * 1.25, barW * pct, barH);
     } else if (o.role === 'bomber') {
       // Pulsing orange warning ring
       const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.008);
       ctx.strokeStyle = `rgba(255,120,0,${0.4 * pulse})`;
-      ctx.lineWidth = 2; ctx.shadowColor = '#ff8800'; ctx.shadowBlur = 8 * pulse;
+      ctx.lineWidth = 2; ctx.shadowColor = '#f0953c'; ctx.shadowBlur = 8 * pulse;
       ctx.beginPath(); ctx.arc(0, 0, o.size * 1.5, 0, Math.PI * 2); ctx.stroke();
       ctx.shadowBlur = 0;
     } else if (o.role === 'shooter') {
@@ -709,13 +830,13 @@ const Enemies = (() => {
       ctx.fillStyle = '#ff8866';
       ctx.fillRect(-1.5 * s, -ph * 1.05, 3 * s, ph * 0.20);
     } else if (o.role === 'splitter') {
-      // Pulsing purple aura — visual cue this one will split
+      // Pulsing peach aura — visual cue this one will split
       const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.012);
-      ctx.strokeStyle = `rgba(200,120,255,${0.45 * pulse})`;
-      ctx.lineWidth = 1.5; ctx.shadowColor = '#cc66ff'; ctx.shadowBlur = 10 * pulse;
+      ctx.strokeStyle = `rgba(255,171,130,${0.45 * pulse})`;
+      ctx.lineWidth = 1.5; ctx.shadowColor = '#ffab82'; ctx.shadowBlur = 10 * pulse;
       ctx.beginPath(); ctx.arc(0, 0, o.size * 1.25, 0, Math.PI * 2); ctx.stroke();
       // Inner divide line — hints at fracture
-      ctx.strokeStyle = `rgba(220,150,255,${0.5 * pulse})`;
+      ctx.strokeStyle = `rgba(255,200,160,${0.5 * pulse})`;
       ctx.lineWidth = 1; ctx.shadowBlur = 0;
       ctx.beginPath();
       ctx.moveTo(-pw * 0.45, 0); ctx.lineTo(pw * 0.45, 0); ctx.stroke();
@@ -746,10 +867,10 @@ const Enemies = (() => {
     // Radial gradient — lit from top-left (matches BH light source)
     const grd = ctx.createRadialGradient(-o.size * 0.3, -o.size * 0.3, o.size * 0.05, 0, 0, o.size * 1.1);
     if (o.role === 'crystalRock') {
-      // Krystalový asteroid — fialový, svítí (loot piñata)
-      grd.addColorStop(0,   '#9a6ad0');
-      grd.addColorStop(0.5, '#5a3088');
-      grd.addColorStop(1,   '#241040');
+      // Krystalový asteroid — zlatavý, svítí (loot piñata)
+      grd.addColorStop(0,   '#d8b868');
+      grd.addColorStop(0.5, '#7a6232');
+      grd.addColorStop(1,   '#2c2412');
     } else if (o.tier === 1) {
       // Small — cool blue-grey
       grd.addColorStop(0,   '#6a7a8a');
@@ -772,13 +893,13 @@ const Enemies = (() => {
     // Krystalový asteroid — pulzující jiskry + glow okraj
     if (o.role === 'crystalRock') {
       const sparkle = 0.5 + 0.5 * Math.sin(Date.now() * 0.005 + o.x);
-      ctx.strokeStyle = `rgba(200,130,255,${0.5 + 0.3 * sparkle})`;
+      ctx.strokeStyle = `rgba(242,212,136,${0.5 + 0.3 * sparkle})`;
       ctx.lineWidth   = 1.5;
-      ctx.shadowColor = '#aa44ff';
+      ctx.shadowColor = '#f2d488';
       ctx.shadowBlur  = 14 * sparkle;
       ctx.stroke();
       // Vystupující krystalky
-      ctx.fillStyle = `rgba(220,160,255,${0.6 + 0.4 * sparkle})`;
+      ctx.fillStyle = `rgba(255,236,180,${0.6 + 0.4 * sparkle})`;
       [[0.3, -0.2], [-0.25, 0.3], [0.05, 0.05]].forEach(([fx, fy]) => {
         ctx.save();
         ctx.translate(o.size * fx, o.size * fy);
@@ -845,23 +966,11 @@ const Enemies = (() => {
   function _sb(ctx, v) { ctx.shadowBlur = _dense ? 0 : v; }
 
   function draw(ctx) {
-    _dense = list.length > 38;
+    _dense = list.length > 22;
     // Enemy bullets
-    enemyBullets.forEach(b => {
-      ctx.save();
-      ctx.shadowColor = '#ff8800';
-      ctx.shadowBlur  = 10;
-      ctx.fillStyle   = '#ff6600';
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffcc66';
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, b.size * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.restore();
-    });
+    enemyBullets.forEach(b => Shot.draw(ctx, b.x, b.y, b.size * 1.25, 0, 'orb'));
+
+    if (GFX.on) { _drawOverlays(ctx); return; }
 
     list.forEach(o => {
       if (o.role === 'cargo')     _drawCargo(ctx, o);
@@ -870,6 +979,8 @@ const Enemies = (() => {
       else                        _drawEnemyShip(ctx, o);
     });
     crystals.forEach(c => _drawCrystal(ctx, c));
+    _drawGems(ctx);
+    chests.forEach(c => _drawChest(ctx, c));
 
     // Pickups — teal diamond/hexagon gem
     pickups.forEach(p => {
@@ -922,6 +1033,66 @@ const Enemies = (() => {
     });
   }
 
+  // Nad 3D modely zůstávají ve 2D jen údaje: životy, hodnoty a ikony
+  function _drawOverlays(ctx) {
+    list.forEach(o => {
+      if ((o.role !== 'tank' && o.role !== 'elite') || o.hp >= o.maxHp) return;
+      const w = o.size * 1.5, y = o.y - o.size * 1.25, pct = Math.max(0, o.hp / o.maxHp);
+      ctx.fillStyle = 'rgba(8,14,18,0.8)'; ctx.fillRect(o.x - w / 2 - 1, y - 1, w + 2, 5);
+      ctx.fillStyle = pct > 0.5 ? '#efe6d6' : pct > 0.25 ? '#ffb23d' : '#e8694a'; ctx.fillRect(o.x - w / 2, y, w * pct, 3);
+    });
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    crystals.forEach(c => {
+      if (c.value <= 1) return;
+      ctx.font = `bold ${Math.max(9, c.size * 0.65)}px Orbitron, monospace`; ctx.fillStyle = '#efe6d6';
+      ctx.fillText(c.value, c.x, c.y + Math.sin(c.bobPhase) * 4 + c.size * 1.6);
+    });
+    pickups.forEach(p => { ctx.font = `${p.size * 0.95}px sans-serif`; ctx.fillStyle = '#efe6d6'; ctx.fillText(p.icon, p.x, p.y + Math.sin(p.bobPhase) * 5 + 1); });
+    ctx.restore();
+  }
+
+  // Barva i velikost podle hodnoty; kosočtverec, ať se neplete s kulatými střelami
+  function _drawGems(ctx) {
+    gems.forEach(g => {
+      const col = g.value >= 10 ? '#f2c75c' : g.value >= 3 ? '#d3e06a' : g.value === 2 ? '#a9e07a' : '#7fd98c';
+      const r   = (g.value >= 10 ? 8 : g.value >= 3 ? 6 : 4.5) + Math.sin(g.age * 0.12) * 0.7;
+      Glow.draw(ctx, g.x, g.y, r * 3, col, 0.55);
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(g.x, g.y - r * 1.3); ctx.lineTo(g.x + r * 0.85, g.y);
+      ctx.lineTo(g.x, g.y + r * 1.3); ctx.lineTo(g.x - r * 0.85, g.y);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillRect(g.x - 1, g.y - r * 0.6, 2, r * 0.7);
+    });
+  }
+
+  function _drawChest(ctx, c) {
+    const bob = Math.sin(c.age * 0.07) * 4;
+    ctx.save();
+    ctx.translate(c.x, c.y + bob);
+    Glow.draw(ctx, 0, 0, 62 + Math.sin(c.age * 0.1) * 6, '#f2c75c', 0.7);
+    // Paprsky — truhla musí být vidět i v chaosu
+    ctx.strokeStyle = 'rgba(255,216,74,0.35)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 8; i++) {
+      const a = c.age * 0.015 + i / 8 * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 26, Math.sin(a) * 26);
+      ctx.lineTo(Math.cos(a) * 40, Math.sin(a) * 40);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#4a2f0a'; ctx.strokeStyle = '#f2c75c'; ctx.lineWidth = 2;
+    ctx.fillRect(-17, -4, 34, 16); ctx.strokeRect(-17, -4, 34, 16);
+    ctx.fillStyle = '#6b4510';
+    ctx.beginPath();
+    ctx.moveTo(-17, -4); ctx.lineTo(-13, -14); ctx.lineTo(13, -14); ctx.lineTo(17, -4);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff2b0'; ctx.fillRect(-3, -7, 6, 8);
+    ctx.restore();
+  }
+
   function _drawCrystal(ctx, c) {
     const bob = Math.sin(c.bobPhase) * 4;
     const pulse = 0.6 + 0.4 * Math.sin(c.bobPhase * 1.5);
@@ -929,15 +1100,15 @@ const Enemies = (() => {
     ctx.translate(c.x, c.y + bob);
 
     // Outer aura
-    ctx.fillStyle = `rgba(160,60,255,${0.12 * pulse})`;
+    ctx.fillStyle = `rgba(242,212,136,${0.12 * pulse})`;
     ctx.beginPath(); ctx.arc(0, 0, c.size * 2.2, 0, Math.PI * 2); ctx.fill();
 
     // Crystal body — rotated square (diamond)
-    ctx.shadowColor = '#aa44ff';
+    ctx.shadowColor = '#f2d488';
     ctx.shadowBlur  = 14 * pulse;
-    ctx.strokeStyle = '#cc77ff';
+    ctx.strokeStyle = '#d9b08a';
     ctx.lineWidth   = 1.5;
-    ctx.fillStyle   = 'rgba(140,40,240,0.35)';
+    ctx.fillStyle   = 'rgba(242,212,136,0.3)';
     ctx.save();
     ctx.rotate(Math.PI / 4);
     ctx.beginPath();
@@ -947,7 +1118,7 @@ const Enemies = (() => {
 
     // Inner bright core
     ctx.shadowBlur  = 8;
-    ctx.fillStyle   = `rgba(200,120,255,${0.80 * pulse})`;
+    ctx.fillStyle   = `rgba(255,240,196,${0.80 * pulse})`;
     ctx.beginPath();
     ctx.arc(0, 0, c.size * 0.35, 0, Math.PI * 2);
     ctx.fill();
@@ -971,17 +1142,17 @@ const Enemies = (() => {
     ctx.save();
     ctx.translate(o.x, o.y);
     // Tělo
-    ctx.fillStyle   = '#0a2a28';
-    ctx.strokeStyle = '#00ddb8';
+    ctx.fillStyle   = '#1e2a12';
+    ctx.strokeStyle = '#a9d86a';
     ctx.lineWidth   = 1.5;
-    ctx.shadowColor = '#00ffc8';
+    ctx.shadowColor = '#a9d86a';
     ctx.shadowBlur  = 12;
     ctx.beginPath();
     ctx.rect(-o.size, -o.size * 0.55, o.size * 2, o.size * 1.1);
     ctx.fill(); ctx.stroke();
     // Pruhy kontejneru
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = 'rgba(0,255,200,0.35)';
+    ctx.strokeStyle = 'rgba(169,216,106,0.35)';
     ctx.lineWidth = 1;
     [-0.4, 0, 0.4].forEach(fx => {
       ctx.beginPath();
@@ -996,8 +1167,8 @@ const Enemies = (() => {
     ctx.fillText('📦', 0, 1);
     ctx.globalAlpha = 1;
     // Blikající maják
-    ctx.fillStyle = blink ? '#00ffc8' : '#00ffc833';
-    ctx.shadowColor = '#00ffc8'; ctx.shadowBlur = blink ? 10 : 0;
+    ctx.fillStyle = blink ? '#5cd6c0' : '#5cd6c033';
+    ctx.shadowColor = '#5cd6c0'; ctx.shadowBlur = blink ? 10 : 0;
     ctx.beginPath(); ctx.arc(0, -o.size * 0.85, 2.5, 0, Math.PI * 2); ctx.fill();
     ctx.shadowBlur = 0;
     ctx.textBaseline = 'alphabetic';
@@ -1047,6 +1218,12 @@ const Enemies = (() => {
     get list()            { return list; },
     get recentKills()     { return recentKills; },
     get recentKillValue() { return recentKillValue; },
+    get gems()    { return gems; },
+    get chests()  { return chests; },
+    get crystals() { return crystals; },
+    get pickups()  { return pickups; },
+    get bullets() { return enemyBullets; },
+    shift, edge, endRound, collectGems, collectChests, spawnElite,
     clear, spawnObstacle, spawnPickupItem, triggerEMP,
     spawnCrystalRock, spawnCargoDrone, spawnFuelTank,
     update, checkPlayerCollision, checkPickupCollision, checkCrystalCollision,

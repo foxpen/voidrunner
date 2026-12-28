@@ -2,11 +2,17 @@
 
 const Input = (() => {
   const keys = {};
-  let _prevGpStart = false;
   let _gpConnected = false;
   let _gpId = '';
 
-  window.addEventListener('keydown', e => { keys[e.code] = true; });
+  let _startEdge = false;   // Enter/mezerník stisknutý od posledního kroku
+
+  window.addEventListener('keydown', e => {
+    // Psaní do políčka (jméno pilota) není herní vstup
+    if (e.target && e.target.tagName === 'INPUT') return;
+    keys[e.code] = true;
+    if (!e.repeat && (e.code === 'Enter' || e.code === 'Space')) _startEdge = true;
+  });
   window.addEventListener('keyup',   e => { keys[e.code] = false; });
   // Při ztrátě fokusu (alt-tab) nepřijde keyup — vynuluj, ať loď neletí sama
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -25,6 +31,7 @@ const Input = (() => {
   let tiltX      = 0, tiltY = 0;
   let tiltCalibX = 0, tiltCalibY = 0;
   let tiltEnabled = false;
+  let tiltWanted  = localStorage.getItem('vr_tilt') === '1';   // volba v nastavení
   let _rawGamma  = 0, _rawBeta = 90;
 
   const TILT_DEAD = 5;   // degrees dead zone
@@ -56,36 +63,76 @@ const Input = (() => {
     tiltCalibY = _rawBeta - 90;
   }
 
-  // ── TOUCH — tap = start, auto-calibrate tilt ───────────────────────────────
-  let _touchPressed = false;
-  let _prevTouchPressed = false;
+  // Volat z kliknutí — iOS si o povolení senzoru řekne jen v reakci na gesto
+  function setTilt(on) {
+    tiltWanted = on;
+    localStorage.setItem('vr_tilt', on ? '1' : '0');
+    if (!on) {
+      window.removeEventListener('deviceorientation', _onOrientation);
+      tiltEnabled = false; tiltX = tiltY = 0;
+      return;
+    }
+    if (typeof DeviceOrientationEvent === 'undefined') return;
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission()
+        .then(r => { if (r === 'granted') _startTilt(); })
+        .catch(() => {});
+    } else {
+      _startTilt();
+    }
+  }
 
-  window.addEventListener('touchstart', () => {
-    _touchPressed = true;
-    // Calibrate tilt to current position on first touch
-    calibrateTilt();
-    // Request iOS permission if needed
-    if (!tiltEnabled) {
-      if (typeof DeviceOrientationEvent !== 'undefined' &&
-          typeof DeviceOrientationEvent.requestPermission === 'function') {
-        DeviceOrientationEvent.requestPermission()
-          .then(s => { if (s === 'granted') _startTilt(); })
-          .catch(() => {});
+  if (tiltWanted) {
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+      window.addEventListener('touchend', () => setTilt(true), { once: true });
+    } else {
+      setTilt(true);
+    }
+  }
+
+  // ── DOTYK — plovoucí joystick: vznikne tam, kam hráč položí prst ──────────
+  const STICK_R  = 56;     // px do plné rychlosti
+  const TAP_MS   = 220;
+  const TAP_DIST = 12;
+  const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0, t: 0, moved: 0 };
+  let _novaTap = false;
+  let _touchSeen = false;
+
+  window.addEventListener('touchstart', e => {
+    _touchSeen = true;
+    for (const t of e.changedTouches) {
+      if (stick.id === null) {
+        Object.assign(stick, { id: t.identifier, ox: t.clientX, oy: t.clientY, x: t.clientX, y: t.clientY, t: performance.now(), moved: 0 });
       } else {
-        _startTilt();
+        _novaTap = true;   // druhý prst = NOVA, první dál řídí
       }
     }
   }, { passive: true });
 
-  window.addEventListener('touchend', () => {
-    _touchPressed = false;
+  window.addEventListener('touchmove', e => {
+    for (const t of e.changedTouches) {
+      if (t.identifier !== stick.id) continue;
+      stick.x = t.clientX; stick.y = t.clientY;
+      const dx = stick.x - stick.ox, dy = stick.y - stick.oy, d = Math.hypot(dx, dy);
+      stick.moved = Math.max(stick.moved, d);
+      // Střed se veze za prstem, takže změna směru reaguje hned
+      if (d > STICK_R) {
+        stick.ox = stick.x - dx / d * STICK_R;
+        stick.oy = stick.y - dy / d * STICK_R;
+      }
+    }
   }, { passive: true });
 
-  // Auto-start tilt on non-iOS (no permission needed)
-  if (typeof DeviceOrientationEvent !== 'undefined' &&
-      typeof DeviceOrientationEvent.requestPermission !== 'function') {
-    _startTilt();
+  function _touchEnd(e) {
+    for (const t of e.changedTouches) {
+      if (t.identifier !== stick.id) continue;
+      if (e.type === 'touchend' && performance.now() - stick.t < TAP_MS && stick.moved < TAP_DIST) _novaTap = true;
+      stick.id = null;
+    }
   }
+  window.addEventListener('touchend',    _touchEnd, { passive: true });
+  window.addEventListener('touchcancel', _touchEnd, { passive: true });
 
   // ── GAMEPAD ────────────────────────────────────────────────────────────────
   function getGamepad() {
@@ -99,10 +146,18 @@ const Input = (() => {
       if (gp.buttons[15]?.pressed) x =  1;
       if (gp.buttons[12]?.pressed) y = -1;
       if (gp.buttons[13]?.pressed) y =  1;
-      const start = !!(gp.buttons[9]?.pressed || gp.buttons[0]?.pressed);
-      return { x, y, start };
+      return { x, y, a: !!gp.buttons[0]?.pressed, start: !!gp.buttons[9]?.pressed };
     }
-    return { x: 0, y: 0, start: false };
+    return { x: 0, y: 0, a: false, start: false };
+  }
+
+  // Hrany gamepadu (stisk, ne držení). Drží, dokud je nespotřebuje krok hry.
+  const pad = { a: false, start: false, left: false, right: false, up: false, down: false };
+  const _padPrev = { ...pad };
+  function poll() {
+    const g = getGamepad();
+    const now = { a: g.a, start: g.start, left: g.x < -0.5, right: g.x > 0.5, up: g.y < -0.5, down: g.y > 0.5 };
+    for (const k in pad) { pad[k] = pad[k] || (now[k] && !_padPrev[k]); _padPrev[k] = now[k]; }
   }
 
   return {
@@ -115,7 +170,10 @@ const Input = (() => {
       if (keys['ArrowDown'] || keys['KeyS']) iy += 1;
       ix += gp.x;
       iy += gp.y;
-      if (tiltEnabled) {
+      if (stick.id !== null) {
+        const dx = (stick.x - stick.ox) / STICK_R, dy = (stick.y - stick.oy) / STICK_R;
+        if (Math.hypot(dx, dy) > 0.12) { ix += dx; iy += dy; }
+      } else if (tiltEnabled) {
         ix += tiltX;
         iy += tiltY;
       }
@@ -124,26 +182,32 @@ const Input = (() => {
       return { x: ix, y: iy };
     },
 
+    // Jen nový stisk — držený mezerník (NOVA) nesmí po smrti hned restartovat
     isStartPressed() {
-      const gp         = getGamepad();
-      const gpStart    = gp.start;
-      const gpPress    = gpStart && !_prevGpStart;
-      const touchPress = _touchPressed && !_prevTouchPressed;
-      const pressed    = !!(keys['Enter'] || keys['Space'] || gpPress || touchPress);
-      _prevGpStart      = gpStart;
-      _prevTouchPressed = _touchPressed;
+      const pressed = _startEdge || pad.start || pad.a;
+      _startEdge = false;
       return pressed;
     },
 
-    calibrateTilt,
+    takeNovaTap() { const t = _novaTap; _novaTap = false; return t; },
+
+    poll, pad, clearPad() { for (const k in pad) pad[k] = false; }, calibrateTilt, setTilt,
 
     isDown(code) { return !!keys[code]; },
 
-    tick() {
-      const gp = getGamepad();
-      _prevGpStart = gp.start;
+    // Joystick se kreslí až když prst opravdu táhne
+    drawStick(ctx) {
+      if (stick.id === null || stick.moved < 8) return;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(92,214,192,0.28)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(stick.ox, stick.oy, STICK_R, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(92,214,192,0.30)';
+      ctx.beginPath(); ctx.arc(stick.x, stick.y, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     },
 
+    get tiltWanted()   { return tiltWanted; },
+    get touchSeen()    { return _touchSeen; },
     get gpConnected()  { return _gpConnected; },
     get gpId()         { return _gpId; },
     get tiltEnabled()  { return tiltEnabled; },

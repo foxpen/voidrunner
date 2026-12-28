@@ -1,454 +1,841 @@
 // ─── VOID RUNNER — AUDIO ────────────────────────────────────────────────────
-// Hudba: Interstellar styl — varhany, hlubokáé drony, reverb, pomalé akordy
-// Spouští se JEN při hraní (ne na menu/onboardingu)
+// Vše syntetizované přes WebAudio, žádné soubory.
+//
+// Zapojení:
+//   hudba (session) → duck → danger lowpass ─┐
+//                   └ reverb ┘               ├→ musicBus ┐
+//   tlukot srdce ────────────────────────────┘           ├→ master → limiter → softclip → výstup
+//   sfx hlasy → sfxBus (+ krátký dozvuk) ────────────────┘
+//
+// Hudba: Interstellar styl — varhany, hluboké drony, reverb, pomalé akordy
+// Am–F–C–G. Podle intenzity se přidávají vrstvy: bas, arpeggio, bubny, žestě.
 
 const Audio = (() => {
   let ctx = null;
-  let master = null;
-  let reverb = null;
-  let musicPlaying = false;
-  let allNodes = [];
-  let fadeGain = null;
+  let master = null, musicBus = null, sfxBus = null, sfxVerb = null;
+  let duck = null, musicIn = null, dangerLP = null;
+  let noise = null;                 // sdílené šumové buffery { white, brown, crackle }
+  let organWave = null;
 
-  // Chord progression — Am, F, C, G (Hans Zimmer vibes)
-  const CHORDS = [
-    [110, 130.81, 164.81, 220],      // Am  — A2 C3 E3 A3
-    [87.31, 130.81, 174.61, 261.63], // F   — F2 C3 F3 C4
-    [65.41, 130.81, 164.81, 196],    // C   — C2 C3 E3 G3
-    [98, 123.47, 146.83, 196],       // G   — G2 B2 D3 G3
-  ];
-  let chordIdx = 0;
-  let chordTimer = null;
-
-  // ── INIT ──────────────────────────────────────────────────────────────────
   let musicEnabled = true;
   let sfxEnabled   = true;
+  let paused       = false;         // suspend() volaný hrou
+  let intensity    = 0;             // cílová intenzita 0..1
+  let danger       = false;
 
+  const MASTER_VOL = 0.55;
+
+  const _clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const _rnd   = (a, b) => a + Math.random() * (b - a);
+
+  // ── INIT ──────────────────────────────────────────────────────────────────
   function init() {
     if (ctx) return;
     try {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
-      master = ctx.createGain();
-      master.gain.value = 0.55;
-      master.connect(ctx.destination);
-      // Reverb — kratší buffer aby neblokoval (1s místo 4.5s)
-      setTimeout(() => { reverb = _makeReverb(1.0); }, 0);
-    } catch(e) { console.warn('Audio init failed:', e); }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      ctx = new AC();
+
+      master = _gain(MASTER_VOL);
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 12;
+      comp.attack.value = 0.002;  comp.release.value = 0.16;
+      // Kompresor v prohlížeči sám přidává zesílení — tady ho vracíme zpět.
+      // Zároveň ×0.5, protože softclip má křivku pro rozsah ±2.
+      const trim = _gain(0.5 * 0.85);
+      const clip = ctx.createWaveShaper();
+      clip.curve = _softClip();
+      master.connect(comp); comp.connect(trim); trim.connect(clip);
+      clip.connect(ctx.destination);
+
+      musicBus = _gain(0.55); musicBus.connect(master);
+      sfxBus   = _gain(1);  sfxBus.connect(master);
+
+      _makeNoise();
+      const ir = _makeImpulse(1.8);
+
+      // Hudební řetěz
+      musicIn  = _gain(1);
+      duck     = _gain(1);
+      dangerLP = ctx.createBiquadFilter();
+      dangerLP.type = 'lowpass'; dangerLP.Q.value = 0.5;
+      dangerLP.frequency.value = danger ? 480 : 18000;
+      musicIn.connect(duck);
+      const mv = ctx.createConvolver(); mv.buffer = ir;
+      musicIn.connect(mv); mv.connect(duck);
+      duck.connect(dangerLP); dangerLP.connect(musicBus);
+
+      // Dozvuk efektů — posílají do něj jen velké zvuky
+      sfxVerb = ctx.createConvolver(); sfxVerb.buffer = ir;
+      sfxVerb.connect(sfxBus);
+
+      // Varhanní rejstřík v jedné vlně: harmonické 1,2,3,4,6
+      const re = new Float32Array(7);
+      const im = new Float32Array([0, 1, 0.5, 0.25, 0.12, 0, 0.06]);
+      organWave = ctx.createPeriodicWave(re, im, { disableNormalization: true });
+    } catch (e) {
+      console.warn('Audio init failed:', e);
+      ctx = null;
+    }
   }
 
+  function _gain(v) { const g = ctx.createGain(); g.gain.value = v; return g; }
+
+  // Lineární do 0.75, pak plynule k 0.97 — výstup nikdy nepřekročí 1.0
+  function _softClip() {
+    const n = 4097, c = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1) * 2 - 1) * 2, a = Math.abs(x);
+      c[i] = Math.sign(x) * (a < 0.75 ? a : 0.75 + 0.22 * Math.tanh((a - 0.75) / 0.22));
+    }
+    return c;
+  }
+
+  function _makeImpulse(dur) {
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = buf.getChannelData(c);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const k = 1 - i / len;
+        // konec dozvuku je tmavší než začátek
+        lp += ((Math.random() * 2 - 1) - lp) * (0.15 + 0.75 * k);
+        d[i] = lp * k * k * k;
+      }
+    }
+    return buf;
+  }
+
+  // Šum se spočítá jednou, hlasy z něj jen čtou od náhodného místa
+  function _makeNoise() {
+    const sr = ctx.sampleRate, len = sr * 2 | 0;
+    const mk = fill => {
+      const b = ctx.createBuffer(1, len, sr);
+      fill(b.getChannelData(0));
+      return b;
+    };
+    noise = {
+      white: mk(d => { for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; }),
+      brown: mk(d => {
+        let v = 0;
+        for (let i = 0; i < len; i++) {
+          v = (v + 0.04 * (Math.random() * 2 - 1)) / 1.004;
+          d[i] = _clamp(v * 3.2, -1, 1);
+        }
+      }),
+      // řídké prasknutí — dohořívající trosky
+      crackle: mk(d => {
+        let e = 0;
+        for (let i = 0; i < len; i++) {
+          if (Math.random() < 70 / sr) e = _rnd(0.3, 1);
+          d[i] = (Math.random() * 2 - 1) * e;
+          e *= 0.994;
+        }
+      }),
+    };
+  }
+
+  // Voláme vždy, bez ohledu na ctx.state: přechod stavu je asynchronní
+  // a rychlé pauza → pokračovat by jinak nechalo zvuk vypnutý.
   function resume() {
-    try { ctx?.state === 'suspended' && ctx.resume(); } catch(e) {}
+    paused = false;
+    try { if (ctx && ctx.state !== 'closed') ctx.resume()?.catch?.(() => {}); } catch (e) {}
   }
 
   function suspend() {
-    try { ctx?.state === 'running' && ctx.suspend(); } catch(e) {}
+    paused = true;
+    try { if (ctx && ctx.state !== 'closed') ctx.suspend()?.catch?.(() => {}); } catch (e) {}
   }
 
   function setMusic(enabled) {
-    musicEnabled = enabled;
-    if (!enabled) stopMusic();
-    else if (!musicPlaying) startMusic();
+    musicEnabled = !!enabled;
+    if (!musicEnabled) {
+      // přepínač hudby nesmí zapomenout, že zrovna běží boss
+      const i = intensity, d = danger;
+      stopMusic();
+      intensity = i; setDanger(d);
+    } else if (!session) startMusic();
   }
 
-  function setSfx(enabled) { sfxEnabled = enabled; }
+  // Ztlumení hudby pod mluveným slovem
+  function voiceDuck(on) {
+    if (musicBus && ctx) musicBus.gain.setTargetAtTime(on ? 0.2 : 0.55, ctx.currentTime, on ? 0.15 : 0.5);
+  }
 
-  // Impulse reverb — krátký (1s) = malý buffer, bez freeze
-  function _makeReverb(duration) {
-    try {
-      const len  = Math.floor(ctx.sampleRate * duration);
-      const buf  = ctx.createBuffer(2, len, ctx.sampleRate);
-      for (let c = 0; c < 2; c++) {
-        const data = buf.getChannelData(c);
-        for (let i = 0; i < len; i++) {
-          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.0);
-        }
+  function setSfx(enabled) { sfxEnabled = !!enabled; }
+
+  // ══ HUDBA ═════════════════════════════════════════════════════════════════
+  // Chord progression — Am, F, C, G (Hans Zimmer vibes)
+  const CHORDS = [
+    [110, 130.81, 164.81, 220],      // Am — A2 C3 E3 A3
+    [87.31, 130.81, 174.61, 261.63], // F  — F2 C3 F3 C4
+    [65.41, 130.81, 164.81, 196],    // C  — C2 C3 E3 G3
+    [98, 123.47, 146.83, 196],       // G  — G2 B2 D3 G3
+  ];
+  const BAR = 16, CHORD_STEPS = 64;             // akord = 4 takty po 16 šestnáctinách
+  const BPM_CALM = 80, BPM_BOSS = 92;           // při 80 BPM trvá akord 12 s
+  const ARP = [0, 2, 3, 2, 1, 2, 3, 1];
+
+  let session = null;       // právě hrající hudba; každá má vlastní uzly
+  let sessionsAlive = 0;    // včetně doznívajících
+
+  // Zdroj patřící do session: po dohrání se sám odpojí a zapomene
+  function _own(s, src, nodes) {
+    s.live.add(src);
+    src.onended = () => {
+      s.live.delete(src);
+      try { src.disconnect(); } catch (e) {}
+      for (const n of nodes) { try { n.disconnect(); } catch (e) {} }
+      if (s.stopped && !s.live.size) {
+        for (const n of s.fixed) { try { n.disconnect(); } catch (e) {} }
+        s.fixed.length = 0;
+        sessionsAlive--;
       }
-      const conv = ctx.createConvolver();
-      conv.buffer = buf;
-      conv.connect(master);
-      return conv;
-    } catch(e) { return null; }
+    };
   }
 
-  // ── ORGAN NOTE ─────────────────────────────────────────────────────────────
-  // Pipe organ = sum of sine harmonics
-  function _organ(freq, gainVal, startTime, dur, target) {
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, startTime);
-    g.gain.linearRampToValueAtTime(gainVal, startTime + 0.8);
-    g.gain.setValueAtTime(gainVal, startTime + dur - 1.5);
-    g.gain.linearRampToValueAtTime(0, startTime + dur);
-    g.connect(target);
-    allNodes.push(g);
-
-    // Harmonics: 1, 2, 3, 4, 5 (organ character)
-    const harmonics = [1, 2, 3, 4, 6];
-    const amps      = [1, 0.5, 0.25, 0.12, 0.06];
-    harmonics.forEach((h, i) => {
-      const osc = ctx.createOscillator();
-      const hg  = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq * h;
-      hg.gain.value = amps[i];
-      osc.connect(hg); hg.connect(g);
-      osc.start(startTime); osc.stop(startTime + dur + 0.1);
-      allNodes.push(osc, hg);
-    });
+  function _layer(s, name, thr, vol, node) {
+    const g = _gain(0);
+    if (node) { g.connect(node); node.connect(s.out); } else g.connect(s.out);
+    s.fixed.push(g); if (node) s.fixed.push(node);
+    s.layers[name] = { g, thr, vol, on: false, until: 0 };
     return g;
   }
 
-  // ── DRONE ─────────────────────────────────────────────────────────────────
-  function _startDrone() {
-    const dg = ctx.createGain();
-    dg.gain.value = 0.18;
-    if (reverb) dg.connect(reverb);
-    dg.connect(master);
-
-    // Sub-bass drone A1 (55 Hz)
-    const lfo = ctx.createOscillator();
-    const lfoG = ctx.createGain();
-    lfo.type = 'sine'; lfo.frequency.value = 0.05;
-    lfoG.gain.value = 3;
-    lfo.connect(lfoG); lfo.start();
-    allNodes.push(lfo, lfoG);
-
-    [55, 82.41, 110].forEach((f, i) => {
-      const osc = ctx.createOscillator();
-      const g   = ctx.createGain();
-      const filt = ctx.createBiquadFilter();
-      filt.type = 'lowpass'; filt.frequency.value = 400;
-
-      osc.type = i === 0 ? 'sine' : 'triangle';
-      osc.frequency.value = f;
-      lfoG.connect(osc.frequency); // subtle wobble
-
-      g.gain.value = i === 0 ? 0.6 : 0.15 - i * 0.04;
-      osc.connect(filt); filt.connect(g); g.connect(dg);
-      osc.start(); allNodes.push(osc, g, filt);
-    });
+  function _filter(type, freq, q) {
+    const f = ctx.createBiquadFilter();
+    f.type = type; f.frequency.value = freq; f.Q.value = q ?? 0.7;
+    return f;
   }
 
-  // ── CHORD PLAYER ──────────────────────────────────────────────────────────
-  function _playChord(idx) {
-    const now    = ctx.currentTime;
-    const dur    = 12; // každý akord trvá 12 sekund
-    const chord  = CHORDS[idx % CHORDS.length];
-
-    const chordG = ctx.createGain();
-    chordG.gain.value = 1;
-    if (reverb) chordG.connect(reverb);
-    chordG.connect(master);
-
-    chord.forEach((freq, i) => {
-      const vol = i === 0 ? 0.10 : 0.055 - i * 0.008;
-      _organ(freq, vol, now + 0.1, dur - 0.1, chordG);
-    });
-
-    // Bass pedal — two octaves below root
-    _organ(chord[0] / 2, 0.13, now + 0.1, dur - 0.1, master);
-  }
-
-  // ── START / STOP ──────────────────────────────────────────────────────────
   function startMusic() {
-    if (!ctx || musicPlaying || !musicEnabled) return;
-    musicPlaying = true;
+    if (!ctx || session || !musicEnabled) return;
+    const now = ctx.currentTime;
+    const s = session = {
+      out: _gain(0), level: _gain(0.85), live: new Set(), fixed: [], layers: {},
+      stopped: false, chord: null, chordNo: -1, bar: -1,
+      step: 0, next: now + 0.1, dur: 60 / BPM_CALM / 4, lvl: 0, timer: 0,
+      brassLP: null,
+    };
+    sessionsAlive++;
+    s.out.gain.setValueAtTime(0, now);
+    s.out.gain.setTargetAtTime(1, now, 1.3);      // cca 4s náběh
+    s.out.connect(s.level); s.level.connect(musicIn);
+    s.fixed.push(s.out, s.level);
 
-    fadeGain = ctx.createGain();
-    fadeGain.gain.setValueAtTime(0, ctx.currentTime);
-    fadeGain.gain.linearRampToValueAtTime(1, ctx.currentTime + 4); // 4s fade-in
-    fadeGain.connect(master);
+    _layer(s, 'bass',  0.20, 0.26, _filter('lowpass', 420, 1.5));
+    _layer(s, 'arp',   0.45, 0.18, _filter('lowpass', 3800));
+    _layer(s, 'tick',  0.45, 0.08, _filter('highpass', 5200));
+    _layer(s, 'drums', 0.70, 0.75);
+    s.brassLP = _filter('lowpass', 260, 1.2);
+    _layer(s, 'brass', 0.94, 0.24, s.brassLP);
 
-    _startDrone();
-
-    // Play chords on a loop
-    chordIdx = 0;
-    _playChord(chordIdx++);
-    chordTimer = setInterval(() => {
-      if (!ctx) return;
-      _playChord(chordIdx++);
-    }, 12000);
+    _startDrone(s);
+    _tick();
+    s.timer = setInterval(_tick, 50);
   }
 
   function stopMusic() {
-    if (!musicPlaying) return;
-    musicPlaying = false;
-    clearInterval(chordTimer);
+    const s = session;
+    if (!s) return;
+    session = null;
+    intensity = 0;
+    clearInterval(s.timer);
+    const now = ctx.currentTime;
+    // Ztlumí se jen tahle session — efekty ani nově spuštěná hudba to neucítí
+    s.out.gain.cancelScheduledValues(now + 0.001);
+    s.out.gain.setTargetAtTime(0, now, 0.5);
+    s.stopped = true;
+    for (const src of s.live) { try { src.stop(now + 2.8); } catch (e) {} }
+    setDanger(false);
+  }
 
-    // Fade out
-    if (master && ctx) {
-      master.gain.linearRampToValueAtTime(0, ctx.currentTime + 2);
-      setTimeout(() => {
-        allNodes.forEach(n => { try { n.stop?.(); n.disconnect?.(); } catch(e){} });
-        allNodes = [];
-        master.gain.value = 0.55;
-      }, 2500);
+  function _startDrone(s) {
+    const dg = _gain(0.108); dg.connect(s.out);
+    const lfo = ctx.createOscillator(), lg = _gain(0.35);  // jemné rozladění
+    lfo.frequency.value = 0.05;
+    lfo.connect(lg); lfo.start();
+    _own(s, lfo, [lg]);
+    s.fixed.push(dg);
+    [[55, 'sine', 1], [82.41, 'triangle', 0.16], [110, 'triangle', 0.1]].forEach(([f, type, v]) => {
+      const o = ctx.createOscillator(), g = _gain(v);
+      o.type = type; o.frequency.value = f;
+      lg.connect(o.frequency);
+      o.connect(g); g.connect(dg); o.start();
+      _own(s, o, [g]);
+    });
+  }
+
+  // Akord drží, dokud ho nevystřídá další — při zádrhelu tak nevznikne díra
+  function _playChord(s, idx, t) {
+    if (s.chord) {
+      const old = s.chord;
+      old.g.gain.setTargetAtTime(0, t, 0.55);
+      old.src.forEach(o => { try { o.stop(t + 3.5); } catch (e) {} });
     }
+    const notes = CHORDS[idx % CHORDS.length];
+    const g = _gain(0);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(1, t + 1.1);
+    g.connect(s.out);
+    const src = [];
+    const add = (f, v, det) => {
+      const o = ctx.createOscillator(), og = _gain(v);
+      o.setPeriodicWave(organWave);
+      o.frequency.value = f; o.detune.value = det;
+      o.connect(og); og.connect(g); o.start(t);
+      src.push(o);
+      return [o, og];
+    };
+    const made = notes.map((f, i) => add(f, i === 0 ? 0.10 : 0.055 - i * 0.008, _rnd(-4, 4)));
+    made.push(add(notes[0] / 2, 0.12, 0));        // pedál o oktávu níž
+    made.forEach(([o, og], i) => _own(s, o, i === 0 ? [og, g] : [og]));
+    s.chord = { g, src };
+  }
+
+  // ── PLÁNOVAČ ──────────────────────────────────────────────────────────────
+  // Noty se plánují kousek dopředu podle ctx.currentTime. Při pauze čas stojí,
+  // takže se nic nehromadí; po zpoždění (skrytá záložka) se zmeškané kroky přeskočí.
+  function _tick() {
+    const s = session;
+    if (!s || !ctx) return;
+    const now   = ctx.currentTime;
+    const ahead = document.hidden ? 1.4 : 0.22;
+    if (s.next < now) {
+      const n = Math.ceil((now + 0.02 - s.next) / s.dur);
+      s.step += n; s.next += n * s.dur;
+    }
+    while (s.next < now + ahead) {
+      _step(s, s.step, s.next);
+      s.next += s.dur;
+      s.step++;
+    }
+  }
+
+  function _step(s, step, t) {
+    // vyhlazení intenzity (~1.5 s)
+    s.lvl += (intensity - s.lvl) * (1 - Math.exp(-s.dur / 0.9));
+    if (Math.abs(intensity - s.lvl) < 0.004) s.lvl = intensity;
+
+    const bar = Math.floor(step / BAR), pos = step % BAR;
+    if (bar !== s.bar) {                       // tempo se mění jen na začátku taktu
+      s.bar = bar;
+      s.dur = 60 / (s.lvl > 0.94 ? BPM_BOSS : BPM_CALM) / 4;
+    }
+    const chordNo = Math.floor(step / CHORD_STEPS);
+    if (chordNo !== s.chordNo) { s.chordNo = chordNo; _playChord(s, chordNo, t); }
+
+    if (pos % 4 === 0) {                       // vrstvy se přepínají na dobu
+      s.level.gain.setTargetAtTime(0.85 + 0.4 * s.lvl, t, 0.8);
+      for (const k in s.layers) {
+        const L = s.layers[k];
+        const want = s.lvl > (L.on ? L.thr - 0.04 : L.thr);
+        if (want === L.on) continue;
+        L.on = want;
+        L.until = t + 2.4;
+        L.g.gain.setTargetAtTime(want ? L.vol : 0, t, want ? 0.45 : 0.5);
+      }
+    }
+
+    const ch   = CHORDS[chordNo % CHORDS.length];
+    const act  = k => s.layers[k].on || t < s.layers[k].until;
+    const boss = s.layers.brass.on;
+    const root = ch[0];
+
+    if (act('bass') && pos % 2 === 0) {
+      _note(s, 'bass', 'sawtooth', root, t, s.dur * 1.8, pos % 8 === 0 ? 1 : pos % 4 === 0 ? 0.7 : 0.45, 0.012);
+    }
+    if (act('arp') && pos % 2 === 0) {
+      const i = step / 2 % ARP.length;
+      const f = ch[ARP[i]] * (ARP[i] === 0 ? 4 : 2);
+      _note(s, 'arp', 'triangle', f, t, 0.55, i % 4 === 0 ? 1 : 0.7, 0.006);
+      if (s.lvl > 0.6 && pos % 4 === 2) _note(s, 'arp', 'sine', f * 2, t + s.dur, 0.4, 0.4, 0.006);
+    }
+    if (act('tick')) _hiss(s, 'tick', t, 0.03, pos % 4 === 0 ? 1 : 0.4);
+    if (act('drums')) {
+      if (boss) {
+        if (pos % 4 === 0)          _drum(s, t, 112, 38, 0.42, 1);
+        if (pos === 4 || pos === 12) _hiss(s, 'drums', t, 0.16, 0.28);
+        if (pos === 7 || pos === 10 || pos === 14 || pos === 15) _drum(s, t, 150, 72, 0.26, 0.6);
+      } else {
+        if (pos === 0 || pos === 6) _drum(s, t, 100, 42, 0.45, pos ? 0.6 : 0.9);
+        if (pos === 10 || pos === 13) _drum(s, t, 135, 66, 0.3, 0.5);
+      }
+    }
+    if (act('brass') && (pos === 0 || pos === 3 || pos === 6 || pos === 10)) {
+      const acc = pos === 0 ? 1 : 0.7, len = s.dur * (pos === 10 ? 5 : 2.6);
+      const r = root > 100 ? root / 2 : root;     // co nejníž, ale v tónině
+      s.brassLP.frequency.setTargetAtTime(500 + 550 * acc, t, 0.03);
+      s.brassLP.frequency.setTargetAtTime(220, t + 0.12, 0.16);
+      _note(s, 'brass', 'sawtooth', r * 1.004, t, len, acc, 0.03);
+      _note(s, 'brass', 'sawtooth', r * 1.994, t, len, acc * 0.7, 0.03);
+      _note(s, 'brass', 'sawtooth', r * 3,     t, len, acc * 0.35, 0.03);
+    }
+
+    if (danger && pos % 8 === 0) {             // pomalý tlukot: buch-buch
+      _heart(s, t, 1); _heart(s, t + 0.24, 0.65);
+    }
+  }
+
+  function _env(p, t, a, peak, dur) {
+    p.setValueAtTime(0, t);
+    p.linearRampToValueAtTime(peak, t + a);
+    p.exponentialRampToValueAtTime(Math.max(peak * 0.001, 1e-5), t + dur);
+  }
+
+  function _note(s, layer, type, f, t, dur, vel, att) {
+    const o = ctx.createOscillator(), g = _gain(0);
+    o.type = type; o.frequency.value = f;
+    _env(g.gain, t, att, vel, dur);
+    o.connect(g); g.connect(s.layers[layer].g);
+    o.start(t); o.stop(t + dur + 0.01);
+    _own(s, o, [g]);
+  }
+
+  function _hiss(s, layer, t, dur, vel) {
+    const n = ctx.createBufferSource(), g = _gain(0);
+    n.buffer = noise.white; n.loop = true;
+    _env(g.gain, t, 0.002, vel, dur);
+    n.connect(g); g.connect(s.layers[layer].g);
+    n.start(t, Math.random() * 1.9); n.stop(t + dur + 0.01);
+    _own(s, n, [g]);
+  }
+
+  function _drum(s, t, f0, f1, dur, vel) {
+    const o = ctx.createOscillator(), g = _gain(0);
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.5);
+    _env(g.gain, t, 0.004, vel, dur);
+    o.connect(g); g.connect(s.layers.drums.g);
+    o.start(t); o.stop(t + dur + 0.01);
+    _own(s, o, [g]);
+    _hiss(s, 'drums', t, 0.03, vel * 0.12);       // úder paličky
+  }
+
+  // Srdce jde mimo lowpass i duck, ale umlčí se spolu s hudbou
+  function _heart(s, t, vel) {
+    const o = ctx.createOscillator(), g = _gain(0);
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(78, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+    _env(g.gain, t, 0.012, 0.8 * vel, 0.26);
+    o.connect(g); g.connect(musicBus);
+    o.start(t); o.stop(t + 0.3);
+    _own(s, o, [g]);
   }
 
   function setIntensity(level) {
-    // 0 = calm, 1 = boss
-    if (!master || !ctx) return;
-    const vol = 0.45 + level * 0.35;
-    master.gain.linearRampToValueAtTime(vol, ctx.currentTime + 3);
+    // 0 = calm, 1 = boss; mění jen hudbu, hlasitost efektů zůstává
+    level = +level;
+    if (!ctx || !(level === level)) return;
+    intensity = _clamp(level, 0, 1);
   }
 
-  // ── SFX ───────────────────────────────────────────────────────────────────
-  // Throttle spammy effects so they don't pile up into mush
-  const _lastPlay = {};
-  const _MIN_GAP  = {
-    hit: 0.045, explode: 0.06, crit: 0.05, shoot: 0.025, bossHit: 0.05,
+  // Poslední život: hudba jako pod vodou + tlukot srdce
+  function setDanger(on) {
+    on = !!on;
+    if (!ctx || on === danger) return;
+    danger = on;
+    dangerLP.frequency.cancelScheduledValues(ctx.currentTime);
+    dangerLP.frequency.setTargetAtTime(on ? 480 : 18000, ctx.currentTime, on ? 0.35 : 0.6);
+  }
+
+  // Krátké ztlumení hudby pod velkou ránou
+  function _duckMusic(depth, hold) {
+    const t = ctx.currentTime, p = duck.gain;
+    p.cancelScheduledValues(t);
+    p.setTargetAtTime(depth, t, 0.025);
+    p.setTargetAtTime(1, t + hold, 0.4);
+  }
+
+  // ══ EFEKTY ════════════════════════════════════════════════════════════════
+  // gap = nejmenší rozestup, max = kolik jich smí znít naráz, pri = důležitost
+  const SFX = {
+    shoot:      { fn: _sfxShoot,      gap: 0.025, max: 5, pri: 0 },
+    hit:        { fn: _sfxHit,        gap: 0.045, max: 5, pri: 0 },
+    crit:       { fn: _sfxCrit,       gap: 0.05,  max: 4, pri: 1 },
+    gem:        { fn: _sfxGem,        gap: 0.045, max: 4, pri: 1 },
+    explode:    { fn: _sfxExplode,    gap: 0.06,  max: 6, pri: 1 },
+    explodeBig: { fn: _sfxExplode,    gap: 0.09,  max: 4, pri: 2 },
+    bossHit:    { fn: _sfxBossHit,    gap: 0.05,  max: 4, pri: 1 },
+    shieldHit:  { fn: _sfxShieldHit,  gap: 0.05,  max: 3, pri: 2 },
+    shieldDown: { fn: _sfxShieldDown, gap: 0.05,  max: 2, pri: 2 },
+    pickup:     { fn: _sfxPickup,     gap: 0.05,  max: 3, pri: 2 },
+    emp:        { fn: _sfxEmp,        gap: 0.08,  max: 2, pri: 2 },
+    round:      { fn: _sfxRound,      gap: 0.2,   max: 2, pri: 2 },
+    upgrade:    { fn: _sfxUpgrade,    gap: 0.05,  max: 2, pri: 2 },
+    rare:       { fn: _sfxRare,       gap: 0.05,  max: 2, pri: 2 },
+    legendary:  { fn: _sfxLegendary,  gap: 0.05,  max: 2, pri: 2 },
+    blink:      { fn: _sfxBlink,      gap: 0.08,  max: 2, pri: 2 },
+    charge:     { fn: _sfxCharge,     gap: 0.15,  max: 2, pri: 3 },
+    beam:       { fn: _sfxBeam,       gap: 0.1,   max: 2, pri: 3 },
+    bossIntro:  { fn: _sfxBossIntro,  gap: 0.5,   max: 1, pri: 3 },
+    bossPhase:  { fn: _sfxBossPhase,  gap: 0.3,   max: 1, pri: 3 },
+    bossDeath:  { fn: _sfxBossDeath,  gap: 0.5,   max: 1, pri: 3 },
+    death:      { fn: _sfxDeath,      gap: 0.3,   max: 1, pri: 3 },
   };
-  function sfx(type) {
-    if (!ctx || !sfxEnabled) return;
-    const gap = _MIN_GAP[type];
-    if (gap) {
-      const now = ctx.currentTime;
-      if (_lastPlay[type] && now - _lastPlay[type] < gap) return;
-      _lastPlay[type] = now;
+  const MAX_VOICES = 24;
+  const voices = [];                 // seřazené od nejstaršího
+  const _lastPlay = {};
+
+  function sfx(type, opts) {
+    // Během pauzy se nic neřadí do fronty — po návratu by to bouchlo naráz
+    if (!ctx || !sfxEnabled || paused) return;
+    const size = _clamp(+opts?.size || 30, 8, 120);
+    if (type === 'explode' && size >= 50) type = 'explodeBig';
+    if (!Object.prototype.hasOwnProperty.call(SFX, type)) return;
+    const def = SFX[type];
+    const now = ctx.currentTime;
+    if (_lastPlay[type] !== undefined && now - _lastPlay[type] < def.gap) return;
+
+    // Limit hlasů: nejdřív podle druhu, pak celkově
+    let same = 0, oldest = null;
+    for (const v of voices) if (v.type === type) { same++; oldest = oldest || v; }
+    if (same >= def.max) {
+      if (def.pri === 0) return;
+      _kill(oldest);
+    } else if (voices.length >= MAX_VOICES) {
+      let victim = null;
+      for (const v of voices) if (v.pri <= def.pri && (!victim || v.pri < victim.pri)) victim = v;
+      if (!victim || (def.pri === 0)) return;
+      _kill(victim);
     }
-    switch(type) {
-      case 'shoot':      _sfxShoot();      break;
-      case 'pickup':     _sfxPickup();     break;
-      case 'emp':        _sfxEmp();        break;
-      case 'death':      _sfxDeath();      break;
-      case 'hit':        _sfxHit();        break;
-      case 'crit':       _sfxCrit();       break;
-      case 'explode':    _sfxExplode();    break;
-      case 'bossHit':    _sfxBossHit();    break;
-      case 'shieldDown': _sfxShieldDown(); break;
-      case 'shieldHit':  _sfxShieldHit();  break;
-      case 'round':      _sfxRound();      break;
-      case 'upgrade':    _sfxUpgrade();    break;
-      case 'rare':       _sfxRare();       break;
-      case 'legendary':  _sfxLegendary();  break;
+    _lastPlay[type] = now;
+
+    try {
+      const v = _voice(type, def.pri, opts);
+      def.fn(v, now, size);
+    } catch (e) { console.warn('sfx', type, e); }
+  }
+
+  function _voice(type, pri, opts) {
+    // čím hustší scéna, tím tišší drobné zvuky
+    const dense = pri >= 3 ? 1 : 1 / (1 + voices.length * 0.035);
+    const v = { type, pri, out: _gain(dense), nodes: [], src: new Set() };
+    const x = +opts?.x;
+    if (opts && opts.x != null && x === x && ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = _clamp(x / (window.innerWidth || 1) * 2 - 1, -1, 1) * 0.6;
+      v.out.gain.value = dense * 1.35;            // panner ubere ve středu 3 dB
+      v.out.connect(p); p.connect(sfxBus);
+      v.nodes.push(p); v.tail = p;
+    } else { v.out.connect(sfxBus); v.tail = v.out; }
+    v.nodes.push(v.out);
+    voices.push(v);
+    return v;
+  }
+
+  function _verb(v, amount) {
+    const g = _gain(amount);
+    v.tail.connect(g); g.connect(sfxVerb);
+    v.nodes.push(g);
+  }
+
+  function _drop(v) {
+    const i = voices.indexOf(v);
+    if (i >= 0) voices.splice(i, 1);
+  }
+
+  function _kill(v) {
+    _drop(v);
+    const t = ctx.currentTime;
+    v.out.gain.setTargetAtTime(0, t, 0.008);
+    for (const s of v.src) { try { s.stop(t + 0.06); } catch (e) {} }
+  }
+
+  function _track(v, src) {
+    v.src.add(src);
+    src.onended = () => {
+      v.src.delete(src);
+      if (v.src.size) return;
+      _drop(v);
+      for (const n of v.nodes) { try { n.disconnect(); } catch (e) {} }
+      v.nodes.length = 0;
+    };
+    v.nodes.push(src);
+  }
+
+  // Volitelný filtr s přejezdem: { type, f0, f1, q, sweep }
+  function _chain(v, src, g, t, dur, flt) {
+    if (flt) {
+      const f = _filter(flt.type || 'lowpass', flt.f0, flt.q);
+      if (flt.f1) {
+        f.frequency.setValueAtTime(flt.f0, t);
+        f.frequency.exponentialRampToValueAtTime(flt.f1, t + (flt.sweep || dur));
+      }
+      src.connect(f); f.connect(g); v.nodes.push(f);
+    } else src.connect(g);
+    g.connect(v.out); v.nodes.push(g);
+  }
+
+  // Tón s přejezdem výšky f0 → f1
+  function _tone(v, type, f0, f1, t, dur, peak, att, flt) {
+    const o = ctx.createOscillator(), g = _gain(0);
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.85);
+    _env(g.gain, t, att || 0.004, peak, dur);
+    _chain(v, o, g, t, dur, flt);
+    _track(v, o);
+    o.start(t); o.stop(t + dur + 0.02);
+    return o;
+  }
+
+  function _burst(v, kind, t, dur, peak, att, flt) {
+    const n = ctx.createBufferSource(), g = _gain(0);
+    n.buffer = noise[kind]; n.loop = true;
+    n.playbackRate.value = _rnd(0.88, 1.12);
+    _env(g.gain, t, att || 0.003, peak, dur);
+    _chain(v, n, g, t, dur, flt);
+    _track(v, n);
+    n.start(t, Math.random() * 1.9); n.stop(t + dur + 0.02);
+    return n;
+  }
+
+  // Obálka „narůstá a utne se“ pro nabíjení a nástupy
+  function _swell(v, src, t, rise, dur, peak, flt) {
+    const g = _gain(0);
+    g.gain.setValueAtTime(0.0005, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + rise);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    _chain(v, src, g, t, dur, flt);
+    _track(v, src);
+    if (src.buffer) { src.loop = true; src.start(t, Math.random()); } else src.start(t);
+    src.stop(t + dur + 0.02);
+    return g;
+  }
+
+  // ── STŘELBA A ZÁSAHY ──────────────────────────────────────────────────────
+  // Hraje mnohokrát za sekundu: tiché, tmavé, pokaždé trochu jiné
+  function _sfxShoot(v, t) {
+    const k = _rnd(0.93, 1.07);
+    _tone(v, 'triangle', 460 * k, 150 * k, t, 0.085, 0.085, 0.003);
+    _burst(v, 'white', t, 0.03, 0.035, 0.002, { type: 'bandpass', f0: 1700 * k, q: 0.8 });
+  }
+
+  function _sfxHit(v, t) {
+    const k = _rnd(0.92, 1.1);
+    _tone(v, 'sine', 210 * k, 68, t, 0.17, 0.22);
+    _burst(v, 'white', t, 0.06, 0.13, 0.002, { type: 'bandpass', f0: 950 * k, f1: 380, q: 0.9 });
+  }
+
+  // Kritický zásah — kov: neharmonické alikvoty + spodní rána
+  function _sfxCrit(v, t) {
+    const k = _rnd(0.96, 1.05);
+    _tone(v, 'triangle', 1180 * k, 1120 * k, t, 0.20, 0.085, 0.002);
+    _tone(v, 'sine',     1870 * k, 1790 * k, t, 0.13, 0.055, 0.002);
+    _tone(v, 'sine', 150, 52, t, 0.16, 0.26);
+    _burst(v, 'white', t, 0.04, 0.10, 0.001, { type: 'bandpass', f0: 2600, q: 0.8 });
+  }
+
+  function _sfxBossHit(v, t) {
+    const k = _rnd(0.93, 1.07);
+    _tone(v, 'triangle', 150 * k, 42, t, 0.24, 0.42, 0.003, { f0: 320 });
+    _tone(v, 'square', 233 * k, 226 * k, t, 0.16, 0.10, 0.002, { type: 'bandpass', f0: 700, f1: 420, q: 5 });
+    _burst(v, 'white', t, 0.08, 0.17, 0.002, { f0: 2400, f1: 500 });
+  }
+
+  // ── VÝBUCHY ───────────────────────────────────────────────────────────────
+  // s = 0 (malý) … 1 (obří)
+  function _boom(v, t, s, vol) {
+    const k = _rnd(0.88, 1.14), dur = (0.30 + 1.0 * s) * _rnd(0.92, 1.1);
+    _tone(v, 'sine', (135 - 45 * s) * k, (46 - 20 * s) * k, t, dur * 0.9, (0.30 + 0.38 * s) * vol, 0.004);
+    _burst(v, 'white', t, dur * 0.75, (0.26 + 0.12 * s) * vol, 0.004,
+      { f0: (1500 + 1100 * s) * k, f1: 110, sweep: dur * 0.65 });
+    if (s > 0.12) {
+      _burst(v, 'brown', t, dur * 1.1, (0.2 + 0.35 * s) * vol, 0.01, { f0: 700, f1: 90 });
+      _burst(v, 'crackle', t + 0.05 + 0.08 * s, dur * 1.25, (0.10 + 0.16 * s) * vol, 0.03,
+        { type: 'bandpass', f0: 2600 * k, f1: 900, q: 0.6 });
     }
   }
 
-  function _sfxShoot() {
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.connect(g); g.connect(master);
-    o.type = 'square';
-    o.frequency.setValueAtTime(700, ctx.currentTime);
-    o.frequency.exponentialRampToValueAtTime(180, ctx.currentTime + 0.07);
-    g.gain.setValueAtTime(0.06, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
-    o.start(); o.stop(ctx.currentTime + 0.08);
-  }
-
-  function _sfxPickup() {
-    [523, 659, 880].forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.connect(g); g.connect(master);
-      o.type = 'sine'; o.frequency.value = f;
-      const t = ctx.currentTime + i * 0.07;
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.12, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-      o.start(t); o.stop(t + 0.2);
-    });
-  }
-
-  function _sfxEmp() {
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    const f = ctx.createBiquadFilter();
-    f.type = 'bandpass'; f.frequency.value = 400;
-    o.connect(f); f.connect(g); g.connect(master);
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(60, ctx.currentTime);
-    o.frequency.exponentialRampToValueAtTime(1800, ctx.currentTime + 0.4);
-    g.gain.setValueAtTime(0.35, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
-    o.start(); o.stop(ctx.currentTime + 0.5);
-  }
-
-  function _sfxDeath() {
-    const buf  = ctx.createBuffer(1, ctx.sampleRate * 1.2, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < data.length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 0.6);
+  function _sfxExplode(v, t, size) {
+    const s = _clamp((size - 16) / 74, 0, 1);
+    _boom(v, t, s, 1);
+    if (s > 0.4) {
+      _verb(v, 0.25 * s);
+      _duckMusic(1 - 0.45 * s, 0.12 + 0.25 * s);
     }
-    const src = ctx.createBufferSource();
-    const g   = ctx.createGain();
-    const f   = ctx.createBiquadFilter();
-    f.type = 'lowpass'; f.frequency.value = 180;
-    src.buffer = buf;
-    src.connect(f); f.connect(g); g.connect(master);
-    g.gain.setValueAtTime(0.7, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.2);
-    src.start(); src.stop(ctx.currentTime + 1.2);
   }
 
-  function _sfxHit() {
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.connect(g); g.connect(master);
-    o.type = 'sine';
-    o.frequency.setValueAtTime(220, ctx.currentTime);
-    o.frequency.exponentialRampToValueAtTime(80, ctx.currentTime + 0.15);
-    g.gain.setValueAtTime(0.2, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
-    o.start(); o.stop(ctx.currentTime + 0.2);
+  // Smrt hráče: rána, propad do hloubky a rozpadlý akord
+  function _sfxDeath(v, t) {
+    _verb(v, 0.4);
+    _duckMusic(0.35, 0.8);
+    _tone(v, 'sine', 125, 27, t, 1.7, 0.7, 0.005);
+    _burst(v, 'white', t, 0.9, 0.36, 0.004, { f0: 2600, f1: 90 });
+    _burst(v, 'brown', t, 1.6, 0.5, 0.01, { f0: 600, f1: 70 });
+    _burst(v, 'crackle', t + 0.15, 1.5, 0.2, 0.05, { type: 'bandpass', f0: 2400, f1: 700, q: 0.6 });
+    [220, 261.63, 329.63].forEach((f, i) =>
+      _tone(v, 'sawtooth', f * 1.003, f * 0.47, t + 0.04 * i, 1.5, 0.075, 0.03, { f0: 1500, f1: 160 }));
   }
 
-  function _sfxRound() {
-    [330, 440, 550, 660, 880].forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.connect(g); g.connect(master);
-      o.type = 'sine'; o.frequency.value = f;
-      const t = ctx.currentTime + i * 0.14;
+  function _sfxEmp(v, t) {
+    _verb(v, 0.25);
+    _duckMusic(0.6, 0.25);
+    _tone(v, 'sine', 95, 30, t, 0.7, 0.5, 0.005);
+    _tone(v, 'sawtooth', 70, 1500, t, 0.42, 0.26, 0.01, { type: 'bandpass', f0: 260, f1: 2200, q: 1.4 });
+    _burst(v, 'white', t + 0.03, 0.6, 0.24, 0.02, { type: 'bandpass', f0: 3400, f1: 260, q: 1.6 });
+    _burst(v, 'crackle', t + 0.1, 0.6, 0.22, 0.02, { type: 'highpass', f0: 1800 });
+  }
+
+  // ── BOSS ──────────────────────────────────────────────────────────────────
+  // Hluboký „braam“: žestě se otevírají, malá sekunda přidá hrozbu
+  function _sfxBossIntro(v, t) {
+    _verb(v, 0.45);
+    _duckMusic(0.4, 1.2);
+    [[55, 0.17], [55.5, 0.17], [82.41, 0.10], [110.4, 0.10], [58.27, 0.07]].forEach(([f, p]) => {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f * 0.94, t);
+      o.frequency.exponentialRampToValueAtTime(f, t + 0.7);
+      o.frequency.exponentialRampToValueAtTime(f * 1.06, t + 1.6);
+      const g = _gain(0);
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.18, t + 0.05);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
-      o.start(t); o.stop(t + 0.5);
+      g.gain.linearRampToValueAtTime(p * 0.7, t + 0.12);
+      g.gain.linearRampToValueAtTime(p, t + 1.05);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + 1.7);
+      _chain(v, o, g, t, 1.7, { f0: 170, f1: 1500, sweep: 1.1, q: 1.4 });
+      _track(v, o);
+      o.start(t); o.stop(t + 1.72);
     });
+    _tone(v, 'sine', 62, 41, t, 1.6, 0.42, 0.05);
+    const n = ctx.createBufferSource(); n.buffer = noise.brown;
+    _swell(v, n, t, 1.1, 1.65, 0.3, { f0: 200, f1: 900 });
   }
 
-  function _sfxUpgrade() {
-    [330, 550, 880, 1320].forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.connect(g); g.connect(master);
-      o.type = 'sine'; o.frequency.value = f;
-      const t = ctx.currentTime + i * 0.08;
+  // Prasknutí pancíře + řev (saw rozkmitaná nízkým oscilátorem)
+  function _sfxBossPhase(v, t) {
+    _verb(v, 0.35);
+    _duckMusic(0.45, 0.6);
+    _burst(v, 'white', t, 0.12, 0.5, 0.001, { type: 'highpass', f0: 900 });
+    _tone(v, 'sine', 130, 34, t, 0.6, 0.5, 0.004);
+    const mod = ctx.createOscillator(), md = _gain(26);
+    mod.type = 'sawtooth';
+    mod.frequency.setValueAtTime(34, t);
+    mod.frequency.linearRampToValueAtTime(19, t + 1);
+    mod.connect(md); _track(v, mod); v.nodes.push(md);
+    mod.start(t); mod.stop(t + 1.05);
+    [[1, 620, 300, 0.5], [1.51, 1250, 520, 0.3]].forEach(([m, f0, f1, p]) => {
+      const o = _tone(v, 'sawtooth', 112 * m, 46 * m, t + 0.03, 1.0, p, 0.09, { type: 'bandpass', f0, f1, q: 2 });
+      md.connect(o.frequency);
+    });
+    _burst(v, 'brown', t + 0.03, 0.95, 0.5, 0.08, { f0: 1100, f1: 220 });
+  }
+
+  // Řetěz výbuchů a závěrečná velká rána
+  function _sfxBossDeath(v, t) {
+    _verb(v, 0.4);
+    _duckMusic(0.25, 1.9);
+    [[0, 0.35, 0.8], [0.26, 0.2, 0.7], [0.47, 0.45, 0.8]].forEach(([d, s, vol]) => _boom(v, t + d, s, vol));
+    const n = ctx.createBufferSource(); n.buffer = noise.white;      // nasátí před finálem
+    _swell(v, n, t + 0.45, 0.42, 0.46, 0.22, { type: 'bandpass', f0: 400, f1: 3200, q: 1.2 });
+    const T = t + 0.92;
+    _boom(v, T, 1, 1.15);
+    _tone(v, 'sine', 72, 22, T, 1.7, 0.6, 0.006);
+    _burst(v, 'crackle', T + 0.2, 1.5, 0.22, 0.1, { type: 'bandpass', f0: 1900, f1: 600, q: 0.6 });
+    [55, 82.41, 110].forEach(f =>
+      _tone(v, 'sawtooth', f * 1.02, f * 0.6, T, 1.5, 0.12, 0.02, { f0: 1300, f1: 110 }));
+  }
+
+  // Varování před paprskem: stoupá, zrychleně tepe a utne se 1.0 s po zavolání
+  function _sfxCharge(v, t) {
+    const trem = _gain(0.7), lfo = ctx.createOscillator(), ld = _gain(0.3);
+    lfo.frequency.setValueAtTime(6, t);
+    lfo.frequency.exponentialRampToValueAtTime(26, t + 1);
+    lfo.connect(ld); ld.connect(trem.gain);
+    _track(v, lfo); v.nodes.push(ld, trem);
+    lfo.start(t); lfo.stop(t + 1);
+    trem.connect(v.out);
+    const inner = { out: trem, nodes: v.nodes, src: v.src };   // vše přes tremolo
+    const saw = (a, b, p) => {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(a, t);
+      o.frequency.exponentialRampToValueAtTime(b, t + 0.97);
+      const g = _gain(0);
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.16, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
-      o.start(t); o.stop(t + 0.3);
-    });
+      g.gain.linearRampToValueAtTime(p * 0.35, t + 0.08);     // slyšet hned, je to varování
+      g.gain.linearRampToValueAtTime(p, t + 0.94);
+      g.gain.linearRampToValueAtTime(0, t + 1.0);
+      _chain(inner, o, g, t, 1, { f0: 350, f1: 2400, q: 2 });
+      _own2(v, o, t, 1.0);
+    };
+    saw(110, 440, 0.20);
+    saw(165.6, 661, 0.12);
+    const n = ctx.createBufferSource(); n.buffer = noise.white;
+    _swell(v, n, t, 0.94, 0.99, 0.16, { type: 'bandpass', f0: 500, f1: 4200, q: 2 });
+  }
+  function _own2(v, o, t, dur) { _track(v, o); o.start(t); o.stop(t + dur); }
+
+  function _sfxBeam(v, t) {
+    _verb(v, 0.25);
+    _duckMusic(0.55, 0.3);
+    _tone(v, 'sine', 110, 34, t, 0.48, 0.6, 0.004);
+    _tone(v, 'sawtooth', 196, 62, t, 0.42, 0.26, 0.004, { f0: 3600, f1: 260, q: 1.5 });
+    _tone(v, 'sawtooth', 199.5, 60, t, 0.42, 0.26, 0.004, { f0: 3000, f1: 240, q: 1.5 });
+    _burst(v, 'white', t, 0.36, 0.30, 0.003, { type: 'bandpass', f0: 2800, f1: 420, q: 0.8 });
   }
 
-  function _sfxRare() {
-    // Vzestupný arpeggio — přirozenější než common
-    [440, 660, 880, 1100, 1320].forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.connect(g); g.connect(master);
-      o.type = 'sine'; o.frequency.value = f;
-      const t = ctx.currentTime + i * 0.07;
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.18, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-      o.start(t); o.stop(t + 0.38);
-    });
+  function _sfxBlink(v, t) {
+    _verb(v, 0.35);
+    [880, 1318.5, 1760, 2637].forEach((f, i) =>
+      _tone(v, 'sine', f * 0.7, f, t + i * 0.035, 0.28, 0.085 - i * 0.012, 0.02));
+    _burst(v, 'white', t, 0.36, 0.13, 0.12, { type: 'bandpass', f0: 700, f1: 5200, q: 2.5 });
+    _tone(v, 'sine', 150, 60, t, 0.2, 0.2);
   }
 
-  // Crit hit — sharp metallic ping (high freq descending)
-  function _sfxCrit() {
-    const now = ctx.currentTime;
-    // Bright metal ping
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.connect(g); g.connect(master);
-    o.type = 'square';
-    o.frequency.setValueAtTime(1800, now);
-    o.frequency.exponentialRampToValueAtTime(420, now + 0.12);
-    g.gain.setValueAtTime(0.10, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    o.start(now); o.stop(now + 0.16);
-    // Sub-thump for weight
-    const o2 = ctx.createOscillator(), g2 = ctx.createGain();
-    o2.connect(g2); g2.connect(master);
-    o2.type = 'sine';
-    o2.frequency.setValueAtTime(140, now);
-    o2.frequency.exponentialRampToValueAtTime(60, now + 0.10);
-    g2.gain.setValueAtTime(0.18, now);
-    g2.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    o2.start(now); o2.stop(now + 0.14);
+  // ── ŠTÍT ──────────────────────────────────────────────────────────────────
+  function _sfxShieldDown(v, t) {
+    _verb(v, 0.2);
+    _tone(v, 'sawtooth', 1200, 180, t, 0.55, 0.30, 0.004, { type: 'bandpass', f0: 700, q: 4 });
+    _burst(v, 'crackle', t, 0.5, 0.25, 0.004, { type: 'highpass', f0: 2200 });
+    _tone(v, 'sine', 120, 45, t, 0.3, 0.3);
   }
 
-  // Enemy explode — short noise burst with low pitch dip
-  function _sfxExplode() {
-    const now  = ctx.currentTime;
-    const len  = Math.floor(ctx.sampleRate * 0.28);
-    const buf  = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.6);
-    }
-    const src = ctx.createBufferSource();
-    const f   = ctx.createBiquadFilter();
-    const g   = ctx.createGain();
-    f.type = 'lowpass';
-    f.frequency.setValueAtTime(1400, now);
-    f.frequency.exponentialRampToValueAtTime(220, now + 0.25);
-    src.buffer = buf;
-    src.connect(f); f.connect(g); g.connect(master);
-    g.gain.setValueAtTime(0.32, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-    src.start(now); src.stop(now + 0.3);
+  function _sfxShieldHit(v, t) {
+    _tone(v, 'sine', 420, 180, t, 0.22, 0.22);
+    _tone(v, 'sine', 845, 370, t, 0.14, 0.06);
   }
 
-  // Boss hit — heavy thud
-  function _sfxBossHit() {
-    const now = ctx.currentTime;
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass'; f.frequency.value = 280;
-    o.connect(f); f.connect(g); g.connect(master);
-    o.type = 'triangle';
-    o.frequency.setValueAtTime(160, now);
-    o.frequency.exponentialRampToValueAtTime(48, now + 0.18);
-    g.gain.setValueAtTime(0.40, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    o.start(now); o.stop(now + 0.24);
-    // Crunch overlay (short noise)
-    const len  = Math.floor(ctx.sampleRate * 0.08);
-    const buf  = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = (Math.random()*2-1) * (1 - i/len);
-    const src = ctx.createBufferSource();
-    const ng  = ctx.createGain();
-    src.buffer = buf;
-    src.connect(ng); ng.connect(master);
-    ng.gain.setValueAtTime(0.18, now);
-    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    src.start(now); src.stop(now + 0.1);
+  // ── ODMĚNY ────────────────────────────────────────────────────────────────
+  // Krátké cinknutí; rychlý sběr po sobě stoupá po pentatonice
+  let _gemStep = 0, _gemLast = 0;
+  function _sfxGem(v, t) {
+    _gemStep = t - _gemLast < 0.6 ? Math.min(_gemStep + 1, 9) : 0;
+    _gemLast = t;
+    const semis = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21][_gemStep];
+    _tone(v, 'triangle', 660 * Math.pow(2, semis / 12), 660 * Math.pow(2, semis / 12), t, 0.12, 0.09, 0.003);
   }
 
-  // Shield breaking — descending sweep
-  function _sfxShieldDown() {
-    const now = ctx.currentTime;
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    const f = ctx.createBiquadFilter();
-    f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 6;
-    o.connect(f); f.connect(g); g.connect(master);
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(1200, now);
-    o.frequency.exponentialRampToValueAtTime(180, now + 0.5);
-    g.gain.setValueAtTime(0.22, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-    o.start(now); o.stop(now + 0.6);
+  function _arp(v, t, freqs, gap, dur, peak, att) {
+    freqs.forEach((f, i) => _tone(v, 'sine', f, f, t + i * gap, dur, peak, att));
   }
-
-  // Shield absorbed hit — soft "pwoom"
-  function _sfxShieldHit() {
-    const now = ctx.currentTime;
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.connect(g); g.connect(master);
-    o.type = 'sine';
-    o.frequency.setValueAtTime(420, now);
-    o.frequency.exponentialRampToValueAtTime(180, now + 0.18);
-    g.gain.setValueAtTime(0.22, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    o.start(now); o.stop(now + 0.24);
-  }
-
-  function _sfxLegendary() {
-    // Epický chord burst — nízký + vysoký najednou
-    const now = ctx.currentTime;
-    [[220, 0], [440, 0.02], [660, 0.04], [880, 0.06], [1320, 0.08], [1760, 0.12]].forEach(([f, delay]) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.connect(g); g.connect(master);
-      o.type = 'sine'; o.frequency.value = f;
-      const t = now + delay;
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.22, t + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
-      o.start(t); o.stop(t + 0.75);
-    });
+  function _sfxPickup(v, t)  { _arp(v, t, [523, 659, 880], 0.07, 0.19, 0.12, 0.02); }
+  function _sfxRound(v, t)   { _verb(v, 0.2); _arp(v, t, [330, 440, 550, 660, 880], 0.14, 0.5, 0.17, 0.05); }
+  function _sfxUpgrade(v, t) { _arp(v, t, [330, 550, 880, 1320], 0.08, 0.29, 0.16, 0.02); }
+  function _sfxRare(v, t)    { _verb(v, 0.15); _arp(v, t, [440, 660, 880, 1100, 1320], 0.07, 0.36, 0.17, 0.02); }
+  // Epický chord burst — nízký + vysoký najednou
+  function _sfxLegendary(v, t) {
+    _verb(v, 0.3);
+    _arp(v, t, [220, 440, 660, 880, 1320, 1760], 0.022, 0.75, 0.17, 0.03);
   }
 
   return {
-    init, resume, suspend, startMusic, stopMusic, setIntensity, sfx,
+    init, resume, suspend, startMusic, stopMusic, setIntensity, setDanger, sfx, duck: voiceDuck,
     setMusic, setSfx,
-    get playing()       { return musicPlaying; },
+    get playing()       { return !!session; },
     get musicEnabled()  { return musicEnabled; },
     get sfxEnabled()    { return sfxEnabled; },
+    // jen pro ladění: kolik toho právě žije
+    get stats() {
+      return {
+        voices: voices.length,
+        sfxSources: voices.reduce((n, v) => n + v.src.size, 0),
+        sessions: sessionsAlive,
+        musicSources: session ? session.live.size : 0,
+      };
+    },
   };
 })();

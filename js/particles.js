@@ -1,6 +1,78 @@
 // ─── VOID RUNNER — PARTICLES ────────────────────────────────────────────────
 
+// Předkreslená záře. shadowBlur počítá rozmazání při každém tahu znovu a při
+// stovkách částic sežral většinu snímku; drawImage hotové záře je skoro zdarma.
+const Glow = (() => {
+  const cache = new Map();
+  const S = 64;
+  function _sprite(color) {
+    let c = cache.get(color);
+    if (c) return c;
+    c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g  = c.getContext('2d');
+    const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    gr.addColorStop(0, color); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    // Kvadratický útlum — měkčí okraj než lineární přechod
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+    g.globalCompositeOperation = 'destination-in';
+    const m = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(0.5, 'rgba(0,0,0,0.4)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = m; g.fillRect(0, 0, S, S);
+    cache.set(color, c);
+    return c;
+  }
+  return {
+    draw(ctx, x, y, r, color, alpha) {
+      const prev = ctx.globalAlpha;
+      ctx.globalAlpha = prev * alpha;
+      ctx.drawImage(_sprite(color), x - r, y - r, r * 2, r * 2);
+      ctx.globalAlpha = prev;
+    },
+  };
+})();
+
+// Nepřátelská střela: vždy tmavý obrys, korálový prstenec a světlé jádro,
+// ať se na první pohled pozná, co zraňuje. Obrázky jsou předkreslené.
+const Shot = (() => {
+  const cache = {}, S = 128, U = 17;   // U = poloměr střely v obrázku
+  const SHAPE = {
+    orb:   (g, r) => { g.arc(0, 0, r, 0, Math.PI * 2); },
+    bolt:  (g, r) => { g.ellipse(-r * 0.7, 0, r * 2.1, r * 0.85, 0, 0, Math.PI * 2); },
+    shard: (g, r) => { g.moveTo(r * 2.1, 0); g.lineTo(0, r * 0.95); g.lineTo(-r * 1.5, 0); g.lineTo(0, -r * 0.95); g.closePath(); },
+    fire:  (g, r) => { g.arc(0, 0, r, -Math.PI / 2, Math.PI / 2); g.quadraticCurveTo(-r * 1.2, r * 0.9, -r * 2.7, r * 0.15); g.quadraticCurveTo(-r * 1.6, -r * 0.1, -r * 1.9, -r * 0.6); g.quadraticCurveTo(-r, -r, 0, -r); g.closePath(); },
+  };
+  const COL = { orb: '#ff6a4a', bolt: '#ff7a4e', shard: '#ff8468', fire: '#ff6438' };
+  function _sprite(style) {
+    if (cache[style]) return cache[style];
+    const c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d'), col = COL[style];
+    g.translate(S / 2, S / 2); g.lineJoin = 'round';
+    const h = g.createRadialGradient(0, 0, U * 0.6, 0, 0, U * 2.9);
+    h.addColorStop(0, col + '88'); h.addColorStop(0.5, col + '2c'); h.addColorStop(1, col + '00');
+    g.fillStyle = h; g.fillRect(-S / 2, -S / 2, S, S);
+    const path = r => { g.beginPath(); SHAPE[style](g, r); };
+    path(U); g.lineWidth = U * 0.62; g.strokeStyle = '#120a0c'; g.stroke();   // obrys
+    g.fillStyle = col; g.fill();
+    path(U * 0.6); g.fillStyle = '#ffc49a'; g.fill();
+    path(U * 0.42); g.fillStyle = '#fff4dc'; g.fill();
+    return (cache[style] = c);
+  }
+  return {
+    draw(ctx, x, y, r, angle, style) {
+      const img = _sprite(SHAPE[style] ? style : 'orb'), d = S * r / U;
+      if (!angle) { ctx.drawImage(img, x - d / 2, y - d / 2, d, d); return; }
+      const c = Math.cos(angle), s = Math.sin(angle);
+      ctx.save(); ctx.transform(c, s, -s, c, x, y);
+      ctx.drawImage(img, -d / 2, -d / 2, d, d);
+      ctx.restore();
+    },
+  };
+})();
+
 const Particles = (() => {
+  const MAX_PARTICLES = 450;
+  const MAX_DEBRIS    = 90;
   let list     = [];
   let bgStars  = [];
   let nebulae  = [];
@@ -79,6 +151,9 @@ const Particles = (() => {
   let explosions = [];
 
   function spawn(x, y, color, count = 40) {
+    // Blízko stropu ubírej — v masakru jednotlivé jiskry stejně nejsou vidět
+    const room = MAX_PARTICLES - list.length;
+    if (count > room * 0.5) count = Math.ceil(room * 0.5);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = Math.random() * 6 + 1;
@@ -97,14 +172,14 @@ const Particles = (() => {
   function spawnExplosion(x, y, radius) {
     const r = radius || 20;
     // Core flash
-    explosions.push({ x, y, radius: r * 0.4, maxR: r * 3.5, life: 1, type: 'flash' });
+    explosions.push({ x, y, radius: r * 0.4, maxR: r * 2.8, life: 1, type: 'flash' });
     // Fireball expand
-    explosions.push({ x, y, radius: r * 0.2, maxR: r * 2.8, life: 1, type: 'fire' });
+    explosions.push({ x, y, radius: r * 0.2, maxR: r * 2.4, life: 1, type: 'fire' });
     // Shockwave ring
-    explosions.push({ x, y, radius: r * 0.1, maxR: r * 4.0, life: 1, type: 'ring' });
+    explosions.push({ x, y, radius: r * 0.1, maxR: r * 3.4, life: 1, type: 'ring' });
 
     // Ember particles
-    const emberCount = 8 + Math.floor(r * 0.6);
+    const emberCount = Math.min(8 + Math.floor(r * 0.6), MAX_PARTICLES - list.length);
     for (let i = 0; i < emberCount; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = (1 + Math.random() * 5) * (r / 20);
@@ -130,6 +205,8 @@ const Particles = (() => {
   // Floating damage numbers — rise + fade; crit gets bigger/yellow
   let damageNumbers = [];
   function spawnDamageNumber(x, y, value, isCrit) {
+    // Čísla jen u kritických zásahů, ostatní jen když je na obrazovce klid
+    if (damageNumbers.length >= (isCrit ? 16 : 5)) return;
     damageNumbers.push({
       x: x + (Math.random() - 0.5) * 14,
       y: y - 4,
@@ -140,7 +217,27 @@ const Particles = (() => {
       value: Math.max(1, Math.round(value)),
       isCrit: !!isCrit,
     });
-    if (damageNumbers.length > 80) damageNumbers.splice(0, damageNumbers.length - 80);
+  }
+
+  function _wrap(p, m) {
+    if (p.x < -m) p.x += _W + m * 2; else if (p.x > _W + m) p.x -= _W + m * 2;
+    if (p.y < -m) p.y += _H + m * 2; else if (p.y > _H + m) p.y -= _H + m * 2;
+  }
+
+  // Loď odletěla o (dx, dy): celý svět se posune proti ní, vzdálené hvězdy méně
+  function shift(dx, dy) {
+    [list, debrisList, explosions, damageNumbers, words, empWaves].forEach(a => a.forEach(p => { p.x -= dx; p.y -= dy; }));
+    bgStars.forEach(s => { const k = 0.08 + s.layer * 0.12; s.x -= dx * k; s.y -= dy * k; _wrap(s, 10); });
+    nebulae.forEach(n => { n.x -= dx * 0.05; n.y -= dy * 0.05; _wrap(n, n.r); });
+    speedLines.forEach(s => { s.x -= dx * 0.8; s.y -= dy * 0.8; _wrap(s, 40); });
+  }
+
+  // Jak silně smí efekt svítit: u lodi a v davu výbuchů ustoupí (0.25 až 1)
+  function calm(x, y, r) {
+    if (typeof STATE === 'undefined' || state !== STATE.PLAYING) return 1;
+    const d = Math.hypot(x - Player.x, y - Player.y) - (r || 0) * 0.5;
+    const near = 0.28 + 0.72 * Utils.clamp(d / 130, 0, 1);
+    return Math.max(0.25, near / (1 + Math.max(0, explosions.length - 15) * 0.03));
   }
 
   function update(state, frameCount, W, H, difficulty, slowActive) {
@@ -149,19 +246,19 @@ const Particles = (() => {
     const isPlaying = state === 'PLAYING';
 
     bgStars.forEach(s => {
-      s.y += s.speed * (isPlaying ? difficulty * slowMult : 0.4);
-      if (s.y > H + 10) { s.y = -5; s.x = Math.random() * W; }
+      s.y += s.speed * (isPlaying ? 0.3 * slowMult : 0.4);
+      _wrap(s, 10);
     });
 
     nebulae.forEach(n => {
-      n.y += n.speed * (isPlaying ? difficulty * slowMult : 0.2);
-      if (n.y - n.r > H + 20) { n.y = -n.r; n.x = Math.random() * W; }
+      n.y += n.speed * 0.2;
+      _wrap(n, n.r);
     });
 
     // Speed lines — pohybují se s obtížností
     if (isPlaying) {
       speedLines.forEach(s => {
-        s.y += s.speed * difficulty * slowMult;
+        s.y += s.speed * 0.3 * slowMult;
         if (s.y - s.len > H) {
           const nl = _makeSpeedLine(W, H, false);
           s.x = nl.x; s.y = nl.y; s.len = nl.len;
@@ -185,9 +282,12 @@ const Particles = (() => {
 
     explosions.forEach(e => {
       e.radius += (e.maxR - e.radius) * (e.type === 'flash' ? 0.22 : e.type === 'fire' ? 0.14 : 0.10);
-      e.life   -= e.type === 'flash' ? 0.07 : e.type === 'fire' ? 0.04 : 0.05;
+      e.life   -= e.type === 'flash' ? 0.1 : e.type === 'fire' ? 0.052 : 0.065;
     });
     explosions = explosions.filter(e => e.life > 0);
+
+    words.forEach(w => { w.age++; });
+    words = words.filter(w => w.age < 50);
 
     // Floating damage numbers
     damageNumbers.forEach(d => {
@@ -208,12 +308,12 @@ const Particles = (() => {
       ctx.font        = `900 ${size.toFixed(0)}px Orbitron, monospace`;
       ctx.textAlign   = 'center';
       ctx.textBaseline= 'middle';
-      ctx.shadowColor = d.isCrit ? '#ffaa00' : '#000000';
+      ctx.shadowColor = d.isCrit ? '#f0a93c' : '#000000';
       ctx.shadowBlur  = d.isCrit ? 14 : 6;
       ctx.lineWidth   = 3;
       ctx.strokeStyle = 'rgba(0,0,0,0.85)';
       ctx.strokeText(d.value, d.x, d.y);
-      ctx.fillStyle   = d.isCrit ? '#ffd84a' : '#ffffff';
+      ctx.fillStyle   = d.isCrit ? '#f2c75c' : '#ffffff';
       ctx.fillText(d.value, d.x, d.y);
       ctx.restore();
     });
@@ -311,9 +411,9 @@ const Particles = (() => {
 
   function drawEmpWaves(ctx) {
     empWaves.forEach(w => {
-      ctx.strokeStyle = `rgba(255, 68, 255, ${w.life * 0.5})`;
+      ctx.strokeStyle = `rgba(232, 138, 106, ${w.life * 0.5})`;
       ctx.lineWidth   = 3;
-      ctx.shadowColor = '#ff44ff';
+      ctx.shadowColor = '#e88a6a';
       ctx.shadowBlur  = 20;
       ctx.beginPath();
       ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
@@ -322,22 +422,43 @@ const Particles = (() => {
     });
   }
 
+  // ── Komiksová zvolání — jen u velkých okamžiků (elita, boss, NOVA) ──
+  // Drží se "na dvojky": tvar se mění každých 5 snímků, ne plynule.
+  let words = [];
+  function spawnWord(x, y, text, color, size) {
+    words.push({ x: Utils.clamp(x, 90, _W - 90), y: Math.max(130, y), text, color, size: Math.min(size || 40, _W * 0.13), age: 0, tilt: (Math.random() - 0.5) * 0.3 });
+  }
+  function drawWords(ctx) {
+    words.forEach(w => {
+      const k = Math.floor(w.age / 5), pop = [0.55, 1.25, 1.05][k] || 1, out = Math.max(0, (w.age - 38) / 12);
+      ctx.save();
+      ctx.translate(w.x, w.y - k * 1.5);
+      ctx.rotate(w.tilt + (k % 2 ? 0.025 : -0.025));
+      ctx.scale(pop, pop); ctx.transform(1, 0, -0.18, 1, 0, 0);
+      ctx.globalAlpha = 1 - out;
+      ctx.font = `900 ${w.size}px Orbitron, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      ctx.fillStyle = 'rgba(47,208,180,0.85)'; ctx.fillText(w.text, -4, 3);   // posunutá tisková barva
+      ctx.lineWidth = w.size * 0.2; ctx.strokeStyle = '#0a1014'; ctx.strokeText(w.text, 0, 0);
+      ctx.fillStyle = w.color; ctx.fillText(w.text, 0, 0);
+      ctx.restore();
+    });
+  }
+
   function drawParticles(ctx) {
+    const crowd = 1 - Math.min(0.45, list.length / MAX_PARTICLES * 0.6);
     list.forEach(p => {
-      ctx.globalAlpha = p.life;
+      ctx.globalAlpha = p.life * crowd * calm(p.x, p.y, 0);
       ctx.fillStyle   = p.color;
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur  = 8;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
-      ctx.fill();
+      const r = p.size * p.life;
+      Glow.draw(ctx, p.x, p.y, r * 3.5, p.color, 0.6);
+      ctx.fillRect(p.x - r * 0.8, p.y - r * 0.8, r * 1.6, r * 1.6);
     });
     ctx.globalAlpha = 1;
     ctx.shadowBlur  = 0;
   }
 
   function spawnDebris(x, y, color, count) {
-    count = count || 5;
+    count = Math.min(count || 5, MAX_DEBRIS - debrisList.length);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = 1.5 + Math.random() * 4;
@@ -367,8 +488,6 @@ const Particles = (() => {
       ctx.rotate(d.rot);
       ctx.globalAlpha = d.life * 0.9;
       ctx.fillStyle = d.color;
-      ctx.shadowColor = d.color;
-      ctx.shadowBlur = 6;
       ctx.beginPath();
       ctx.moveTo(d.verts[0].x, d.verts[0].y);
       for (let i = 1; i < d.verts.length; i++) ctx.lineTo(d.verts[i].x, d.verts[i].y);
@@ -382,6 +501,7 @@ const Particles = (() => {
 
   function drawExplosions(ctx) {
     explosions.forEach(e => {
+      ctx.globalAlpha = calm(e.x, e.y, e.radius);
       if (e.type === 'flash') {
         // White-hot core flash
         const g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, e.radius);
@@ -409,9 +529,11 @@ const Particles = (() => {
         ctx.shadowBlur = 0;
       }
     });
+    ctx.globalAlpha = 1;
   }
 
-  function clear() { list = []; empWaves = []; debrisList = []; explosions = []; damageNumbers = []; }
+  function clear() { list = []; empWaves = []; debrisList = []; explosions = []; damageNumbers = []; words = []; }
 
-  return { initStars, initSpeedLines, spawn, spawnEmpWave, spawnDebris, spawnExplosion, spawnDamageNumber, update, drawStars, drawSpeedLines, drawEmpWaves, drawParticles, drawDebris, drawExplosions, drawDamageNumbers, clear };
+  return { shift, calm, initStars, initSpeedLines, spawn, spawnEmpWave, spawnDebris, spawnExplosion, spawnDamageNumber, update, drawStars, drawSpeedLines, drawEmpWaves, drawParticles, drawDebris, drawExplosions, drawDamageNumbers, spawnWord, drawWords, clear,
+    get debris() { return debrisList; }, get explosions() { return explosions; } };
 })();

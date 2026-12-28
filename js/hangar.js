@@ -60,6 +60,7 @@ const Hangar = (() => {
     _hoverIdx = 0;
     _buyFlash = {};
     _onClose  = onClose || null;
+    if (typeof UI !== 'undefined') UI.setCovered('hangar', true);
 
     // Key listeners
     _keyHandler = (e) => {
@@ -75,13 +76,28 @@ const Hangar = (() => {
       }
     };
     document.addEventListener('keydown', _keyHandler);
+    // Kliknutí, které hangár otevřelo, ho nesmí hned zavřít → až další tick
+    _clickHandler = e => handleClick(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
+    setTimeout(() => { if (_showing) document.addEventListener('click', _clickHandler); }, 0);
   }
 
-  let _keyHandler = null;
+  // Ovládání gamepadem — volá herní smyčka
+  function padInput(pad) {
+    if (!_showing) return;
+    const n = CFG.HANGAR.length;
+    if (pad.up)    _hoverIdx = (_hoverIdx - 1 + n) % n;
+    if (pad.down)  _hoverIdx = (_hoverIdx + 1) % n;
+    if (pad.a)     _tryBuy(_hoverIdx);
+    if (pad.start) hide();
+  }
+
+  let _keyHandler = null, _clickHandler = null;
 
   function hide() {
     _showing = false;
+    if (typeof UI !== 'undefined') UI.setCovered('hangar', false);
     if (_keyHandler) { document.removeEventListener('keydown', _keyHandler); _keyHandler = null; }
+    if (_clickHandler) { document.removeEventListener('click', _clickHandler); _clickHandler = null; }
     if (_onClose) { const cb = _onClose; _onClose = null; cb(); }
   }
 
@@ -98,176 +114,126 @@ const Hangar = (() => {
     _buyFlash[item.id] = 40;
   }
 
+  // ── Rozvržení ───────────────────────────────────────────────────────────────
+  // Společné pro kreslení i kliknutí, aby se nerozešly
+  function _layout(W, H) {
+    const narrow = W < 620;                  // telefon na výšku
+    const cols   = !narrow && H < 560 ? 2 : 1;   // telefon na šířku: dva sloupce
+    const low    = H < 560;
+    const panW = Math.round(cols === 2 ? Math.min(W - 32, 860) : Math.min(W - 24, 700));
+    const panH = Math.round(Math.min(H - (low ? 20 : 40), narrow ? 720 : 640));
+    const panX = Math.round(W / 2 - panW / 2), panY = Math.round(H / 2 - panH / 2);
+    const pad  = narrow ? 14 : 24;
+    const head = low ? 58 : 92, foot = low ? 28 : narrow ? 54 : 44;
+    const n = CFG.HANGAR.length, rowsN = Math.ceil(n / cols), gap = low ? 7 : 10;
+    const rowW = Math.floor((panW - pad * 2 - (cols - 1) * 12) / cols);
+    const rowH = Math.floor((panH - head - foot - (rowsN - 1) * gap) / rowsN);
+    const rows = CFG.HANGAR.map((_, i) => ({
+      x: panX + pad + (i % cols) * (rowW + 12),
+      y: panY + head + Math.floor(i / cols) * (rowH + gap),
+      w: rowW, h: rowH,
+    }));
+    const close = { x: panX + panW - pad - 36, y: panY + (low ? 10 : 18), w: 40, h: 40 };
+    return { narrow, low, cols, panX, panY, panW, panH, pad, rows, close };
+  }
+
   // ── Draw ────────────────────────────────────────────────────────────────────
   function draw(ctx, W, H, frameCount) {
     if (!_showing) return;
+    const L = _layout(W, H), I = Utils.INK;
 
-    // Darken background
-    ctx.fillStyle = 'rgba(0,1,6,0.88)';
-    ctx.fillRect(0, 0, W, H);
-
-    const panW  = Math.min(W * 0.78, 640);
-    const panH  = Math.min(H * 0.82, 580);
-    const panX  = W / 2 - panW / 2;
-    const panY  = H / 2 - panH / 2;
-
-    // Panel bg
     ctx.save();
-    ctx.beginPath();
-    _roundRect(ctx, panX, panY, panW, panH, 8);
-    ctx.fillStyle   = 'rgba(4,8,18,0.96)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(160,80,255,0.22)';
-    ctx.lineWidth   = 1;
-    ctx.stroke();
-    ctx.restore();
-
-    // Title
-    ctx.textAlign = 'center';
-    ctx.font      = `900 ${Math.min(26, W * 0.032)}px Orbitron, monospace`;
-    ctx.fillStyle = 'rgba(255,255,255,0.90)';
-    ctx.shadowColor = '#aa44ff'; ctx.shadowBlur = 0;
-    ctx.fillText('HANGÁR', W / 2, panY + 38);
-
-    // Crystal count
-    const cSz = Math.min(14, W * 0.018);
-    ctx.font      = `700 ${cSz}px Orbitron, monospace`;
-    ctx.fillStyle = 'rgba(200,120,255,0.90)';
-    ctx.fillText(`◆ ${_crystals}  KRYSTALŮ`, W / 2, panY + 62);
-
     ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(16,19,22,0.78)';
+    ctx.fillRect(0, 0, W, H);
+    Utils.panel(ctx, L.panX, L.panY, L.panW, L.panH, { seed: 11, line: 5, off: 7, fill: '#262a2f', halftone: 0 });
 
-    // Hint
-    ctx.font      = `500 ${Math.min(9, W * 0.012)}px Orbitron, monospace`;
-    ctx.fillStyle = 'rgba(160,200,210,0.32)';
-    ctx.fillText('↑↓ NAVIGACE  ·  ENTER KOUPIT  ·  ESC ZAVŘÍT', W / 2, panY + panH - 14);
+    // Hlavička: název vlevo, krystaly hned pod ním (nebo vedle), křížek vpravo
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+    const hx = L.panX + L.pad + 2;
+    ctx.font = `700 ${L.low ? 26 : 36}px ${Utils.WORD}`;
+    ctx.fillStyle = I.cream;
+    ctx.fillText('HANGÁR', hx, L.panY + (L.low ? 38 : 48));
+    const cx = L.low ? hx + 120 : hx, cy = L.panY + (L.low ? 37 : 74);
+    ctx.font = `700 17px ${Utils.WORD}`; ctx.fillStyle = '#ff8f7a';
+    ctx.fillText(`◆ ${_crystals} krystalů`, cx, cy);
+    Utils.panel(ctx, L.close.x, L.close.y, L.close.w - 4, L.close.h - 4, { seed: 4, off: 0, flat: true, fill: I.bodyHi });
+    ctx.strokeStyle = I.cream; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    const mx = L.close.x + 18, my = L.close.y + 18;
+    ctx.beginPath(); ctx.moveTo(mx - 6, my - 6); ctx.lineTo(mx + 6, my + 6); ctx.moveTo(mx + 6, my - 6); ctx.lineTo(mx - 6, my + 6); ctx.stroke();
 
-    // Items
-    const rows      = CFG.HANGAR.length;
-    const rowH      = (panH - 100) / rows;
-    const itemX     = panX + 22;
-    const itemW     = panW - 44;
+    CFG.HANGAR.forEach((item, i) => _drawRow(ctx, item, i, L.rows[i]));
 
-    CFG.HANGAR.forEach((item, i) => {
-      const iy    = panY + 80 + i * rowH;
-      const lv    = _levels[item.id] || 0;
-      const maxed = lv >= item.maxLevel;
-      const cost  = maxed ? 0 : item.costs[lv];
-      const canAfford = !maxed && _crystals >= cost;
-      const isHover = i === _hoverIdx;
-      const flashAlpha = (_buyFlash[item.id] > 0) ? Math.min(1, _buyFlash[item.id] / 15) : 0;
-      if (_buyFlash[item.id] > 0) _buyFlash[item.id]--;
-
-      // Row background
-      ctx.save();
-      ctx.beginPath();
-      _roundRect(ctx, itemX, iy + 2, itemW, rowH - 4, 5);
-      if (flashAlpha > 0) {
-        ctx.fillStyle = `rgba(160,80,255,${0.25 * flashAlpha})`;
-      } else if (isHover) {
-        ctx.fillStyle = 'rgba(140,60,240,0.12)';
-      } else {
-        ctx.fillStyle = 'rgba(255,255,255,0.03)';
-      }
-      ctx.fill();
-      if (isHover) {
-        ctx.strokeStyle = `rgba(${isHover ? '160,80,255' : '255,255,255'},${isHover ? 0.30 : 0.06})`;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      const midY  = iy + rowH / 2;
-      const iconX = itemX + 22;
-      const nameX = itemX + 48;
-
-      // Icon
-      ctx.font      = `${Math.min(18, rowH * 0.55)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.fillText(item.icon, iconX, midY + 6);
-
-      // Name
-      const nameSz = Math.min(12, W * 0.015);
-      ctx.font      = `700 ${nameSz}px Orbitron, monospace`;
-      ctx.textAlign = 'left';
-      ctx.fillStyle = maxed ? 'rgba(160,220,180,0.70)' : 'rgba(255,255,255,0.85)';
-      ctx.fillText(item.name, nameX, midY - 4);
-
-      // Desc
-      ctx.font      = `500 ${Math.min(9, W * 0.012)}px Rajdhani, sans-serif`;
-      ctx.fillStyle = 'rgba(180,200,210,0.50)';
-      ctx.fillText(item.desc, nameX, midY + 11);
-
-      // Level dots
-      const dotX  = itemX + itemW - 140;
-      ctx.textAlign = 'center';
-      for (let d = 0; d < item.maxLevel; d++) {
-        ctx.beginPath();
-        ctx.arc(dotX + d * 14, midY, 4, 0, Math.PI * 2);
-        ctx.fillStyle = d < lv
-          ? item.color
-          : 'rgba(255,255,255,0.12)';
-        ctx.fill();
-      }
-
-      // Cost / Maxed
-      const costX = itemX + itemW - 50;
-      if (maxed) {
-        ctx.font      = `700 ${Math.min(9, W * 0.011)}px Orbitron, monospace`;
-        ctx.fillStyle = 'rgba(140,220,160,0.70)';
-        ctx.fillText('MAX', costX, midY + 5);
-      } else {
-        ctx.font      = `700 ${Math.min(11, W * 0.013)}px Orbitron, monospace`;
-        ctx.fillStyle = canAfford
-          ? 'rgba(200,120,255,0.90)'
-          : 'rgba(180,100,200,0.40)';
-        ctx.fillText(`◆ ${cost}`, costX, midY + 5);
-      }
-    });
+    // Nápověda
+    ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(239,230,214,0.66)';
+    const hint = L.narrow || Input.touchSeen ? 'Ťuknutím na řádek koupíš vylepšení' : 'Klikni, nebo vyber šipkami a potvrď Enterem. Esc zavře hangár.';
+    Utils.fitFont(ctx, hint, 500, 15, 12, Utils.WORD, L.panW - L.pad * 2);
+    ctx.fillText(hint, W / 2, L.panY + L.panH - (L.low ? 11 : 18));
+    ctx.restore();
   }
 
-  function _roundRect(ctx, x, y, w, h, r) {
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
+  function _drawRow(ctx, item, i, r) {
+    const I = Utils.INK;
+    const lv = _levels[item.id] || 0, maxed = lv >= item.maxLevel;
+    const cost = maxed ? 0 : item.costs[lv], canAfford = !maxed && _crystals >= cost;
+    const hover = i === _hoverIdx, flash = _buyFlash[item.id] > 0;
+    if (flash) _buyFlash[item.id]--;
+
+    Utils.panel(ctx, r.x, r.y, r.w, r.h, {
+      seed: i + 2, line: 2.5, off: hover ? 4 : 0, accent: flash ? I.gold : I.amber,
+      fill: flash ? '#4d5259' : hover ? I.bodyHi : I.body, halftone: Math.min(r.h * 0.7, 40),
+    });
+
+    const small = r.h < 74, midY = r.y + r.h / 2;
+    const icon = Math.min(38, r.h * 0.52), nameX = r.x + 18 + icon + 12;
+    const tagW = 72, tagH = 30, tagX = r.x + r.w - tagW - 12;
+    const maxW = tagX - nameX - 8;
+    Utils.icon(ctx, item.icon, r.x + 16 + icon / 2, midY, icon, maxed ? '#5d9fb0' : I.amber);
+
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.font = `500 ${small ? 13 : 15}px ${Utils.WORD}`;
+    const lines = Utils.wrap(ctx, item.desc, maxW).slice(0, 2), lh = small ? 14 : 16;
+    // Blok textu (název + popis + tečky) vycentrovat v řádku
+    const dots = small ? 0 : 14;
+    let y = midY - (18 + lines.length * lh + dots) / 2 + 14;
+    ctx.fillStyle = I.dim;
+    lines.forEach((l, n) => ctx.fillText(l, nameX, y + lh + 2 + n * lh));
+    Utils.fitFont(ctx, item.name, 700, small ? 17 : 20, 14, Utils.WORD, maxW);
+    ctx.fillStyle = I.cream;
+    ctx.fillText(item.name, nameX, y);
+
+    // Úrovně: koupené = jantar, volné = prázdný inkoust
+    const px = small ? tagX + tagW / 2 - item.maxLevel * 9 + 2 : nameX, py = small ? midY + 13 : y + 2 + lines.length * lh + 9;
+    for (let d = 0; d < item.maxLevel; d++) {
+      ctx.fillStyle = I.line; ctx.fillRect(px + d * 18 - 1, py - 1, 16, 7);
+      ctx.fillStyle = d < lv ? I.amber : '#4a5057'; ctx.fillRect(px + d * 18, py, 14, 5);
+    }
+
+    // Cenovka
+    const ty = small ? midY - 22 : midY - tagH / 2;
+    Utils.panel(ctx, tagX, ty, tagW, tagH, {
+      seed: 6, line: 2, off: 0, flat: true, fill: maxed ? I.petrol : canAfford ? I.amber : '#23272b',
+    });
+    ctx.textAlign = 'center'; ctx.font = `700 16px ${Utils.WORD}`;
+    ctx.fillStyle = maxed ? I.cream : canAfford ? I.line : 'rgba(239,230,214,0.6)';
+    ctx.fillText(maxed ? 'MAX' : `◆ ${cost}`, tagX + tagW / 2, ty + tagH / 2 + 5);
   }
 
   // Mouse click support
   function handleClick(mx, my, W, H) {
     if (!_showing) return;
-    const panW  = Math.min(W * 0.78, 640);
-    const panH  = Math.min(H * 0.82, 580);
-    const panX  = W / 2 - panW / 2;
-    const panY  = H / 2 - panH / 2;
-    const rows  = CFG.HANGAR.length;
-    const rowH  = (panH - 100) / rows;
-    const itemX = panX + 22;
-    const itemW = panW - 44;
-
-    for (let i = 0; i < CFG.HANGAR.length; i++) {
-      const iy = panY + 80 + i * rowH;
-      if (mx >= itemX && mx <= itemX + itemW && my >= iy + 2 && my <= iy + rowH - 2) {
-        _hoverIdx = i;
-        _tryBuy(i);
-        return;
-      }
-    }
-    // Click outside — close
-    if (mx < panX || mx > panX + panW || my < panY || my > panY + panH) {
-      hide();
-    }
+    const L = _layout(W, H);
+    const inside = r => mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h;
+    if (inside(L.close)) { hide(); return; }
+    const i = L.rows.findIndex(inside);
+    if (i >= 0) { _hoverIdx = i; _tryBuy(i); return; }
+    // Klik mimo panel zavírá
+    if (!inside({ x: L.panX, y: L.panY, w: L.panW, h: L.panH })) hide();
   }
 
   return {
     get showing()  { return _showing; },
     get crystals() { return _crystals; },
-    load, save, addCrystals, applyBonuses, show, hide, draw, handleClick,
+    load, save, addCrystals, applyBonuses, show, hide, draw, handleClick, padInput,
   };
 })();

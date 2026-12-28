@@ -10,7 +10,7 @@ const Hazards = (() => {
     { color: '#ff6633', atmo: '#cc3311', rings: false, name: 'červená' },
     { color: '#44cc88', atmo: '#226644', rings: false, name: 'zelená' },
     { color: '#ffcc44', atmo: '#cc8811', rings: true,  name: 'prstence' },
-    { color: '#cc44ff', atmo: '#8811cc', rings: false, name: 'fialová' },
+    { color: '#d99a5b', atmo: '#8811cc', rings: false, name: 'fialová' },
     { color: '#aaccff', atmo: '#668899', rings: true,  name: 'ledová' },
     { color: '#ff4488', atmo: '#cc1155', rings: false, name: 'růžová' },
   ];
@@ -25,7 +25,7 @@ const Hazards = (() => {
     const baseRate = Math.max(200, 500 - round * 30);
     spawnTimer = baseRate + Math.floor(Math.random() * baseRate * 0.5);
 
-    const roll = Math.random();
+    const roll = Math.random(), from = list.length;
 
     if (round >= 1 && roll < 0.35) {
       _spawnPlanet(W, H, round);
@@ -36,7 +36,21 @@ const Hazards = (() => {
     } else {
       _spawnPlanet(W, H, round);
     }
+    _enter(list.slice(from), W, H);
   }
+
+  // Skupina se postaví za okraj obrazu a pluje dovnitř z té strany, odkud přichází
+  function _enter(group, W, H) {
+    if (!group.length) return;
+    const r = Math.max(...group.map(h => h.size || h.h)), e = Enemies.edge(W, H, r + 20);
+    const mx = group.reduce((a, h) => a + h.x, 0) / group.length, my = group[0].y;
+    group.forEach(h => {
+      const spd = h.vy, side = h.vx || 0;
+      h.x += e.x - mx; h.y += e.y - my;
+      h.vx = -Math.cos(e.a) * spd + side; h.vy = -Math.sin(e.a) * spd;
+    });
+  }
+  function shift(dx, dy) { list.forEach(h => { const k = h.type === 'planet' ? 0.45 : 1; h.x -= dx * k; h.y -= dy * k; }); }   // planety jsou daleko
 
   function _spawnPlanet(W, H, round) {
     const cfg  = PLANET_CONFIGS[Math.floor(Math.random() * PLANET_CONFIGS.length)];
@@ -143,7 +157,7 @@ const Hazards = (() => {
       if (h.rot !== undefined) h.rot += (h.rotSpeed || 0) * slowMult;
       if (h.ringAngle !== undefined) h.ringAngle += 0.002 * slowMult;
     });
-    list = list.filter(h => h.y < H + 300);
+    const m = 420; list = list.filter(h => h.x > -W * 0.1 - m && h.x < W * 1.1 + m && h.y > -H * 0.1 - m && h.y < H * 1.1 + m);
   }
 
   function checkPlayerCollision(activePU) {
@@ -172,6 +186,7 @@ const Hazards = (() => {
   }
 
   function draw(ctx, frameCount) {
+    if (GFX.on) return;
     // Draw all hazards
     list.forEach(h => {
       if (h.type === 'planet')   _drawPlanet(ctx, h, frameCount);
@@ -363,7 +378,7 @@ const Hazards = (() => {
   }
 
   return {
-    clear, spawnForRound, update, checkPlayerCollision, draw,
+    shift, clear, spawnForRound, update, checkPlayerCollision, draw,
     get list() { return list; },
   };
 })();

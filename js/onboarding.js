@@ -10,7 +10,7 @@ const Onboarding = (() => {
       id: 'scout',
       name: 'PRŮZKUMNÍK',
       desc: 'Rychlá a obratná.\nIdeal pro vyhýbání.',
-      color: '#00ffc8',
+      color: '#5cd6c0',
       stats: { speed: 0.9, armor: 0.3, firepower: 0.5 },
       shape: 'scout',
     },
@@ -18,7 +18,7 @@ const Onboarding = (() => {
       id: 'fighter',
       name: 'BOJOVNÍK',
       desc: 'Vyvážená loď.\nPro zkušené piloty.',
-      color: '#ff8c00',
+      color: '#4aaee6',
       stats: { speed: 0.6, armor: 0.6, firepower: 0.8 },
       shape: 'fighter',
     },
@@ -26,7 +26,7 @@ const Onboarding = (() => {
       id: 'tank',
       name: 'PEVNOST',
       desc: 'Pomalá, ale odolná.\nVydrží víc zásahů.',
-      color: '#ff3355',
+      color: '#7fdcae',
       stats: { speed: 0.35, armor: 0.95, firepower: 0.6 },
       shape: 'tank',
     },
@@ -38,21 +38,21 @@ const Onboarding = (() => {
       name: 'PŘÍBĚH',
       icon: '🌌',
       desc: '10 kol s rostoucí\nobtížností.\nFinální boss fight.',
-      color: '#00ffc8',
+      color: '#5cd6c0',
     },
     {
       id: 'endless',
       name: 'ENDLESS',
       icon: '♾️',
       desc: 'Nekonečná prázdnota.\nPřežij co nejdéle.\nŽádná milost.',
-      color: '#ff8c00',
+      color: '#f0953c',
     },
     {
       id: 'hardcore',
       name: 'HARDCORE',
       icon: '💀',
       desc: 'Jeden život.\nŽádné chyby.\nJen pro odvážné.',
-      color: '#ff3355',
+      color: '#e2604c',
     },
   ];
 
@@ -314,7 +314,7 @@ const Onboarding = (() => {
     if (_ssChosen < 0 && _ssShips.every(s => s.state === 'settled') && !hoveredShip) {
       _shipCtx.globalAlpha = 0.30 + 0.20 * Math.sin(_ssFrame * 0.05);
       _shipCtx.font = '11px Orbitron, monospace';
-      _shipCtx.fillStyle = '#aaccff';
+      _shipCtx.fillStyle = '#cfdcdc';
       _shipCtx.textAlign = 'center';
       _shipCtx.fillText('KLIKNI NA LOĎ', _ssW / 2, _ssH * 0.86);
       _shipCtx.globalAlpha = 1;
@@ -358,7 +358,7 @@ const Onboarding = (() => {
     ctx.shadowBlur  = highlighted ? 28 : 18;
 
     // Outer wing panels
-    ctx.fillStyle   = '#0a1a2a';
+    ctx.fillStyle   = '#23343c';
     ctx.strokeStyle = sc + (highlighted ? 'cc' : '77');
     ctx.lineWidth   = highlighted ? 1.5 : 1;
     ctx.beginPath();
@@ -371,7 +371,7 @@ const Onboarding = (() => {
     ctx.closePath(); ctx.fill(); ctx.stroke();
 
     // Main hull
-    ctx.fillStyle   = '#0d2035';
+    ctx.fillStyle   = '#2a4048';
     ctx.strokeStyle = sc;
     ctx.lineWidth   = highlighted ? 2 : 1.5;
     ctx.shadowBlur  = highlighted ? 28 : 18;
@@ -399,12 +399,12 @@ const Onboarding = (() => {
     ctx.closePath(); ctx.fill();
 
     // Engine pods
-    ctx.fillStyle = '#081828'; ctx.strokeStyle = sc + 'aa'; ctx.lineWidth = 1;
+    ctx.fillStyle = '#1c2b32'; ctx.strokeStyle = sc + 'aa'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.ellipse(-pw*0.6, ph*0.3, pw*0.18, ph*0.22,  0.2, 0, Math.PI*2); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.ellipse( pw*0.6, ph*0.3, pw*0.18, ph*0.22, -0.2, 0, Math.PI*2); ctx.fill(); ctx.stroke();
 
     // Cockpit
-    ctx.fillStyle = '#020810'; ctx.strokeStyle = sc + 'cc'; ctx.lineWidth = 1;
+    ctx.fillStyle = '#14191c'; ctx.strokeStyle = sc + 'cc'; ctx.lineWidth = 1;
     ctx.shadowColor = sc; ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.moveTo(0,          -ph*0.72*cfg.noseH);
@@ -424,9 +424,9 @@ const Onboarding = (() => {
     // Wing-tip lights
     const bl = Math.floor(frame / 18) % 2;
     ctx.shadowBlur = 12;
-    ctx.fillStyle = bl ? '#ff4455' : '#ff334422';
+    ctx.fillStyle = bl ? '#e2604c' : '#e2604c22';
     ctx.beginPath(); ctx.arc(-pw*1.3, ph*0.44, 3, 0, Math.PI*2); ctx.fill();
-    ctx.fillStyle = bl ? '#44ff88' : '#33ff5522';
+    ctx.fillStyle = bl ? '#7fcf9a' : '#7fcf9a22';
     ctx.beginPath(); ctx.arc( pw*1.3, ph*0.44, 3, 0, Math.PI*2); ctx.fill();
 
     // Engine exhaust
@@ -435,7 +435,7 @@ const Onboarding = (() => {
     const flC = highlighted ? sc : sc + 'aa';
     const exGrad = ctx.createLinearGradient(0, ph*0.58, 0, ph*0.58 + fl);
     exGrad.addColorStop(0, flC);
-    exGrad.addColorStop(1, 'rgba(0,60,200,0)');
+    exGrad.addColorStop(1, 'rgba(24,90,110,0)');
     ctx.fillStyle = exGrad;
     ctx.beginPath(); ctx.moveTo(-6, ph*0.58); ctx.lineTo(0, ph*0.58+fl); ctx.lineTo(6, ph*0.58);
     ctx.closePath(); ctx.fill();
@@ -443,7 +443,7 @@ const Onboarding = (() => {
     const fl2 = (6 + exhaustFlicker * 10) * (highlighted ? 1.3 : 1);
     [-pw*0.42, pw*0.42].forEach(ex => {
       const eg2 = ctx.createLinearGradient(ex, ph*0.58, ex, ph*0.58 + fl2);
-      eg2.addColorStop(0, sc + '99'); eg2.addColorStop(1, 'rgba(0,60,200,0)');
+      eg2.addColorStop(0, sc + '99'); eg2.addColorStop(1, 'rgba(24,90,110,0)');
       ctx.fillStyle = eg2;
       ctx.beginPath(); ctx.moveTo(ex-3.5, ph*0.58); ctx.lineTo(ex, ph*0.58+fl2); ctx.lineTo(ex+3.5, ph*0.58);
       ctx.closePath(); ctx.fill();
@@ -459,7 +459,7 @@ const Onboarding = (() => {
     const py     = H - panelH - 28;
 
     ctx.globalAlpha = 0.94;
-    ctx.fillStyle = '#060c18';
+    ctx.fillStyle = '#20262b';
     _ssRoundRect(ctx, px, py, panelW, panelH, 10); ctx.fill();
     ctx.strokeStyle = ship.color + '99';
     ctx.lineWidth   = 1.5;

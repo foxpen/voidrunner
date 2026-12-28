@@ -13,6 +13,8 @@ const BG = (() => {
     { count: 18,  speed: 3.2,  sizeMin: 4,  sizeMax: 9,   alpha: 0.45, shape: 'rock' },   // close rocks
   ];
   let swarm = [];
+  let _W = 800, _H = 600;
+  const DEPTH = [0.12, 0.3, 0.55];   // o kolik vrstva ujíždí proti letu lodi
   let swarmEnabled = true;
 
   // BH background state
@@ -72,20 +74,26 @@ const BG = (() => {
     if (swarm.length === 0) _initSwarm(W, H);
     swarm.forEach(p => {
       const spd = slowMult !== undefined ? slowMult : 1;
-      p.y += p.vy * spd;
+      p.y += p.vy * spd * 0.35;      // jen lehký proud, pohyb dělá let lodi (shift)
       p.x += p.vx * spd;
       p.rot += p.rotSpeed * spd;
     });
-    // Recycle off-screen particles back to top
-    for (let i = 0; i < swarm.length; i++) {
-      const p = swarm[i];
-      if (p.y > H + p.size + 10) {
-        const layer = SWARM_LAYERS[p.layerIdx];
-        const fresh = _makeSwarmParticle(layer, p.layerIdx, W, H, false);
-        fresh.x = Math.random() * W;
-        swarm[i] = fresh;
-      }
-    }
+    _wrapSwarm();
+  }
+
+  // Co zmizí za jedním okrajem, vrátí se na protějším (okraj počítá s oddálenou kamerou)
+  function _wrapSwarm() {
+    const mx = 30 + _W * 0.12, my = 30 + _H * 0.12, sx = _W + mx * 2, sy = _H + my * 2;
+    swarm.forEach(p => {
+      if (p.x < -mx) p.x += sx; else if (p.x > _W + mx) p.x -= sx;
+      if (p.y < -my) p.y += sy; else if (p.y > _H + my) p.y -= sy;
+    });
+  }
+
+  function shift(dx, dy) {
+    swarm.forEach(p => { const k = DEPTH[p.layerIdx]; p.x -= dx * k; p.y -= dy * k; });
+    debris.forEach(d => { d.x -= dx * 0.4; d.y -= dy * 0.4; });
+    _wrapSwarm();
   }
 
   function _drawSwarm(ctx) {
@@ -125,6 +133,7 @@ const BG = (() => {
   }
 
   function update(_fc, W, H, slowMult) {
+    _W = W; _H = H;
     // Lerp
     bhBgScale += (bhBgTarget - bhBgScale) * 0.012;
     dustAngle += 0.0003;
@@ -145,7 +154,7 @@ const BG = (() => {
       d.rot += d.rotSpeed;
       d.alpha -= 0.004;
     });
-    debris = debris.filter(d => d.alpha > 0 && d.x > -200 && d.x < W + 200 && d.y < H + 200);
+    debris = debris.filter(d => d.alpha > 0 && d.x > -200 && d.x < W + 200 && d.y > -200 && d.y < H + 200);
   }
 
   function _spawnDebris(W, H) {
@@ -267,11 +276,11 @@ const BG = (() => {
 
     // ── Boss round: inside the wormhole — completely different arena ──
     if (isBossRound) {
-      // Překryj vesmír fialovo-červeným interiérem červí díry
+      // Překryj vesmír petrolejovým interiérem červí díry
       const arenaGrad = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W, H));
-      arenaGrad.addColorStop(0,   'rgba(20,0,30,0.92)');
-      arenaGrad.addColorStop(0.4, 'rgba(60,0,40,0.88)');
-      arenaGrad.addColorStop(0.8, 'rgba(100,10,0,0.85)');
+      arenaGrad.addColorStop(0,   'rgba(6,16,20,0.92)');
+      arenaGrad.addColorStop(0.4, 'rgba(12,38,46,0.88)');
+      arenaGrad.addColorStop(0.8, 'rgba(74,32,20,0.85)');
       arenaGrad.addColorStop(1,   'rgba(0,0,0,0.95)');
       ctx.fillStyle = arenaGrad;
       ctx.fillRect(0, 0, W, H);
@@ -284,7 +293,7 @@ const BG = (() => {
         const r1 = 80 + Math.sin(a * 3 + frameCount * 0.005) * 30;
         const r2 = 220 + Math.cos(a * 2) * 50;
         const alpha = 0.06 + 0.04 * Math.sin(a * 5);
-        ctx.strokeStyle = `hsla(${280 + i * 8},90%,60%,${alpha})`;
+        ctx.strokeStyle = `hsla(${188 + i * 2},45%,55%,${alpha})`;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
@@ -298,7 +307,7 @@ const BG = (() => {
 
       // Spaghettification — horizontální distorzní vlny
       ctx.globalAlpha = 0.12;
-      ctx.strokeStyle = '#cc44ff';
+      ctx.strokeStyle = '#4aa6c9';
       ctx.lineWidth   = 1;
       for (let i = 0; i < 16; i++) {
         const y    = (i / 16) * H - H * 0.35;
@@ -314,8 +323,8 @@ const BG = (() => {
       // Okraje — rudá záře singularity
       const edgeGrad = ctx.createRadialGradient(W/2, H/2, H * 0.25, W/2, H/2, H);
       edgeGrad.addColorStop(0,   'rgba(0,0,0,0)');
-      edgeGrad.addColorStop(0.7, 'rgba(180,0,80,0.10)');
-      edgeGrad.addColorStop(1,   'rgba(255,0,60,0.25)');
+      edgeGrad.addColorStop(0.7, 'rgba(217,100,74,0.08)');
+      edgeGrad.addColorStop(1,   'rgba(217,100,74,0.2)');
       ctx.fillStyle = edgeGrad;
       ctx.fillRect(0, 0, W, H);
     }
@@ -351,5 +360,5 @@ const BG = (() => {
 
   function showSwarm(v) { swarmEnabled = v; }
 
-  return { setRound, update, draw, clear, showSwarm, get scale() { return bhBgScale; } };
+  return { shift, setRound, update, draw, clear, showSwarm, get scale() { return bhBgScale; }, get swarm() { return swarm; }, get debris() { return debris; } };
 })();

@@ -11,26 +11,49 @@ const Boss = (() => {
 
   // ── Attack state machine ──
   let attackTimer   = 0;   // frames until next attack
-  let attackPattern = 0;   // 0-3, cycles through patterns
-  let spiralFrame   = 0;   // frames left in spiral attack
-  let spiralAngle   = 0;
+  let attackPattern = 0;   // pořadí útoků
+
+  // Každý útok má nápřah: wind = { kind, name, t, max, …předem spočítaná data }.
+  // Co nápřah ukáže, to se pak přesně vystřelí.
+  let wind   = null;
+  let recoil = 0;          // 1 v okamžiku výstřelu, pak doznívá (jen animace)
+  let breath = null;       // leviathan chrlí oheň { t, max, a, half, dir }
+  let echo   = null;       // druhý kruh řevu { t, off, n, spd }
+  let dash   = null;       // leviathan letí po vyznačené dráze { t, vx, vy }
 
   // ── Movement state machine ──
-  let moveState     = 'DRIFT';  // DRIFT | CHARGE | DODGE
+  let moveState     = 'DRIFT';  // DRIFT | DODGE
   let moveTimer     = 0;
-  let chargeTarget  = { x: 0, y: 0 };
   let dodgeDir      = 1;
 
   const CFG_B = CFG.BOSS;
 
-  function spawn(W, H) {
+  // Tři vesmírné bytosti, každá se hraje jinak:
+  //   cruiser  — živá loď (rejnok): drží se nahoře, zametá plochu paprsky a klade miny
+  //   crystal  — medúza: mizí a objevuje se jinde, obkličuje hráče žahavými trny
+  //   guardian — leviathan: nabíhá a střílí spirály
+  const KINDS = {
+    cruiser:  { name: 'NEMESIS, ŽIVÁ LOĎ',   size: 66, hp: 1.0,  cream: '#f0953c' },
+    crystal:  { name: 'MEDÚZA Z PRÁZDNOTY',  size: 56, hp: 0.85, cream: '#6fdccb' },
+    guardian: { name: 'LEVIATHAN HORIZONTU', size: CFG_B.SIZE, hp: 1.0, cream: '#ff9a3c' },
+  };
+  let kind  = 'guardian';
+  let beams = [];        // { x, w, warn, warnMax, live, vx } svislé paprsky křižníku přes celou výšku
+  let blink = null;      // { t } medúza se po skoku zhmotňuje
+  let clock = 0;
+
+  // Zruší rozdělané útoky
+  function _calm() { wind = breath = echo = dash = blink = null; recoil = 0; }
+
+  function spawn(W, H, k) {
+    kind      = KINDS[k] ? k : 'guardian';
+    beams     = []; clock = 0; _calm();
     active    = true;
     defeated  = false;
     entryDone = false;
     phase     = 1;
     attackTimer   = 60;   // krátká pauza před prvním útokem
     attackPattern = 0;
-    spiralFrame   = 0;
     moveState     = 'DRIFT';
     moveTimer     = 120;
     dyingTimer    = 0;
@@ -38,28 +61,37 @@ const Boss = (() => {
     // HP škáluje s počtem sebraných upgrade karet — slabý build potká slabšího
     // bosse, nabušený build nedostane 15s pushover
     const pickedCards = (typeof Upgrades !== 'undefined') ? (Upgrades.pickedCount || 0) : 0;
-    const scaledHp = CFG_B.HP + pickedCards * 30;
+    // Endless: boss v kole 20, 30… je násobně tužší
+    // a bossové před kolem 10 slabší, build ještě není hotový
+    const rnd  = (typeof Rounds !== 'undefined') ? Rounds.current : 10;
+    const loop = rnd >= CFG.ROUNDS.TOTAL ? Math.pow(rnd / CFG.ROUNDS.TOTAL, 1.7) : rnd <= 5 ? 0.36 : 0.7;
+    const scaledHp = Math.round((CFG_B.HP + pickedCards * 60) * loop * KINDS[kind].hp * CFG.BALANCE.BOSS_HP[kind]);
 
+    delete _target._orbitHitFrame;
     b = {
       x: W / 2,
-      y: (H || window.innerHeight) * 0.62,
+      y: (H || window.innerHeight) * 0.28,
       vx: 0, vy: 0,
       hp: scaledHp,
       maxHp: scaledHp,
       size: 0,
-      targetSize: CFG_B.SIZE,
+      targetSize: KINDS[kind].size * Utils.clamp((W || window.innerWidth) / 620, 0.72, 1),   // na mobilu menší
+      fade: 1,
       entryFrame: 0,
       rot: 0,
       rotSpeed: 0.012,
       shakeX: 0,
       hitFlash: 0,
       orbitAngle: 0,
+      face: Math.PI / 2,   // kam se dívá (úhel ve směru x→y)
     };
     bullets = [];
+    if (typeof Audio !== 'undefined') Audio.sfx('bossIntro');
   }
 
   function clear() {
     active   = false;
+    beams    = []; _calm();
     bullets  = [];
     b        = {};
     defeated = false;
@@ -77,15 +109,15 @@ const Boss = (() => {
       if (dyingTimer % 12 === 0) {
         const ex = b.x + (Math.random() - 0.5) * b.size * 2;
         const ey = b.y + (Math.random() - 0.5) * b.size * 2;
-        const col = ['#ff3355','#ff8800','#ffcc00'][ Math.floor(Math.random()*3) ];
+        const col = ['#e2604c','#f0953c','#f0c24a'][ Math.floor(Math.random()*3) ];
         Particles.spawn(ex, ey, col, 20);
-        Particles.spawnDebris(ex, ey, '#ff8800', 3);
+        Particles.spawnDebris(ex, ey, '#f0953c', 3);
       }
       if (dyingTimer <= 0) {
         defeated = true;
         active   = false;
         Particles.spawn(b.x, b.y, '#ffffff', 60);
-        Particles.spawn(b.x, b.y, '#ffcc00', 40);
+        Particles.spawn(b.x, b.y, '#f0c24a', 40);
       }
       return;
     }
@@ -104,44 +136,102 @@ const Boss = (() => {
     if (b.hp <= b.maxHp / 2 && phase === 1) {
       phase = 2;
       b.rotSpeed = 0.028;
-      Particles.spawn(b.x, b.y, '#ff8800', 60);
+      Particles.spawn(b.x, b.y, '#f0953c', 60);
+      Particles.spawnExplosion(b.x, b.y, 50);
+      if (typeof Audio !== 'undefined') Audio.sfx('bossPhase');
     }
 
     const p2 = phase === 2;
 
-    // ── Movement state machine ──
-    _updateMovement(W, H, slowMult, p2);
+    // ── Pohyb: při nápřahu a chrlení ohně téměř stojí, ať je útok čitelný ──
+    clock += slowMult;
+    recoil *= Math.pow(0.9, slowMult);
+    const mm = slowMult * (wind ? 0.22 : breath ? 0.35 : 1);
+    if (dash) {
+      b.x += dash.vx * slowMult; b.y += dash.vy * slowMult;
+      b.vx = dash.vx; b.vy = dash.vy;
+      if (Math.random() < 0.5) Particles.spawn(b.x, b.y, '#f0953c', 2);
+      if ((dash.t -= slowMult) <= 0) { dash = null; b.vx *= 0.15; b.vy *= 0.15; }
+    } else if (kind === 'cruiser') _moveCruiser(W, H, mm, p2);
+    else if (kind === 'crystal')   _moveCrystal(W, H, mm, slowMult);
+    else                           _updateMovement(W, H, mm, p2);
+
+    // Pohled: za hráčem, při mířeném útoku drží vyznačený směr
+    const look = dash ? Math.atan2(dash.vy, dash.vx) : breath ? _breathAngle() : wind && wind.a !== undefined ? wind.a : Utils.angleTo(b.x, b.y, Player.x, Player.y);
+    const df = Math.atan2(Math.sin(look - b.face), Math.cos(look - b.face));
+    b.face += df * Math.min(1, 0.1 * slowMult);
+
+    beams.forEach(l => {
+      if (l.warn > 0) { l.warn -= slowMult; if (l.warn <= 0 && typeof Audio !== 'undefined') Audio.sfx('beam'); }
+      else { l.live -= slowMult; l.x += (l.vx || 0) * slowMult; }
+    });
+    beams = beams.filter(l => l.warn > 0 || l.live > 0);
 
     b.rot        += b.rotSpeed * slowMult;
     b.orbitAngle += 0.028 * (p2 ? 1.8 : 1) * slowMult;
 
-    // Clamp v aréně
-    b.x = Utils.clamp(b.x, b.size + 20, W - b.size - 20);
-    b.y = Utils.clamp(b.y, H * 0.1,     H - b.size - 20);
-
-    // ── Spiral — pokračující útok ──
-    if (spiralFrame > 0) {
-      spiralFrame--;
-      spiralAngle += 0.28 * (p2 ? 1.5 : 1);
-      const spd = p2 ? 4 : 3;
-      bullets.push({
-        x: b.x, y: b.y,
-        vx: Math.cos(spiralAngle) * spd,
-        vy: Math.sin(spiralAngle) * spd,
-        size: 5, halo: '#aa44ff', speed: spd,
-      });
+    // Měkce drží na obrazovce (svět pod ním ujíždí); při výpadu smí kamkoli
+    if (!dash) {
+      const hiY = H * 0.68, loY = Math.min(Math.max(H * 0.1, 130 + b.size * 1.1), hiY - 20), e = Math.min(1, 0.28 * slowMult);
+      b.x += (Utils.clamp(b.x, b.size + 20, W - b.size - 20) - b.x) * e;
+      b.y += (Utils.clamp(b.y, loY, hiY) - b.y) * e;
     }
 
-    // ── Attack timer ──
-    attackTimer -= slowMult;
-    if (attackTimer <= 0 && spiralFrame <= 0) {
-      const rate = Math.max(40, (p2 ? 48 : 70));
-      attackTimer = rate;
-      _doAttack(W, H, p2);
+    // ── Dech: proud ohně přejede vyznačený kužel z jedné strany na druhou ──
+    if (breath) {
+      const a = _breathAngle();
+      breath.acc = (breath.acc || 0) + slowMult;
+      while (breath.acc >= 1) {
+        breath.acc--;
+        _shot(b.x + Math.cos(b.face) * b.size, b.y + Math.sin(b.face) * b.size, a + (Math.random() - 0.5) * 0.08, (p2 ? 5.4 : 4.6) * (0.92 + Math.random() * 0.16), 6, 'fire');
+      }
+      recoil = Math.max(recoil, 0.45);
+      if ((breath.t -= slowMult) <= 0) breath = null;
+    }
+    if (echo && (echo.t -= slowMult) <= 0) { _ring(b.x, b.y, echo.n, echo.off, echo.spd); recoil = 0.7; echo = null; }
+
+    // ── Útoky: pauza → nápřah → výstřel ──
+    if (wind) {
+      wind.t -= slowMult;
+      // první půlku nápřahu ještě míří za hráčem, pak směr zamkne
+      if (wind.track && wind.t > wind.max * 0.5) wind.a = Utils.angleTo(b.x, b.y, Player.x, Player.y);
+      if (wind.kind === 'blink') b.fade = Utils.clamp(wind.t / 26, 0.02, 1);
+      if (wind.t <= 0) {
+        const w = wind; wind = null; recoil = 1;
+        _fire(w, W, H, p2);
+        attackTimer = kind === 'cruiser' ? (p2 ? 58 : 76) : (p2 ? 42 : 58);   // první boss dává víc času na nadechnutí
+      }
+    } else if (!breath && !dash && !blink) {
+      attackTimer -= slowMult;
+      if (attackTimer <= 0) _attack(W, H, p2);
     }
 
     // ── Move bullets ──
+    const born = [];
     bullets.forEach(bul => {
+      if (bul.hold > 0) {            // střep visí na místě, pak vystřelí do středu kruhu
+        bul.hold -= slowMult;
+        bul.spin = (bul.spin || 0) + 0.12 * slowMult;
+        if (bul.hold <= 0) {
+          const a = Utils.angleTo(bul.x, bul.y, bul.tx, bul.ty);
+          bul.vx = Math.cos(a) * bul.speed; bul.vy = Math.sin(a) * bul.speed;
+        }
+        return;
+      }
+      if (bul.safe > 0) bul.safe -= slowMult;
+      if (bul.fuse > 0) {            // mina zpomalí, dozraje a rozstřelí se
+        const fr = Math.pow(0.97, slowMult); bul.vx *= fr; bul.vy *= fr;
+        bul.fuse -= slowMult;
+        if (bul.fuse <= 0) {
+          for (let i = 0; i < 6; i++) {
+            const a = bul.seed + i / 6 * Math.PI * 2;
+            born.push({ x: bul.x, y: bul.y, vx: Math.cos(a) * 3.4, vy: Math.sin(a) * 3.4, size: 5, halo: HALO, style: 'bolt', speed: 3.4 });
+          }
+          Particles.spawnExplosion(bul.x, bul.y, 16);
+          if (typeof Audio !== 'undefined') Audio.sfx('explode', { x: bul.x, size: 16 });
+          bul.x = -999;
+        }
+      }
       bul.x += bul.vx * slowMult;
       bul.y += bul.vy * slowMult;
       if (bul.homing) {
@@ -155,147 +245,203 @@ const Boss = (() => {
         if (bul.life <= 0) { bul.x = -999; } // odstranit
       }
     });
-    bullets = bullets.filter(bul =>
-      bul.x > -30 && bul.x < W + 30 && bul.y > -30 && bul.y < H + 30
+    bullets = bullets.concat(born).filter(bul =>
+      bul.x > -150 && bul.x < W + 150 && bul.y > -150 && bul.y < H + 150
     );
   }
 
-  // ─── Movement state machine ────────────────────────────────────────────────
-  function _updateMovement(W, H, slowMult, p2) {
-    moveTimer -= slowMult;
+  // ─── Pohyb ────────────────────────────────────────────────────────────────
+  // Živá loď krouží v oblouku kolem hráče
+  function _moveCruiser(W, H, m, p2) {
+    const th = -Math.PI / 2 + Math.sin(clock * (p2 ? 0.013 : 0.009)) * 1.35;
+    const tx = Player.x + Math.cos(th) * Math.min(W * 0.36, 460), ty = Player.y + Math.sin(th) * H * 0.33;
+    const px = b.x;
+    b.x += (tx - b.x) * 0.032 * m;
+    b.y += (ty - b.y) * 0.032 * m;
+    b.vx = b.x - px;
+  }
 
+  // Slabá pružina: bytost si drží odstup, nesedí na hráči ani neuteče
+  function _keepDistance(want, k, m) {
+    const dx = b.x - Player.x, dy = b.y - Player.y, d = Math.hypot(dx, dy) || 1, f = Utils.clamp((want - d) * k, -2, 2) * m;
+    b.x += dx / d * f; b.y += dy / d * f;
+  }
+
+  function _moveCrystal(W, H, m, slowMult) {
+    if (blink) {                     // po skoku se zhmotňuje
+      blink.t -= slowMult;
+      b.fade = Utils.clamp(1 - blink.t / 22, 0.02, 1);
+      if (blink.t <= 0) blink = null;
+      return;
+    }
+    if (!wind || wind.kind !== 'blink') b.fade = 1;
+    b.x += Math.sin(clock * 0.021) * 0.9 * m;
+    b.y += Math.cos(clock * 0.027) * 0.6 * m;
+    _keepDistance(Math.min(300, H * 0.36), 0.012, m);
+  }
+
+  function _updateMovement(W, H, m, p2) {
+    moveTimer -= m;
     if (moveState === 'DRIFT') {
-      // Náhodný drift
       b.vx += (Math.random() - 0.5) * (p2 ? 0.7 : 0.4);
       b.vy += (Math.random() - 0.5) * (p2 ? 0.5 : 0.28);
       b.vx *= 0.93; b.vy *= 0.93;
       const maxSpd = p2 ? 2.5 : 1.6;
       b.vx = Utils.clamp(b.vx, -maxSpd, maxSpd);
       b.vy = Utils.clamp(b.vy, -maxSpd * 0.6, maxSpd * 0.6);
-      if (moveTimer <= 0) {
-        // Přepni na CHARGE nebo DODGE
-        moveState    = Math.random() < (p2 ? 0.55 : 0.35) ? 'CHARGE' : 'DODGE';
-        moveTimer    = p2 ? 80 : 110;
-        chargeTarget = { x: Player.x, y: Player.y };
-        dodgeDir     = Math.random() < 0.5 ? 1 : -1;
-      }
-
-    } else if (moveState === 'CHARGE') {
-      // Nabíhá k pozici hráče (zapamatované při startu CHARGE)
-      const ax = (chargeTarget.x - b.x) * 0.06;
-      const ay = (chargeTarget.y - b.y) * 0.06;
-      b.vx += ax; b.vy += ay;
-      b.vx *= 0.9; b.vy *= 0.9;
-      const maxChg = p2 ? 5.5 : 3.8;
-      b.vx = Utils.clamp(b.vx, -maxChg, maxChg);
-      b.vy = Utils.clamp(b.vy, -maxChg, maxChg);
-      if (moveTimer <= 0) {
-        moveState = 'DRIFT';
-        moveTimer = p2 ? 100 : 140;
-      }
-
-    } else if (moveState === 'DODGE') {
-      // Uhýbá kolmo od hráče
-      const toPlayer = Utils.angleTo(b.x, b.y, Player.x, Player.y);
-      const perpAngle = toPlayer + Math.PI * 0.5 * dodgeDir;
-      const dodgeSpd  = p2 ? 3.5 : 2.2;
-      b.vx += Math.cos(perpAngle) * 0.4;
-      b.vy += Math.sin(perpAngle) * 0.4;
-      b.vx *= 0.92; b.vy *= 0.92;
-      b.vx = Utils.clamp(b.vx, -dodgeSpd, dodgeSpd);
-      b.vy = Utils.clamp(b.vy, -dodgeSpd, dodgeSpd);
-      if (moveTimer <= 0) {
-        moveState = 'DRIFT';
-        moveTimer = p2 ? 90 : 120;
-      }
+      if (moveTimer <= 0) _dodge(p2 ? 80 : 110);
+    } else {                         // uhýbá kolmo od hráče
+      const perp = Utils.angleTo(b.x, b.y, Player.x, Player.y) + Math.PI * 0.5 * dodgeDir, spd = p2 ? 3.5 : 2.2;
+      b.vx = Utils.clamp((b.vx + Math.cos(perp) * 0.4) * 0.92, -spd, spd);
+      b.vy = Utils.clamp((b.vy + Math.sin(perp) * 0.4) * 0.92, -spd, spd);
+      if (moveTimer <= 0) { moveState = 'DRIFT'; moveTimer = p2 ? 90 : 120; }
     }
+    b.x += b.vx * m;
+    b.y += b.vy * m;
+    _keepDistance(Math.min(290, H * 0.36), 0.01, m);
+  }
+  function _dodge(t) { moveState = 'DODGE'; moveTimer = t; dodgeDir = Math.random() < 0.5 ? 1 : -1; }
 
-    b.x += b.vx * slowMult;
-    b.y += b.vy * slowMult;
+  // ─── Útoky ────────────────────────────────────────────────────────────────
+  const HALO = '#ff9a4a';   // všechny střely bossů svítí stejně teple
+  const TAU  = Math.PI * 2;
+
+  function _shot(x, y, a, spd, size, style, extra) {
+    bullets.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, size, halo: HALO, style, speed: spd, ...extra });
+  }
+  function _ring(x, y, n, off, spd) { for (let i = 0; i < n; i++) _shot(x, y, off + i / n * TAU, spd, 6, 'orb'); }
+  function _breathAngle() { return breath.a + breath.dir * breath.half * (1 - 2 * breath.t / breath.max); }
+  // Ústí boční salvy: po stranách trupu, natočené s lodí
+  function _muzzle(side, a) {
+    return { x: b.x + Math.cos(a) * b.size * 0.3 - Math.sin(a) * side * b.size * 0.8, y: b.y + Math.sin(a) * b.size * 0.3 + Math.cos(a) * side * b.size * 0.8 };
   }
 
-  // ─── 4 útočné patterny ────────────────────────────────────────────────────
-  function _doAttack(W, H, p2) {
-    const pat = attackPattern % (p2 ? 4 : 3);  // fáze 2 odemkne curtain
-    attackPattern++;
-
-    switch (pat) {
-
-      case 0: // RADIAL — kruhový výbuch
-        _attackRadial(p2 ? 14 : 10, p2 ? 4.5 : 3.2);
-        break;
-
-      case 1: // SPIRAL — otáčivá spirála
-        spiralFrame = p2 ? 36 : 28;
-        spiralAngle = Utils.angleTo(b.x, b.y, Player.x, Player.y);
-        break;
-
-      case 2: // SWARM — naváděcí roje
-        _attackSwarm(p2 ? 6 : 4);
-        break;
-
-      case 3: // CURTAIN — zeď střel s mezerami (jen fáze 2)
-        _attackCurtain(W, H);
-        break;
-    }
-
-    // Po útoku — udělej dodge
-    if (moveState === 'DRIFT') {
-      moveState = 'DODGE';
-      moveTimer = 70;
-      dodgeDir  = Math.random() < 0.5 ? 1 : -1;
-    }
+  function _windUp(kindName, name, frames, data) {
+    wind = { kind: kindName, name, t: frames, max: frames, ...data };
+    if (typeof Audio !== 'undefined') Audio.sfx(kindName === 'blink' ? 'blink' : 'charge');
   }
 
-  function _attackRadial(count, spd) {
-    const offset = Math.random() * Math.PI * 2;
-    for (let i = 0; i < count; i++) {
-      const a = offset + (i / count) * Math.PI * 2;
-      bullets.push({
-        x: b.x, y: b.y,
-        vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
-        size: 6, halo: '#ff9922', speed: spd,
-      });
-    }
-  }
+  // Vybere útok a připraví nápřah
+  function _attack(W, H, p2) {
+    const a = Utils.angleTo(b.x, b.y, Player.x, Player.y), T = p2 ? 36 : 48;
 
-  function _attackSwarm(count) {
-    for (let i = 0; i < count; i++) {
-      const spread = (i / count - 0.5) * 1.8; // větší rozptyl na startu
-      const angle  = Utils.angleTo(b.x, b.y, Player.x, Player.y) + spread;
-      const spd    = 2.0 + Math.random() * 0.8; // pomalejší
-      bullets.push({
-        x: b.x + Math.cos(angle) * b.size,
-        y: b.y + Math.sin(angle) * b.size,
-        vx: Math.cos(angle) * spd,
-        vy: Math.sin(angle) * spd,
-        size: 7, halo: '#ffcc00', speed: spd,
-        homing: true,
-        homingDelay: 40, // 40 framů letí rovně
-        life: 300,       // zmizí po 5s
-      });
+    if (kind === 'cruiser') {
+      const pat = attackPattern++ % (p2 ? 4 : 3);
+      if (pat === 0) {               // boční salva: vějíř s mezerami, kterými se dá proklouznout
+        const n = p2 ? 7 : 5, shots = [];
+        [-1, 1].forEach(side => { for (let i = 0; i < n; i++) if (i !== (n >> 1) - side) shots.push({ side, da: (i - (n - 1) / 2) * 0.24 }); });
+        _windUp('salvo', 'SALVA', T, { a, track: true, shots, half: (n - 1) * 0.12 + 0.08 });
+      } else if (pat === 1) {        // paprsky přes celou výšku
+        const t = p2 ? 56 : 66, w = Math.min(46, W * 0.09), n = Math.max(2, Math.round(W / (p2 ? 300 : 420)));
+        beams.push({ x: Player.x, w, warn: t, warnMax: t, live: 22 });
+        for (let i = 0; i < n; i++) {
+          const x = (i + 0.2 + Math.random() * 0.6) / n * W;
+          if (beams.every(l => Math.abs(l.x - x) > w * 2.2)) beams.push({ x, w, warn: t + i * 6, warnMax: t + i * 6, live: 22 });
+        }
+        _windUp('beams', 'PAPRSKY', t);
+      } else if (pat === 2) {        // miny: místa dopadu jsou vidět předem
+        const spots = [], n = p2 ? 6 : 4, r0 = Math.random() * TAU;
+        for (let i = 0; i < n; i++) {
+          const q = r0 + i / n * TAU + (Math.random() - 0.5) * 0.5, d = Math.min(W, H) * (0.2 + Math.random() * 0.2);
+          spots.push({ x: Player.x + Math.cos(q) * d, y: Player.y + Math.sin(q) * d, fuse: 92 + i * 12, seed: Math.random() * TAU });
+        }
+        _windUp('mines', 'MINY', T, { spots });
+      } else {                       // jeden paprsek pomalu přejede plochu
+        const dir = Player.x < W / 2 ? 1 : -1, w = Math.min(54, W * 0.1), t = 60;
+        beams.push({ x: Player.x - dir * W * 0.36, w, warn: t, warnMax: t, live: 120, vx: dir * Math.min(3.4, W * 0.0045), sweep: 120 });
+        _windUp('sweep', 'ZAMETACÍ PAPRSEK', t);
+      }
+
+    } else if (kind === 'crystal') {
+      const pat = attackPattern++ % 3;
+      if (pat === 0) {               // obklíčení: kruh střepů s jednou mezerou
+        const n = 14, gap = Math.floor(Math.random() * n), rad = Math.min(240, Math.min(W, H) * 0.42), hold = p2 ? 50 : 58;
+        for (let i = 0; i < n; i++) {
+          if ((i - gap + n) % n < 3) continue;
+          const q = i / n * TAU;
+          bullets.push({ x: Player.x + Math.cos(q) * rad, y: Player.y + Math.sin(q) * rad, vx: 0, vy: 0,
+            tx: Player.x, ty: Player.y, hold, size: 7, halo: HALO, style: 'shard', speed: p2 ? 5.4 : 4.4, shard: true });
+        }
+        _windUp('ring', 'OBKLÍČENÍ', hold, { x: Player.x, y: Player.y, rad, gap: (gap + 1) / n * TAU, gapW: 1.5 / n * TAU });
+      } else if (pat === 1) {
+        _windUp('spiral', 'SPIRÁLA', T, { base: Math.random() * TAU, arms: p2 ? 5 : 3 });
+      } else {                       // skok: cíl i směry výbuchu jsou vidět, nikdy ne na hráči
+        let x, y, tries = 0;
+        do { x = Utils.rand(b.size + 30, W - b.size - 30); y = Utils.rand(H * 0.25, H * 0.68); }
+        while (Utils.dist(x, y, Player.x, Player.y) < Math.min(270, H * 0.33) && ++tries < 20);
+        const n = p2 ? 14 : 10;
+        _windUp('blink', 'SKOK', 40, { x, y, n, off: Math.random() * TAU });
+      }
+
+    } else {
+      const pat = attackPattern++ % (p2 ? 5 : 4);
+      if (pat === 0) _windUp('roar', 'ŘEV', T, { n: p2 ? 14 : 10, off: Math.random() * TAU });
+      else if (pat === 1) _windUp('breath', 'OHNIVÝ DECH', p2 ? 40 : 52, { a, track: true, half: p2 ? 0.7 : 0.58, dir: Math.random() < 0.5 ? 1 : -1 });
+      else if (pat === 2) _windUp('dash', 'VÝPAD', p2 ? 40 : 52, { a, track: true, len: Utils.clamp(Utils.dist(b.x, b.y, Player.x, Player.y) + 240, 380, 680) });
+      else if (pat === 3) _windUp('swarm', 'ROJ', T, { a, track: true, n: p2 ? 6 : 4 });
+      else {                         // clona: sloupce střel shora, jeden široký průlet
+        const step = W < 560 ? 46 : 60, n = Math.ceil(W / step) + 5, x0 = Player.x - (n - 1) / 2 * step;
+        const g = (n - 1) / 2 + (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * (W < 560 ? 0.8 : 2.5)), lanes = [];
+        for (let i = 0; i < n; i++) if (Math.abs(i - g) > 1.5) lanes.push(x0 + i * step);
+        _windUp('curtain', 'CLONA', 50, { lanes, step, safe: x0 + g * step, safeW: step * 2.4 });
+      }
     }
   }
 
-  function _attackCurtain(W, H) {
-    // 3 řady střel se svislými mezerami (hráč musí projet)
-    const rows   = 3;
-    const cols   = 9;
-    const gapCol = Math.floor(Math.random() * cols); // mezera
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        if (Math.abs(col - gapCol) <= 0.5) continue; // mezera pro hráče
-        const bx = (col / (cols - 1)) * W;
-        const by = H * (0.15 + row * 0.08);
-        // Rychlost pádu škáluje s výškou obrazovky, jinak na velkém monitoru
-        // curtain doletí dolů až po dalších dvou útocích
-        const vyScale = H / 800;
-        bullets.push({
-          x: bx, y: by,
-          vx: 0, vy: (1.8 + row * 0.4) * vyScale,
-          size: 6, halo: '#ff4466', speed: 1.8,
-        });
+  // Provede přesně to, co nápřah ukázal
+  function _fire(w, W, H, p2) {
+    switch (w.kind) {
+      case 'salvo':
+        w.shots.forEach(q => { const m = _muzzle(q.side, w.a); _shot(m.x, m.y, w.a + q.da, p2 ? 5 : 4.2, 5, 'bolt'); });
+        break;
+      case 'mines':                  // tření 0.97 → mina dojede na vyznačené místo
+        w.spots.forEach(q => bullets.push({ x: b.x, y: b.y, vx: (q.x - b.x) * 0.0325, vy: (q.y - b.y) * 0.0325, size: 9, halo: HALO, style: 'orb', speed: 3, fuse: q.fuse, seed: q.seed, mine: true, safe: 40 }));
+        break;
+      case 'spiral':
+        for (let k = 0; k < 6; k++) for (let i = 0; i < w.arms; i++) _shot(b.x, b.y, w.base + i / w.arms * TAU + k * 0.17, 2.4 + k * 0.36, 5, 'shard');
+        break;
+      case 'blink':
+        b.x = w.x; b.y = w.y; blink = { t: 22 };
+        Particles.spawn(b.x, b.y, '#6fdccb', 24);
+        _ring(b.x, b.y, w.n, w.off, p2 ? 3.8 : 3);
+        break;
+      case 'roar':
+        _ring(b.x, b.y, w.n, w.off, p2 ? 4.4 : 3.4);
+        echo = { t: 24, off: w.off + Math.PI / w.n, n: w.n, spd: p2 ? 4.4 : 3.4 };
+        break;
+      case 'breath':
+        breath = { t: p2 ? 44 : 38, max: p2 ? 44 : 38, a: w.a, half: w.half, dir: w.dir };
+        break;
+      case 'dash': {
+        const spd = p2 ? 15 : 12.5;
+        dash = { t: w.len / spd, vx: Math.cos(w.a) * spd, vy: Math.sin(w.a) * spd };
+        break;
       }
+      case 'swarm':
+        for (let i = 0; i < w.n; i++) { const q = _swarmSpot(w, i); _shot(q.x, q.y, q.a, 2.2 + Math.random() * 0.8, 7, 'orb', { homing: true, homingDelay: 40, life: 300 }); }
+        break;
+      case 'curtain':
+        for (let row = 0; row < 3; row++) w.lanes.forEach(x => _shot(x, -16 - row * 44, Math.PI / 2, 3.6 * H / 800, 6, 'fire'));
+        break;
+    }
+    if (kind === 'guardian' && w.kind !== 'dash' && w.kind !== 'breath' && moveState === 'DRIFT') _dodge(70);
+  }
+  function _swarmSpot(w, i) {
+    const a = w.a + ((i + 0.5) / w.n - 0.5) * 1.8;
+    return { a, x: b.x + Math.cos(a) * b.size * 1.15, y: b.y + Math.sin(a) * b.size * 1.15 };
+  }
+
+  // Svět se posunul pod lodí: všechno, co má polohu, jede s ním
+  function shift(dx, dy) {
+    if (!active) return;
+    const mv = o => { o.x -= dx; o.y -= dy; };
+    mv(b);
+    bullets.forEach(q => { mv(q); if (q.tx !== undefined) { q.tx -= dx; q.ty -= dy; } });
+    beams.forEach(l => { l.x -= dx; });
+    if (wind) {
+      if (wind.x !== undefined) mv(wind);
+      if (wind.spots) wind.spots.forEach(mv);
+      if (wind.lanes) { wind.lanes = wind.lanes.map(x => x - dx); wind.safe -= dx; }
     }
   }
 
@@ -305,16 +451,17 @@ const Boss = (() => {
     b.hp = Math.max(0, b.hp - dmg);
     b.shakeX   = 8;
     b.hitFlash = 8;
-    Particles.spawn(b.x, b.y, '#ffffff', 6);
     if (typeof Audio !== 'undefined') Audio.sfx('bossHit');
     if (typeof Fx !== 'undefined') Fx.bossHitFlash = Math.max(Fx.bossHitFlash, 0.45);
     if (b.hp <= 0 && !defeated && !b.dying) {
       b.dying    = true;
       dyingTimer = 150;
-      bullets    = [];
-      Particles.spawn(b.x, b.y, '#ff3355', 50);
-      Particles.spawn(b.x, b.y, '#ff8800', 40);
-      if (typeof Audio !== 'undefined') Audio.sfx('explode');
+      bullets    = []; beams = []; _calm(); b.fade = 1;
+      if (typeof slowmo !== 'undefined') slowmo = 70;   // zpomalený záběr na konec bosse
+      Particles.spawnWord(b.x, b.y - 110, 'BUM!', '#ffc23d', 72);
+      Particles.spawn(b.x, b.y, '#e2604c', 50);
+      Particles.spawn(b.x, b.y, '#f0953c', 40);
+      if (typeof Audio !== 'undefined') Audio.sfx('bossDeath');
       if (typeof Fx !== 'undefined') Fx.bossHitFlash = 1.0;
       if (typeof screenFlash !== 'undefined') {
         screenFlash.r = 255; screenFlash.g = 200; screenFlash.b = 0; screenFlash.a = 0.65;
@@ -324,193 +471,263 @@ const Boss = (() => {
 
   function checkPlayerBulletHit() {
     if (!active || !entryDone || Player.invincible > 0 || b.dying) return false;
+    for (const l of beams) {
+      if (l.warn <= 0 && Math.abs(Player.x - l.x) < l.w * 0.5 + Player.w * 0.35) return true;
+    }
+    if (dash && Utils.dist(Player.x, Player.y, b.x, b.y) < b.size * 0.8 + Player.w * 0.4) return true;   // tělo zraňuje jen při výpadu
     for (const bul of bullets) {
+      if (bul.hold > 0 || bul.safe > 0) continue;   // visící střep a letící mina ještě nezraňují
       if (Utils.dist(Player.x, Player.y, bul.x, bul.y) < bul.size + Player.w * 0.5) return true;
     }
     return false;
   }
 
+  // Jeden stálý objekt — zbraně si na cíl značí zásahy (průraz, orbit cooldown),
+  // s novým objektem každý frame by značky mizely a orbit by tikal 60×/s
+  const _target = {
+    isBoss: true,
+    takeDmg: takeDamage,
+    get x()    { return b.x; },
+    get y()    { return b.y; },
+    get size() { return b.size; },
+    get hp()   { return b.hp || 0; },
+  };
+
   function asBossTarget() {
-    if (!active || !entryDone || b.dying) return null;
-    return { x: b.x, y: b.y, size: b.size, hp: b.hp, takeDmg: takeDamage, isBoss: true };
+    if (!active || !entryDone || b.dying || b.fade < 0.5) return null;
+    return _target;
+  }
+
+  // 2D siluety bytostí pro zařízení, kde neběží 3D vrstva
+  function _drawSimple(ctx, pulse, t) {
+    const r = b.size * (b.fade || 1), c = KINDS[kind].cream, w = Math.sin(t * 0.05);
+    ctx.globalAlpha = b.dying && dyingTimer % 8 < 4 ? 0.45 : 1;
+    ctx.fillStyle = b.hitFlash > 0 ? '#efe6d6' : '#17323a'; ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.lineJoin = ctx.lineCap = 'round';
+    if (b.hitFlash > 0) b.hitFlash--;
+    const shape = pts => { ctx.beginPath(); pts.forEach(p => ctx.lineTo(p[0] * r, p[1] * r)); ctx.closePath(); ctx.fill(); ctx.stroke(); };
+    if (kind === 'cruiser') {
+      ctx.beginPath(); ctx.moveTo(0, -r * 0.6); ctx.quadraticCurveTo(w * r * 0.4, -r * 1.3, w * r * 0.2, -r * 2); ctx.stroke();
+      shape([[0, 1], [0.3, 1.15], [0.32, 0.65], [1.5, -0.25 + w * 0.15], [0.6, -0.4], [0.15, -0.8], [-0.15, -0.8], [-0.6, -0.4], [-1.5, -0.25 + w * 0.15], [-0.32, 0.65], [-0.3, 1.15]]);
+    } else if (kind === 'crystal') {
+      for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(i * r * 0.26, 0); ctx.quadraticCurveTo(i * r * 0.4 + Math.sin(t * 0.06 + i) * r * 0.4, r, i * r * 0.3 - w * r * 0.2, r * 1.8); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(0, 0, r * (1 + w * 0.05), Math.PI, 0); ctx.quadraticCurveTo(0, r * 0.35, -r, 0); ctx.fill(); ctx.stroke();
+    } else {
+      for (let i = 9; i > 0; i--) { ctx.beginPath(); ctx.arc(Math.sin(t * 0.04 - i * 0.6) * r * 0.16 * i, -i * r * 0.62, r * (0.85 - i * 0.07), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+      shape([[-0.75, -0.5], [-1.1, -1], [-0.3, -0.75], [0.3, -0.75], [1.1, -1], [0.75, -0.5], [0.7, 0.4], [0.5, 1.15 + w * 0.1], [0.22, 0.75], [-0.22, 0.75], [-0.5, 1.15 + w * 0.1], [-0.7, 0.4]]);
+    }
+    ctx.fillStyle = c;
+    [[-0.3, 0.1], [0.3, 0.1]].forEach(p => { ctx.beginPath(); ctx.arc(p[0] * r, p[1] * r - (kind === 'crystal' ? r * 0.5 : 0), r * 0.13 * pulse, 0, Math.PI * 2); ctx.fill(); });
+    ctx.globalAlpha = 1;
+  }
+
+  // ─── Varování před útokem ─────────────────────────────────────────────────
+  // Korálová = sem to přijde, petrolejová = tady je volno
+  const WARN = a => `rgba(233,116,84,${a})`, EDGE = a => `rgba(255,214,178,${a})`, SAFE = a => `rgba(96,205,190,${a})`;
+  function _charge() { return wind ? Utils.clamp(1 - wind.t / wind.max, 0, 1) : 0; }
+
+  function _line(ctx, x, y, a, r0, r1) {
+    ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0); ctx.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1); ctx.stroke();
+  }
+  function _wedge(ctx, x, y, a, half, r) { ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, r, a - half, a + half); ctx.closePath(); }
+  // Paprsky do stran + kruh, který se stahuje k tělu: až se zavře, vystřelí
+  function _rays(ctx, x, y, n, off, k, r) {
+    ctx.strokeStyle = WARN(0.25 + k * 0.5); ctx.lineWidth = 3;
+    for (let i = 0; i < n; i++) _line(ctx, x, y, off + i / n * TAU, r * 1.15, r * (1.3 + k * 2.6));
+    ctx.strokeStyle = EDGE(0.35 + k * 0.5); ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(x, y, r * (1.15 + (1 - k) * 2), 0, TAU); ctx.stroke();
+  }
+
+  function _drawWind(ctx) {
+    const w = wind, k = _charge(), r = b.size, lock = !w.track || w.t <= w.max * 0.5, reach = Math.max(window.innerWidth, window.innerHeight) * 0.75;
+    ctx.save(); ctx.lineCap = 'round';
+    switch (w.kind) {
+      case 'salvo': {
+        const g = ctx.createRadialGradient(b.x, b.y, r, b.x, b.y, 620);
+        g.addColorStop(0, WARN(0.1 + k * 0.14)); g.addColorStop(1, WARN(0));
+        ctx.fillStyle = g; _wedge(ctx, b.x, b.y, w.a, w.half, 620); ctx.fill();
+        ctx.setLineDash([14, 12]); ctx.lineWidth = lock ? 2.5 : 1.5; ctx.strokeStyle = lock ? EDGE(0.7) : WARN(0.5);
+        w.shots.forEach(q => { const m = _muzzle(q.side, w.a); _line(ctx, m.x, m.y, w.a + q.da, 8, 60 + 380 * k); });
+        [-1, 1].forEach(q => { const m = _muzzle(q, w.a); Glow.draw(ctx, m.x, m.y, 14 + 26 * k, '#ff9a4a', 0.8); });
+        break;
+      }
+      case 'mines':
+        w.spots.forEach(q => {
+          ctx.setLineDash([7, 8]); ctx.strokeStyle = WARN(0.25 + k * 0.35); ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + (q.x - b.x) * k, b.y + (q.y - b.y) * k); ctx.stroke();
+          ctx.setLineDash([]); ctx.fillStyle = WARN(0.12 + k * 0.12); ctx.beginPath(); ctx.arc(q.x, q.y, 26, 0, TAU); ctx.fill();
+          ctx.strokeStyle = EDGE(0.4 + k * 0.4); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q.x, q.y, 26, 0, TAU); ctx.stroke();
+        });
+        break;
+      case 'ring':                   // střepy už visí; vyznač volný průlet
+        ctx.lineWidth = 7; ctx.strokeStyle = SAFE(0.55 + 0.25 * Math.sin(w.t * 0.3));
+        ctx.beginPath(); ctx.arc(w.x, w.y, w.rad, w.gap - w.gapW, w.gap + w.gapW); ctx.stroke();
+        ctx.lineWidth = 2; ctx.strokeStyle = WARN(0.25 + k * 0.35);
+        ctx.beginPath(); ctx.arc(w.x, w.y, w.rad, w.gap + w.gapW, w.gap - w.gapW + TAU); ctx.stroke();
+        break;
+      case 'spiral':
+        ctx.lineWidth = 4; ctx.strokeStyle = WARN(0.3 + k * 0.45);
+        for (let i = 0; i < w.arms; i++) {
+          ctx.beginPath();
+          for (let j = 0; j <= 10; j++) { const q = j / 10, a = w.base + i / w.arms * TAU + q * 0.85, d = r * 1.1 + q * k * 230; ctx.lineTo(b.x + Math.cos(a) * d, b.y + Math.sin(a) * d); }
+          ctx.stroke();
+        }
+        break;
+      case 'blink':
+        ctx.fillStyle = WARN(0.08 + k * 0.14); ctx.beginPath(); ctx.arc(w.x, w.y, r * 1.15, 0, TAU); ctx.fill();
+        _rays(ctx, w.x, w.y, w.n, w.off, k, r);
+        ctx.setLineDash([3, 12]); ctx.lineWidth = 3; ctx.strokeStyle = EDGE(0.35 * (1 - k) + 0.1);
+        ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(w.x, w.y); ctx.stroke();
+        break;
+      case 'roar':
+        _rays(ctx, b.x, b.y, w.n, w.off, k, r);
+        ctx.setLineDash([5, 10]); ctx.lineWidth = 1.5; ctx.strokeStyle = WARN(0.15 + k * 0.3);   // druhý kruh jde mezerami prvního
+        for (let i = 0; i < w.n; i++) _line(ctx, b.x, b.y, w.off + (i + 0.5) / w.n * TAU, r * 1.4, r * (1.4 + k * 2));
+        break;
+      case 'breath': {
+        const g = ctx.createRadialGradient(b.x, b.y, r * 0.6, b.x, b.y, reach);
+        g.addColorStop(0, WARN(0.16 + k * 0.24)); g.addColorStop(1, WARN(0));
+        ctx.fillStyle = g; _wedge(ctx, b.x, b.y, w.a, w.half + 0.05, reach); ctx.fill();
+        ctx.strokeStyle = lock ? EDGE(0.65) : WARN(0.45); ctx.lineWidth = 2;
+        [-1, 1].forEach(q => _line(ctx, b.x, b.y, w.a + q * (w.half + 0.05), r, reach * 0.7));
+        const s0 = w.a - w.dir * w.half; ctx.lineWidth = 4; ctx.strokeStyle = EDGE(0.4 + k * 0.4);   // odkud kam oheň přejede
+        ctx.beginPath(); ctx.arc(b.x, b.y, r * 2.4, s0, s0 + w.dir * w.half * 2 * k, w.dir < 0); ctx.stroke();
+        break;
+      }
+      case 'dash': {
+        ctx.translate(b.x, b.y); ctx.rotate(w.a);
+        const h = r * 0.9, g = ctx.createLinearGradient(0, 0, w.len, 0);
+        g.addColorStop(0, WARN(0.12 + k * 0.22)); g.addColorStop(1, WARN(0.05 + k * 0.1));
+        ctx.fillStyle = g; ctx.fillRect(0, -h, w.len, h * 2);
+        ctx.strokeStyle = lock ? EDGE(0.7) : WARN(0.45); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(0, -h); ctx.lineTo(w.len, -h); ctx.moveTo(0, h); ctx.lineTo(w.len, h); ctx.stroke();
+        ctx.lineWidth = 5; ctx.lineJoin = 'round';
+        for (let d = r * 1.3; d < w.len - 10; d += 64) {   // šipky se rozsvěcují k cíli
+          ctx.strokeStyle = EDGE(d / w.len < k ? 0.75 : 0.16);
+          ctx.beginPath(); ctx.moveTo(d - 11, -h * 0.4); ctx.lineTo(d + 11, 0); ctx.lineTo(d - 11, h * 0.4); ctx.stroke();
+        }
+        break;
+      }
+      case 'swarm':
+        for (let i = 0; i < w.n; i++) {
+          const p = _swarmSpot(w, i), q = Utils.clamp(k * w.n - i, 0, 1);
+          if (q <= 0) continue;
+          ctx.globalAlpha = 0.4 + 0.5 * q; Shot.draw(ctx, p.x, p.y, 7 * q, p.a, 'orb'); ctx.globalAlpha = 1;
+          ctx.strokeStyle = WARN(0.5 * q); ctx.lineWidth = 2; _line(ctx, p.x, p.y, p.a, 16, 16 + 44 * q);
+        }
+        break;
+      case 'curtain': {
+        const y0 = -200, h = window.innerHeight + 400;
+        ctx.fillStyle = WARN(0.07 + k * 0.13);
+        w.lanes.forEach(x => ctx.fillRect(x - w.step * 0.22, y0, w.step * 0.44, h));
+        ctx.fillStyle = SAFE(0.14 + 0.05 * Math.sin(w.t * 0.3)); ctx.fillRect(w.safe - w.safeW / 2, y0, w.safeW, h);
+        ctx.fillStyle = SAFE(0.8); ctx.fillRect(w.safe - w.safeW / 2, y0, 2.5, h); ctx.fillRect(w.safe + w.safeW / 2 - 2.5, y0, 2.5, h);
+        ctx.strokeStyle = EDGE(0.3 + k * 0.4); ctx.lineWidth = 3;
+        w.lanes.forEach(x => { const y = window.innerHeight * 0.12 + k * 60; ctx.beginPath(); ctx.moveTo(x - 8, y); ctx.lineTo(x, y + 9); ctx.lineTo(x + 8, y); ctx.stroke(); });
+        break;
+      }
+    }
+    ctx.restore();
+  }
+
+  function _drawBeams(ctx) {
+    const y0 = -200, h = window.innerHeight + 400;
+    beams.forEach(l => {
+      if (l.warn > 0) {
+        const k = 1 - Math.min(1, l.warn / l.warnMax);
+        if (l.sweep) {               // celá plocha, kterou paprsek přejede, a směr
+          const len = l.vx * l.sweep, d = Math.sign(l.vx), g = ctx.createLinearGradient(l.x, 0, l.x + len, 0);
+          g.addColorStop(0, WARN(0.16 + k * 0.1)); g.addColorStop(1, WARN(0.03));
+          ctx.fillStyle = g; ctx.fillRect(Math.min(l.x, l.x + len), y0, Math.abs(len), h);
+          ctx.lineWidth = 4; ctx.lineCap = 'round';
+          for (let i = 0; i < 4; i++) for (let y = 0.2; y < 1; y += 0.3) {
+            const x = l.x + len * (i + 0.6) / 4, yy = window.innerHeight * y;
+            ctx.strokeStyle = EDGE((i + 1) / 4 <= k + 0.1 ? 0.6 : 0.14);
+            ctx.beginPath(); ctx.moveTo(x - d * 9, yy - 14); ctx.lineTo(x + d * 9, yy); ctx.lineTo(x - d * 9, yy + 14); ctx.stroke();
+          }
+          ctx.lineCap = 'butt';
+        }
+        ctx.fillStyle = WARN(0.09 + k * 0.16);
+        ctx.fillRect(l.x - l.w / 2, y0, l.w, h);
+        ctx.fillStyle = EDGE(0.35 + k * 0.5);
+        ctx.fillRect(l.x - l.w / 2, y0, 2, h); ctx.fillRect(l.x + l.w / 2 - 2, y0, 2, h);
+        ctx.fillRect(l.x - 1 - k * 2, y0, 2 + k * 4, h);
+      } else {
+        const a = Math.min(1, l.live / 12), g = ctx.createLinearGradient(l.x - l.w, 0, l.x + l.w, 0);
+        g.addColorStop(0, 'rgba(233,116,84,0)'); g.addColorStop(0.25, `rgba(233,116,84,${0.7 * a})`);
+        g.addColorStop(0.42, `rgba(255,236,200,${a})`); g.addColorStop(0.58, `rgba(255,236,200,${a})`);
+        g.addColorStop(0.75, `rgba(233,116,84,${0.7 * a})`); g.addColorStop(1, 'rgba(233,116,84,0)');
+        ctx.fillStyle = g; ctx.fillRect(l.x - l.w, y0, l.w * 2, h);
+      }
+    });
+  }
+
+  // Zrání miny: kruh se stahuje, ke konci ukáže směry střepin
+  function _drawFuse(ctx, m) {
+    const k = 1 - Utils.clamp(m.fuse / 95, 0, 1);
+    ctx.save(); ctx.lineCap = 'round';
+    ctx.strokeStyle = EDGE(0.3 + k * 0.6); ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(m.x, m.y, 15 + (1 - k) * 30, 0, TAU); ctx.stroke();
+    if (k > 0.5) {
+      ctx.strokeStyle = WARN((k - 0.5) * 1.6); ctx.lineWidth = 3;
+      for (let i = 0; i < 6; i++) _line(ctx, m.x, m.y, m.seed + i / 6 * TAU, 18, 18 + (k - 0.5) * 110);
+    }
+    ctx.restore();
+  }
+
+  function _drawName(ctx) {
+    if (!wind) return;
+    const k = Math.min(1, (wind.max - wind.t) / 8), top = b.y - b.size * 1.75, y = top < 130 ? b.y + b.size * 1.9 : top;
+    ctx.save(); ctx.globalAlpha = k; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.font = `800 17px ${Utils.WORD}`; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(10,16,20,0.85)';
+    ctx.strokeText(wind.name, b.x, y); ctx.fillStyle = '#ffd6b2'; ctx.fillText(wind.name, b.x, y);
+    ctx.restore();
   }
 
   // ─── Draw ─────────────────────────────────────────────────────────────────
   function draw(ctx, frameCount) {
     if (!active) return;
 
-    // ── Boss bullets — dark orbs with hot halo ──────────────────────────────
+    _drawBeams(ctx);
+    if (wind) _drawWind(ctx);
+
     bullets.forEach(bul => {
-      const halo = bul.halo || '#ff8800';
-      // Outer glow
-      const hg = ctx.createRadialGradient(bul.x, bul.y, 0, bul.x, bul.y, bul.size * 3.5);
-      hg.addColorStop(0,   halo + 'aa');
-      hg.addColorStop(0.4, halo + '44');
-      hg.addColorStop(1,   'rgba(0,0,0,0)');
-      ctx.fillStyle = hg;
-      ctx.beginPath(); ctx.arc(bul.x, bul.y, bul.size * 3.5, 0, Math.PI * 2); ctx.fill();
-      // Dark core
-      const bg2 = ctx.createRadialGradient(bul.x, bul.y, 0, bul.x, bul.y, bul.size);
-      bg2.addColorStop(0,   '#000000');
-      bg2.addColorStop(0.7, '#1a0400');
-      bg2.addColorStop(1,   halo + '88');
-      ctx.fillStyle = bg2;
-      ctx.shadowColor = halo; ctx.shadowBlur = 16;
-      ctx.beginPath(); ctx.arc(bul.x, bul.y, bul.size, 0, Math.PI * 2); ctx.fill();
-      // Hot rim
-      ctx.strokeStyle = halo; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(bul.x, bul.y, bul.size, 0, Math.PI * 2); ctx.stroke();
-      ctx.shadowBlur = 0;
+      if (bul.mine) _drawFuse(ctx, bul);
+      if (GFX.on && bul.mine) return;   // mina má 3D model
+      const a = bul.hold > 0 ? Utils.angleTo(bul.x, bul.y, bul.tx, bul.ty) : Math.atan2(bul.vy, bul.vx);
+      ctx.globalAlpha = bul.hold > 0 ? 0.75 : 1;
+      Shot.draw(ctx, bul.x, bul.y, bul.size, a, bul.style || 'orb');
     });
+    ctx.globalAlpha = 1;
+    _drawName(ctx);
+
+    if (GFX.on) {   // tělo kreslí 3D vrstva, tady jen doznívá otřes a záblesk
+      b.shakeX *= 0.7;
+      if (b.hitFlash > 0) b.hitFlash--;
+      return;
+    }
 
     ctx.save();
     ctx.translate(b.x + b.shakeX, b.y);
+    if (kind !== 'crystal') ctx.rotate(b.face - Math.PI / 2);
+    const wk = _charge();
+    ctx.scale(1 + wk * 0.12 - recoil * 0.1, 1 - wk * 0.14 + recoil * 0.18);
     b.shakeX *= 0.7;
 
     const pulse     = 0.65 + 0.35 * Math.sin(frameCount * (phase === 2 ? 0.14 : 0.06));
-    const ringColor = phase === 2 ? '#ff3300' : '#ff8800';
-    const edgeColor = phase === 2 ? '#ff2200' : '#ff7700';
-
-    // ── Far glow field ──────────────────────────────────────────────────────
-    const farGlow = ctx.createRadialGradient(0, 0, b.size * 0.5, 0, 0, b.size * 3.5);
-    farGlow.addColorStop(0,   `rgba(255,80,0,${0.08 * pulse})`);
-    farGlow.addColorStop(0.5, `rgba(180,30,0,${0.04 * pulse})`);
-    farGlow.addColorStop(1,   'rgba(0,0,0,0)');
-    ctx.fillStyle = farGlow;
-    ctx.beginPath(); ctx.arc(0, 0, b.size * 3.5, 0, Math.PI * 2); ctx.fill();
-
-    // ── Tentacle arms (8 rotating appendages) ──────────────────────────────
-    const armCount = phase === 2 ? 10 : 8;
-    for (let i = 0; i < armCount; i++) {
-      const baseA  = b.rot + (i / armCount) * Math.PI * 2;
-      const wobble = Math.sin(frameCount * 0.04 + i * 1.2) * 0.3;
-      const len    = b.size * (1.4 + 0.35 * Math.sin(frameCount * 0.06 + i));
-
-      ctx.strokeStyle = `rgba(${phase===2?'255,40,0':'220,80,0'},${(0.3 + 0.2 * pulse) * (1 - i % 2 * 0.3)})`;
-      ctx.lineWidth   = 3.5 - i * 0.2;
-      ctx.shadowColor = edgeColor;
-      ctx.shadowBlur  = 12;
-      ctx.lineCap     = 'round';
-
-      ctx.beginPath();
-      const sx = Math.cos(baseA) * b.size * 0.85;
-      const sy = Math.sin(baseA) * b.size * 0.85;
-      const cx2 = Math.cos(baseA + wobble) * len * 0.6;
-      const cy2 = Math.sin(baseA + wobble) * len * 0.6;
-      const ex  = Math.cos(baseA + wobble * 2) * len;
-      const ey  = Math.sin(baseA + wobble * 2) * len;
-      ctx.moveTo(sx, sy);
-      ctx.quadraticCurveTo(cx2, cy2, ex, ey);
-      ctx.stroke();
-    }
-    ctx.shadowBlur = 0; ctx.lineCap = 'butt';
-
-    // ── Dying expansion ─────────────────────────────────────────────────────
-    if (b.dying) {
-      const dyPct = 1 - dyingTimer / 150;
-      for (let r = 0; r < 4; r++) {
-        const rr = b.size * (1.1 + dyPct * (r + 1) * 1.1);
-        const ra = Math.max(0, 0.9 - dyPct * (r + 1) * 0.35);
-        ctx.strokeStyle = `rgba(255,${60 + r * 50},0,${ra})`;
-        ctx.lineWidth   = 3.5 - r * 0.7;
-        ctx.shadowColor = '#ff8800'; ctx.shadowBlur = 22;
-        ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.stroke();
-      }
-      ctx.shadowBlur  = 0;
-      ctx.globalAlpha = dyingTimer % 8 < 4 ? 0.45 : 1.0;
-    }
-
-    // ── Phase 2 corona flare ────────────────────────────────────────────────
-    if (phase === 2) {
-      for (let i = 0; i < 6; i++) {
-        const a  = b.rot * 2 + (i / 6) * Math.PI * 2;
-        const r1 = b.size * 0.9, r2 = b.size * (1.6 + 0.4 * Math.sin(frameCount * 0.08 + i));
-        ctx.strokeStyle = `rgba(255,60,0,${0.15 * pulse})`;
-        ctx.lineWidth   = 2;
-        ctx.beginPath(); ctx.moveTo(Math.cos(a)*r1, Math.sin(a)*r1);
-        ctx.lineTo(Math.cos(a)*r2, Math.sin(a)*r2); ctx.stroke();
-      }
-    }
-
-    // ── Main body ───────────────────────────────────────────────────────────
-    ctx.rotate(b.rot);
-    const bodyG = ctx.createRadialGradient(0, 0, 0, 0, 0, b.size);
-    bodyG.addColorStop(0,   '#000000');
-    bodyG.addColorStop(0.55,`#0a0203`);
-    bodyG.addColorStop(0.88,`#1a0405`);
-    bodyG.addColorStop(1,   `#2a0608`);
-    ctx.fillStyle   = bodyG;
-    ctx.shadowColor = edgeColor;
-    ctx.shadowBlur  = 40 * pulse;
-    ctx.beginPath(); ctx.arc(0, 0, b.size, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur  = 0;
-
-    // ── Inner vein pattern ──────────────────────────────────────────────────
-    for (let v = 0; v < 6; v++) {
-      const a   = (v / 6) * Math.PI * 2 + frameCount * 0.008;
-      const r1  = b.size * 0.18, r2 = b.size * 0.78;
-      const mid = b.size * (0.35 + 0.12 * Math.sin(frameCount * 0.04 + v));
-      const va  = a + 0.4 * Math.sin(frameCount * 0.03 + v);
-      ctx.strokeStyle = `rgba(255,${50 + v*15},0,${0.18 * pulse})`;
-      ctx.lineWidth   = 1;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
-      ctx.quadraticCurveTo(Math.cos(va) * mid, Math.sin(va) * mid,
-                            Math.cos(a + 0.2) * r2, Math.sin(a + 0.2) * r2);
-      ctx.stroke();
-    }
-
-    // ── Red eye core ────────────────────────────────────────────────────────
-    const eyeR = b.size * 0.22 * pulse;
-    const eyeG = ctx.createRadialGradient(0, 0, 0, 0, 0, eyeR * 2.2);
-    eyeG.addColorStop(0,   'rgba(255,255,200,0.95)');
-    eyeG.addColorStop(0.18,`rgba(255,100,0,0.9)`);
-    eyeG.addColorStop(0.55,`rgba(200,0,0,0.55)`);
-    eyeG.addColorStop(1,   'rgba(0,0,0,0)');
-    ctx.fillStyle   = eyeG;
-    ctx.shadowColor = '#ff4400'; ctx.shadowBlur = 35 * pulse;
-    ctx.beginPath(); ctx.arc(0, 0, eyeR * 2.2, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#000'; ctx.shadowBlur = 0;
-    ctx.beginPath(); ctx.arc(0, 0, eyeR * 0.28, 0, Math.PI * 2); ctx.fill();
-
-    // ── Accretion ring ──────────────────────────────────────────────────────
-    ctx.rotate(-b.rot);
-    ctx.save();
-    ctx.rotate(b.orbitAngle);
-    for (let r = 0; r < 3; r++) {
-      ctx.save();
-      ctx.scale(1, 0.22 + r * 0.03);
-      const rAlpha = (0.85 - r * 0.22) * (phase === 2 ? 1 : 0.75);
-      ctx.strokeStyle = r === 0 ? ringColor : ringColor + (r === 1 ? 'bb' : '66');
-      ctx.lineWidth   = phase === 2 ? 4 - r : 2.5 - r * 0.5;
-      ctx.shadowColor = ringColor; ctx.shadowBlur = phase === 2 ? 28 : 16;
-      ctx.globalAlpha = rAlpha;
-      ctx.beginPath(); ctx.arc(0, 0, b.size * (1.15 + r * 0.12), 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
-    }
-    ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+    _drawSimple(ctx, pulse, frameCount);
     ctx.restore();
-
-    // ── Hit flash ───────────────────────────────────────────────────────────
-    if (b.hitFlash > 0) {
-      b.hitFlash--;
-      ctx.globalAlpha = (b.hitFlash / 8) * 0.6;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(0, 0, b.size * 1.1, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-
-    ctx.restore();
-    ctx.globalAlpha = 1;
   }
 
   return {
-    spawn, clear, update, draw,
+    spawn, clear, update, draw, shift,
     checkPlayerBulletHit, asBossTarget, takeDamage,
     get active()   { return active; },
     get defeated() { return defeated; },
     get hp()       { return b.hp || 0; },
     get maxHp()    { return b.maxHp || CFG_B.HP; },
     get phase()    { return phase; },
+    get view()     { return active ? { b, bullets, phase, kind, beams, color: KINDS[kind].cream, wind, charge: _charge(), recoil, face: b.face, breath, dash } : null; },
+    get name()     { return KINDS[kind].name; },
+    get entering() { return active && !entryDone; },
   };
 })();
