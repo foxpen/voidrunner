@@ -28,7 +28,7 @@ const Ultimate = (() => {
     return Object.keys(CFG.ULTIMATES).map(k => {
       const u = CFG.ULTIMATES[k], own = k === kind;
       return { id: 'ult_' + k, type: 'ultimate', ult: k, rarity: 'legendary', category: 'safe', tags: [], icon: u.icon, color: u.color,
-        name: own ? `${u.name} ·\u00A0LVL\u00A0${lv + 1}` : u.name, desc: own ? 'Silnější a rychleji se nabíjí' : u.desc };
+        name: own ? `${u.name} ·\u00A0LVL\u00A0${lv + 1}` : u.name, desc: own ? 'Stronger and recharges faster' : u.desc };
     });
   }
   function choose(card) {
@@ -44,7 +44,7 @@ const Ultimate = (() => {
       const nm = CFG.ULTIMATES[kind].name, ic = CFG.ULTIMATES[kind].icon;
       flashT = 45;
       if (typeof Audio !== 'undefined') Audio.sfx('rare');
-      if (typeof UI !== 'undefined') UI.showNotify(`${ic} ${nm}: ${Input.touchSeen ? 'ŤUKNI' : Input.gpConnected ? 'TLAČÍTKO A' : 'MEZERNÍK'}`, '#5cd6c0');
+      if (!Flight.on) UI.showNotify(`${ic} ${nm}: ${Input.touchSeen ? 'TAP' : Input.gpConnected ? 'A BUTTON' : 'SPACE'}`, '#5cd6c0');
     }
   }
 

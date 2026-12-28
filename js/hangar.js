@@ -165,10 +165,10 @@ const Hangar = (() => {
     const hx = L.panX + L.pad + 2;
     ctx.font = `700 ${L.low ? 26 : 36}px ${Utils.WORD}`;
     ctx.fillStyle = I.cream;
-    ctx.fillText('HANGÁR', hx, L.panY + (L.low ? 38 : 48));
+    ctx.fillText('HANGAR', hx, L.panY + (L.low ? 38 : 48));
     const cx = L.low ? hx + 120 : hx, cy = L.panY + (L.low ? 37 : 74);
     ctx.font = `700 17px ${Utils.WORD}`; ctx.fillStyle = '#ff8f7a';
-    ctx.fillText(`◆ ${_crystals} krystalů`, cx, cy);
+    ctx.fillText(`◆ ${_crystals} crystals`, cx, cy);
     Utils.panel(ctx, L.close.x, L.close.y, L.close.w - 4, L.close.h - 4, { seed: 4, off: 0, flat: true, fill: I.bodyHi });
     ctx.strokeStyle = I.cream; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
     const mx = L.close.x + 18, my = L.close.y + 18;
@@ -178,7 +178,7 @@ const Hangar = (() => {
 
     // Nápověda
     ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(239,230,214,0.66)';
-    const hint = L.narrow || Input.touchSeen ? 'Ťuknutím na řádek koupíš vylepšení' : 'Klikni, nebo vyber šipkami a potvrď Enterem. Esc zavře hangár.';
+    const hint = L.narrow || Input.touchSeen ? 'Tap a row to buy an upgrade' : 'Click, or pick with the arrow keys and confirm with Enter. Esc closes the hangar.';
     Utils.fitFont(ctx, hint, 500, 15, 12, Utils.WORD, L.panW - L.pad * 2);
     ctx.fillText(hint, W / 2, L.panY + L.panH - (L.low ? 11 : 18));
     ctx.restore();

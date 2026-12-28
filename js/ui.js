@@ -53,13 +53,13 @@ const UI = (() => {
 
   // r: { score, highScore, isNew, won, crystals, kills, level, round, frames, damage }
   function showGameOver(r) {
-    finalScore.textContent = r.score.toLocaleString('cs-CZ');
-    document.getElementById('go-title').textContent = r.won ? 'VÍTĚZSTVÍ' : 'KONEC';
+    finalScore.textContent = r.score.toLocaleString('en-US');
+    document.getElementById('go-title').textContent = r.won ? 'VICTORY' : 'GAME OVER';
     gameOverScreen.classList.toggle('won', !!r.won);
     const sec  = Math.floor(r.frames / 60);
     const time = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
     statsRow.innerHTML = [
-      ['Kolo', r.round], ['Čas', time], ['Killy', r.kills], ['Úroveň', r.level], ['Krystaly', `+${r.crystals}`],
+      ['Round', r.round], ['Time', time], ['Kills', r.kills], ['Level', r.level], ['Crystals', `+${r.crystals}`],
     ].map(([k, v]) => `<span><b>${v}</b>${k}</span>`).join('');
 
     // Poškození po zbraních — ukáže, co v buildu opravdu táhlo
@@ -69,10 +69,10 @@ const UI = (() => {
       const name = Weapons.isEvolved(id) ? CFG.EVOLUTIONS[id].name : CFG.WEAPONS[id].name;
       return `<div class="dmg-row"><span>${name}</span>
         <i style="--w:${(d / max * 100).toFixed(1)}%;--c:${CFG.WEAPONS[id].color}"></i>
-        <b>${Math.round(d).toLocaleString('cs-CZ')}</b></div>`;
+        <b>${Math.round(d).toLocaleString('en-US')}</b></div>`;
     }).join('');
 
-    newRecord.textContent  = r.isNew ? '★ NOVÝ REKORD ★' : '';
+    newRecord.textContent  = r.isNew ? '★ NEW RECORD ★' : '';
     highVal.textContent    = r.highScore;
     setTimeout(() => {
       if (state !== STATE.DEAD || Hangar.showing) return;   // hráč mezitím začal znovu
@@ -95,10 +95,10 @@ const UI = (() => {
     if (!roundDisp) return;
     // Voláno každý frame — do DOM sahat jen při změně
     const inf  = Rounds.endless;
-    const time = phase === 'PLAYING' ? `${timeLeft}s` : '';
+    const time = phase === 'PLAYING' ? (Sectors.kind ? Sectors.hud(timeLeft) : `${timeLeft}s`) : '';
     const html = phase === 'BOSS'
-      ? `<span class="label">KOLO ${round}</span><span class="value boss">BOSS</span>`
-      : `<span class="label">KOLO</span><span class="value">${round}<span class="of"> / ${inf ? '∞' : total}</span></span><span id="round-timer">${time}</span>`;
+      ? `<span class="label">ROUND ${round}</span><span class="value boss">BOSS</span>`
+      : `<span class="label">ROUND</span><span class="value">${round}<span class="of"> / ${inf ? '∞' : total}</span></span><span id="round-timer">${time}</span>`;
     if (html !== _roundHtml) { _roundHtml = html; roundDisp.innerHTML = html; }
   }
 
@@ -113,7 +113,7 @@ const UI = (() => {
       bossHpFill.style.transform = `scaleX(${pct})`;
       if (bossHpFill.dataset.band !== band) bossHpFill.dataset.band = band;
     }
-    const label = `${Boss.name}, FÁZE ${phase}`;
+    const label = `${Boss.name}, PHASE ${phase}`;
     if (bossLabel && bossLabel.textContent !== label) bossLabel.textContent = label;
   }
 
@@ -155,7 +155,7 @@ const UI = (() => {
       gpText.textContent = id;
     } else {
       gpIndicator.classList.remove('connected');
-      gpText.textContent = 'GAMEPAD NEPŘIPOJEN';
+      gpText.textContent = 'GAMEPAD NOT CONNECTED';
     }
   }
 
@@ -182,22 +182,22 @@ const UI = (() => {
   // Zprávy pro každé kolo — co přichází dál
   const ROUND_MSGS = [
     '',
-    'PRÁZDNOTA TĚ VOLÁ...',           // po kole 1
-    'NEBEZPEČÍ ROSTE',                // 2
-    'GRAVITACE SE ZVYŠUJE',           // 3
-    'HVĚZDNÉ TROSKY HOUSTNOU',        // 4
-    'JSME V DOSAHU ČERNÉ DÍRY',       // 5
-    'NÁVRAT JIŽ NENÍ MOŽNÝ',          // 6
-    'ČASOPROSTOR SE DEFORMUJE',       // 7
-    'SPAGHETTIFIKACE ZAČÍNÁ',         // 8
-    'BOSS SE PROBOUZÍ Z TEMNOTY',     // 9
+    'THE VOID IS CALLING...',           // po kole 1
+    'DANGER IS RISING',                // 2
+    'GRAVITY IS INCREASING',           // 3
+    'STAR DEBRIS IS THICKENING',        // 4
+    'WE ARE IN REACH OF THE BLACK HOLE',       // 5
+    'THERE IS NO WAY BACK',          // 6
+    'SPACETIME IS WARPING',       // 7
+    'SPAGHETTIFICATION BEGINS',         // 8
+    'THE BOSS AWAKENS FROM THE DARK',     // 9
   ];
 
   // ── Celoplošné překryvy (mezikolí, odpočet) ───────────────────────────────
   function drawIntermissionOverlay(ctx, W, H, round, totalRounds, frameCount) {
     const I = Utils.INK;
     const isBoss   = round >= totalRounds;
-    const mainText = isBoss ? 'BOSS SE PROBOUZÍ' : `KOLO ${round} DOKONČENO`;
+    const mainText = isBoss ? 'THE BOSS AWAKENS' : `ROUND ${round} COMPLETE`;
     const msg      = isBoss ? '' : (ROUND_MSGS[round] || '');
 
     ctx.save();
@@ -220,11 +220,11 @@ const UI = (() => {
     }
     ctx.font = `700 16px ${Utils.WORD}`;
     ctx.fillStyle = I.dim;
-    ctx.fillText('VYBER VYLEPŠENÍ', W / 2, py + ph + 36);
+    ctx.fillText('CHOOSE AN UPGRADE', W / 2, py + ph + 36);
     ctx.restore();
   }
 
-  function drawCountdownOverlay(ctx, W, H, value, frameCount) {
+  function drawCountdownOverlay(ctx, W, H, value, frameCount, info) {
     const I = Utils.INK;
     const col  = value === 1 ? I.coral : value === 2 ? I.amber : I.cream;
     const sz   = Math.round(Utils.clamp(W * 0.17, 92, 150));
@@ -250,8 +250,13 @@ const UI = (() => {
     ctx.font = `700 20px ${Utils.WORD}`;
     ctx.textAlign = 'center'; ctx.lineJoin = 'round';
     ctx.lineWidth = 5; ctx.strokeStyle = I.line; ctx.fillStyle = I.cream;
-    ctx.strokeText('PŘIPRAV SE', W / 2, H / 2 + sz * 0.5 + 40);
-    ctx.fillText('PŘIPRAV SE', W / 2, H / 2 + sz * 0.5 + 40);
+    if (info) {   // zvláštní kolo: jméno nad číslicí, úkol pod ní
+      const line = (txt, max, y, col, wt) => { Utils.fitFont(ctx, txt, wt, max, 15, Utils.WORD, W - 36); ctx.fillStyle = col; ctx.lineWidth = max * 0.24; ctx.strokeText(txt, W / 2, y); ctx.fillText(txt, W / 2, y); };
+      line(info[0], 46, H / 2 - sz * 0.5 - 34, I.gold, 700); line(info[1], 24, H / 2 + sz * 0.5 + 44, I.cream, 700);
+    } else {
+      ctx.strokeText('GET READY', W / 2, H / 2 + sz * 0.5 + 40);
+      ctx.fillText('GET READY', W / 2, H / 2 + sz * 0.5 + 40);
+    }
     ctx.restore();
   }
 
@@ -314,14 +319,14 @@ const UI = (() => {
     if (!lb) return;
     const scores = JSON.parse(localStorage.getItem('vr_scores') || '[]');
     if (scores.length === 0) {
-      lb.innerHTML = '<div class="lb-empty">Zat\u00edm \u017e\u00e1dn\u00e9 z\u00e1znamy</div>';
+      lb.innerHTML = '<div class="lb-empty">No records yet</div>';
       return;
     }
     lb.innerHTML = scores.map((s, i) =>
       `<div class="lb-row">
         <span class="lb-rank">#${i + 1}</span>
-        <span class="lb-score">${s.score.toLocaleString()}</span>
-        <span class="lb-meta">KOL ${s.round} \u00B7 ${s.date}</span>
+        <span class="lb-score">${s.score.toLocaleString('en-US')}</span>
+        <span class="lb-meta">ROUND ${s.round} \u00B7 ${s.date}</span>
       </div>`
     ).join('');
   }

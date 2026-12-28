@@ -43,6 +43,11 @@ function _xpThreshold(level) {   // na telefonu je méně nepřátel, tedy i mé
   return Math.round((CFG.XP.BASE + level * CFG.XP.PER_LEVEL + level * level * CFG.XP.PER_SQ) * (W < 560 ? 0.5 : 1));
 }
 
+function gainXp(n) {
+  xp += n;
+  while (xp >= xpToNext) { xp -= xpToNext; xpLevel++; pendingLevelUps++; xpToNext = _xpThreshold(xpLevel); }
+}
+
 // Aplikace karty (Synergie řeší Upgrades._pickCard)
 function applyUpgradeCard(card) {
   if (card.type === 'weapon' || card.type === 'evolution') {
@@ -144,7 +149,7 @@ function startGame() {
   if (typeof Synergies !== 'undefined') Synergies.reset();
   Enemies.clear();
   Particles.clear();
-  Rounds.reset();
+  Sectors.reset(); Rounds.reset();
   Upgrades.reset();
   Boss.clear();
   BG.clear();
@@ -172,7 +177,7 @@ function takeDamage() {
     Player.invincible = 60;
     shakeTime = 10; shakeIntensity = 6;
     Particles.spawn(Player.x, Player.y, '#4aa6c9', 25);
-    UI.showNotify('ŠTÍT ABSORBOVAL NÁRAZ', '#4aa6c9');
+    UI.showNotify('SHIELD ABSORBED THE HIT', '#4aa6c9');
     screenFlash = { a: 0.18, r: 0, g: 170, b: 255 };
     Audio.sfx('shieldDown');
     return;
@@ -182,7 +187,7 @@ function takeDamage() {
     Player.invincible = 90;
     shakeTime = 10; shakeIntensity = 5;
     Particles.spawn(Player.x, Player.y, '#6db7d8', 22);
-    UI.showNotify('PANCÍŘ ZACHYTIL ZÁSAH', '#6db7d8');
+    UI.showNotify('ARMOR ABSORBED THE HIT', '#6db7d8');
     Audio.sfx('shieldDown');
     return;
   }
@@ -198,7 +203,7 @@ function takeDamage() {
     Player.invincible = 130;
     shakeTime = 15; shakeIntensity = 8;
     Particles.spawn(Player.x, Player.y, '#e2604c', 20);
-    UI.showNotify(`♥ ŽIVOTY: ${Player.lives}`, '#e2604c');
+    UI.showNotify(`♥ LIVES: ${Player.lives}`, '#e2604c');
     screenFlash = { a: 0.22, r: 226, g: 96, b: 76 };
     Audio.sfx('hit');
   }
@@ -211,7 +216,7 @@ function saveRunResults() {
   if (isNew) { highScore = score; localStorage.setItem('vr_highscore', highScore); }
 
   const lb = Utils.loadJSON('vr_scores', []);
-  lb.push({ score, round: Rounds.current, date: new Date().toLocaleDateString('cs-CZ') });
+  lb.push({ score, round: Rounds.current, date: new Date().toLocaleDateString('en-GB') });
   lb.sort((a, b) => b.score - a.score);
   lb.splice(5);
   localStorage.setItem('vr_scores', JSON.stringify(lb));
@@ -227,7 +232,7 @@ function goToMenu() {
   paused = false;
   document.getElementById('pause-screen').classList.remove('visible');
   Player.reset(W, H);
-  Weapons.reset(); Ultimate.reset(); Abilities.reset(); Horde.reset(); Upgrades.reset(); Synergies.reset();
+  Weapons.reset(); Ultimate.reset(); Abilities.reset(); Horde.reset(); Sectors.reset(); Upgrades.reset(); Synergies.reset();
   Enemies.clear(); Hazards.clear(); Boss.clear(); Particles.clear(); BG.clear();
   activePU = { shield: 0, slow: 0, speed: 0, magnet: 0, double: 0, emp: 0 };
   shakeTime = 0; slowmo = 0; warpFlash = 0; empFlash = 0;
@@ -303,18 +308,18 @@ function update() {
     if (typeof Synergies !== 'undefined' && Synergies.has('regen')) {
       if (!hitThisRound && Player.lives < Math.max(5, Player.maxLives)) {
         Player.lives += 1;
-        UI.showNotify('💙 REGENERACE +1 HP', '#6db7d8');
+        UI.showNotify('💙 REGENERATION +1 HP', '#6db7d8');
       }
     }
   }
   lastRoundsPhase = _curPhase;
 
   // ── Bonusový úkol kola: sestřely → krystaly (kolo běží dál) ──
-  if (_curPhase === 'PLAYING' && !roundTargetHit && killsThisRun - roundKillStart >= Rounds.getKillGoal()) {
+  if (_curPhase === 'PLAYING' && !Sectors.kind && !roundTargetHit && killsThisRun - roundKillStart >= Rounds.getKillGoal()) {
     roundTargetHit = true;
     score += 500;
     crystalsThisRun += CFG.BALANCE.GOAL_CRYSTALS;
-    UI.showNotify(`ÚKOL SPLNĚN: +${CFG.BALANCE.GOAL_CRYSTALS} KRYSTALŮ`, '#7fcf9a');
+    UI.showNotify(`OBJECTIVE COMPLETE: +${CFG.BALANCE.GOAL_CRYSTALS} CRYSTALS`, '#7fcf9a');
     Audio.sfx('round');
   }
 
@@ -333,6 +338,19 @@ function update() {
   Fx.shieldAura  = activePU.shield > 0 ? Math.min(1, activePU.shield / 90) : 0;
   Fx.slowmoTint  = activePU.slow   > 0 ? Math.min(1, activePU.slow   / 90) : 0;
 
+  // Průlet asteroidy má vlastní prostor i kameru; karty za něj počkají na konec
+  if (Flight.on) {
+    Flight.step(W, H);
+    Abilities.update(); if (Input.take('active') && Flight.live && !Flight.jumping) Abilities.use();
+    Input.takeNovaTap();   // ťuknutí za letu nesmí odpálit ultimátku po návratu
+    if (Rounds.shouldSpawnEnemies() && state === STATE.PLAYING) Sectors.update(W, H, false);
+    if (state === STATE.PLAYING && Rounds.phase === 'PLAYING') score += Player.scoreMult;
+    score = Math.round(score);
+    UI.updateScore(score); UI.updateRound(Rounds.current, CFG.ROUNDS.TOTAL, Rounds.timeLeft(), Rounds.phase); UI.updatePowerups(activePU);
+    Particles.update(state, frameCount, W, H, Rounds.getDifficulty(), activePU.slow > 0);
+    return;
+  }
+
   // Input → player
   const move = Input.getMove();
   if (Input.take('dash') && Player.startDash(move)) { _dashHits.clear(); Audio.sfx('dash'); Particles.spawn(Player.x, Player.y, '#9fe6da', 10); }
@@ -346,17 +364,17 @@ function update() {
     // Menší plocha = řidší vlny, jinak by na telefonu nebylo kam uhnout
     const room = Utils.clamp(Math.sqrt(W * H / 1024000) * (W < 560 ? 0.85 : 1), 0.45, 1);
     const spawnRate = Rounds.getSpawnRate() / room;
-    const horde = Horde.update(W, H, room, activePU.slow > 0);
+    const horde = Sectors.kind ? Sectors.update(W, H, activePU.slow > 0) : Horde.update(W, H, room, activePU.slow > 0);
     if (!horde && frameCount % Math.floor(spawnRate) === 0 && Enemies.list.length < cap) {
       Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), activePU.slow > 0);
     }
     // Vlna každých ~5s: obstacleCount nepřátel naráz — masakr ve špičkách
-    if (!Horde.phase && frameCount > 0 && frameCount % 300 === 0) {
+    if (!Horde.phase && !Sectors.quiet && frameCount > 0 && frameCount % 300 === 0) {
       const burst = Math.min(Math.round(Rounds.getObstacleCount() * room), cap - Enemies.list.length);
       for (let i = 0; i < burst; i++) {
         Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), activePU.slow > 0);
       }
-      if (burst >= 3) UI.showNotify('⚠ NÁJEZD', '#f0953c');
+      if (burst >= 3) UI.showNotify('⚠ RAID', '#f0953c');
     }
     const scavMult = 1 - Player.scavengerLevel * 0.175;  // -17.5% per level (up to -35%)
     const puRate = CFG.BALANCE.PICKUP_FRAMES * scavMult;
@@ -365,10 +383,10 @@ function update() {
     }
 
     // Elita s truhlou — v každém sudém kole
-    if (!eliteSpawned && Rounds.current >= CFG.ELITE.MIN_ROUND && Rounds.current % 2 === 0 && Rounds.roundFrames >= CFG.ELITE.SPAWN_AT) {
+    if (!eliteSpawned && !Sectors.kind && Rounds.current >= CFG.ELITE.MIN_ROUND && Rounds.current % 2 === 0 && Rounds.roundFrames >= CFG.ELITE.SPAWN_AT) {
       eliteSpawned = true;
       Enemies.spawnElite(W, H, Rounds.current, Upgrades.pickedCount);
-      UI.showNotify('★ ELITA NESE TRUHLU', '#f2c75c');
+      UI.showNotify('★ ELITE CARRIES A CHEST', '#f2c75c');
       Audio.sfx('round');
     }
 
@@ -384,7 +402,7 @@ function update() {
   }
 
   // Hazards (planets, pillars, clusters — can't be destroyed)
-  if (Rounds.shouldSpawnEnemies() && !Rounds.isBossRound()) Hazards.spawnForRound(Rounds.current, W, H);
+  if (Rounds.shouldSpawnEnemies() && !Rounds.isBossRound() && !Sectors.kind) Hazards.spawnForRound(Rounds.current, W, H);
   Hazards.update(W, H, activePU.slow > 0);
   if (Hazards.checkPlayerCollision(activePU)) takeDamage();
 
@@ -409,19 +427,13 @@ function update() {
   const gotXp = Enemies.collectGems();
   if (gotXp > 0) {
     Audio.sfx('gem');
-    xp += gotXp;
-    while (xp >= xpToNext) {
-      xp -= xpToNext;
-      xpLevel++;
-      pendingLevelUps++;
-      xpToNext = _xpThreshold(xpLevel);
-    }
+    gainXp(gotXp);
   }
   const chests = Enemies.collectChests();
   pendingChests += chests;
   if (chests && Player.lives < Player.maxLives) {   // truhla od elity zároveň spraví trup — odměna za riziko
     Player.lives += 1;
-    UI.showNotify('TRUP OPRAVEN, +1 ŽIVOT', '#7fcf9a');
+    UI.showNotify('HULL REPAIRED, +1 LIFE', '#7fcf9a');
   }
 
   // Výběr karty přímo v akci. Ne přes shop/narrativ/boss intro.
@@ -434,11 +446,11 @@ function update() {
     if (pendingChests > 0) {
       pendingChests--;
       Audio.sfx('legendary');
-      Upgrades.show(W, H, onCard, 'TRUHLA', { chest: true });
+      Upgrades.show(W, H, onCard, 'CHEST', { chest: true });
     } else {
       pendingLevelUps--;
       Audio.sfx('rare');
-      Upgrades.show(W, H, onCard, `ÚROVEŇ ${xpLevel - pendingLevelUps}`);
+      Upgrades.show(W, H, onCard, `LEVEL ${xpLevel - pendingLevelUps}`);
     }
   }
 
@@ -485,7 +497,7 @@ function update() {
   if (earnedCrystals > 0) {
     crystalsThisRun += earnedCrystals;
     Audio.sfx('pickup');
-    if (earnedCrystals >= 4) UI.showNotify(`◆ +${earnedCrystals} KRYSTALŮ`, '#f2d488');
+    if (earnedCrystals >= 4) UI.showNotify(`◆ +${earnedCrystals} CRYSTALS`, '#f2d488');
   }
 
   // Pickup collection
@@ -497,7 +509,7 @@ function update() {
       score += Enemies.triggerEMP();
       empFlash = 30;
       shakeTime = 15; shakeIntensity = 8;
-      UI.showNotify('⚡ EMP IMPULS ⚡', '#e88a6a');
+      UI.showNotify('⚡ EMP PULSE ⚡', '#e88a6a');
       Audio.sfx('emp');
     } else {
       activePU[item.type] = def.duration;
@@ -555,7 +567,7 @@ function _dashTouch() {
 function _drawDash() {
   const s = Player.h, col = '159,230,218';
   ctx.save(); ctx.lineJoin = 'round';
-  Player.ghosts.forEach(g => {
+  if (!Flight.on) Player.ghosts.forEach(g => {
     ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(g.h);
     ctx.beginPath(); [[0, -1], [0.3, -0.1], [0.95, 0.5], [0.4, 0.62], [0, 0.45], [-0.4, 0.62], [-0.95, 0.5], [-0.3, -0.1]].forEach(p => ctx.lineTo(p[0] * s, p[1] * s)); ctx.closePath();
     ctx.fillStyle = `rgba(${col},${g.life * 0.3})`; ctx.fill(); ctx.strokeStyle = `rgba(${col},${g.life * 0.85})`; ctx.lineWidth = 1.5; ctx.stroke();
@@ -599,7 +611,7 @@ function _followShip() {
   const dx = f.vx + (Player.x - (W * 0.5 - f.vx * ahead - _look.x)) * 0.06;
   const dy = f.vy + (Player.y - (H * 0.5 - f.vy * ahead - _look.y)) * 0.06;
   if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
-  [Player, Enemies, Hazards, BG, Boss, Weapons, Particles, Ultimate, Abilities, GFX].forEach(m => { if (m.shift) m.shift(dx, dy); });
+  [Player, Enemies, Hazards, Sectors, BG, Boss, Weapons, Particles, Ultimate, Abilities, GFX].forEach(m => { if (m.shift) m.shift(dx, dy); });
   _bossAt.x -= dx; _bossAt.y -= dy;
 }
 
@@ -624,6 +636,7 @@ function _drawEdgeArrows(cam) {
   Enemies.list.forEach(o => { if (o.role === 'elite') add(o, '#f2c75c', 13); });
   Enemies.chests.forEach(o => add(o, '#f2c75c', 11));
   Enemies.pickups.forEach(o => add(o, '#7fe6a0', 9));
+  Sectors.marks().forEach(m => list.push(m));
   const top = 96, bot = H - 140, side = 26;
   list.forEach(([o, c, s]) => {
     const x = o.x * cam.k + cam.x, y = o.y * cam.k + cam.y, m = (o.size || 0) * 0.5;
@@ -663,7 +676,7 @@ function _aiming() {
 }
 function _drawCrosshair() {
   const a = Input.getAim();
-  if (!_aiming()) return;
+  if (!_aiming() || Flight.on) return;
   ctx.save(); ctx.translate(a.x, a.y); ctx.lineCap = 'round';
   [['rgba(6,16,20,0.75)', 5], ['#efe6d6', 2]].forEach(([c, w]) => {
     ctx.strokeStyle = ctx.fillStyle = c; ctx.lineWidth = w;
@@ -675,7 +688,8 @@ function _drawCrosshair() {
 
 // ─── DRAW ──────────────────────────────────────────────────────────────────
 function draw() {
-  document.body.classList.toggle('aiming', _aiming());   // mimo let se systémový kurzor musí vždycky vrátit
+  document.body.classList.toggle('helm', state === STATE.PLAYING && Flight.helm);
+  document.body.classList.toggle('aiming', _aiming() || Flight.helm && state === STATE.PLAYING && !paused);   // mimo let se systémový kurzor musí vždycky vrátit
   Abilities.syncTouch(state === STATE.PLAYING && Input.touchSeen && !paused);
   ctx.clearRect(0, 0, W, H);
   if (Lobby.showing) {   // hangár má vlastní 3D plátno pod tímhle
@@ -694,12 +708,15 @@ function draw() {
   }
 
   _updateCamera();
-  const camera = { k: Cam.k, x: Cam.fx * (1 - Cam.k) + Cam.lx + sx, y: Cam.fy * (1 - Cam.k) + Cam.ly + sy };
+  const flying = Flight.on;
+  const fk = flying ? 1 - Flight.view : 1, ck = 1 + (Cam.k - 1) * fk;   // za lodí se přiblížení plynule vyrovná
+  const camera = { k: ck, x: Cam.fx * (1 - ck) + Cam.lx * fk + sx, y: Cam.fy * (1 - ck) + Cam.ly * fk + sy };
   const camOn  = () => { ctx.save(); ctx.translate(camera.x, camera.y); ctx.scale(camera.k, camera.k); };
   const camOff = () => ctx.restore();
   camOn();
 
   if (GFX.on) GFX.render(W, H, sx, sy, camera);   // 3D vrstva leží pod tímto plátnem
+  if (state === STATE.PLAYING && Flight.helm) { camOff(); Flight.drawHUD(ctx); return; }   // detail pilota: jen obraz, žádné HUD
   if (!GFX.on) {
   // Background — fialové pro boss arenu, jinak normální
   const isBoss = Rounds.isBossRound();
@@ -757,8 +774,11 @@ function draw() {
   Particles.drawEmpWaves(ctx);
 
   // Hazards (planets, pillars — behind enemies)
+  if (flying) Flight.draw(ctx);
   Hazards.draw(ctx, frameCount);
+  if (state === STATE.PLAYING) Sectors.draw(ctx);
 
+  if (!flying) {
   // Enemies
   Enemies.draw(ctx);
 
@@ -770,13 +790,13 @@ function draw() {
 
   // Projectiles
   Weapons.draw(ctx);
+  }
 
   // Player
   if (state === STATE.PLAYING) {
-    Player.draw(ctx, frameCount, activePU);
-    camOff();
-    Weapons.drawMagHUD(ctx, W, H, frameCount);
-    if (typeof Ultimate !== 'undefined') Ultimate.drawHUD(ctx, W, H, frameCount);
+    if (!flying) Player.draw(ctx, frameCount, activePU);
+    camOff(); Sectors.drawHUD(ctx, W, H); if (flying) { Flight.drawFlash(ctx); Flight.drawHUD(ctx); }
+    if (!flying) { Weapons.drawMagHUD(ctx, W, H, frameCount); Ultimate.drawHUD(ctx, W, H, frameCount); }
     Abilities.drawHUD(ctx, W, H); Horde.drawHUD(ctx, W, H);
     UI.drawSynergiesHUD(ctx, W, H, frameCount);
     UI.drawLoadoutHUD(ctx, W, H);
@@ -798,13 +818,13 @@ function draw() {
       ctx.font      = `700 15px ${Utils.WORD}`;
       ctx.fillStyle = 'rgba(239,230,214,0.85)';
       ctx.textAlign = 'left';
-      ctx.fillText(`ÚROVEŇ ${xpLevel}`, 12, H - 62);
+      ctx.fillText(`LEVEL ${xpLevel}`, 12, H - 62);
     }
 
     // ── Zaměřovač: na koho míří čumák ──
     camOn();
     const aim = Weapons.aimed;
-    if (aim && aim.hp > 0) {
+    if (aim && aim.hp > 0 && !flying) {
       const rr = Math.max(aim.size + 12, 22);
       ctx.save(); ctx.translate(aim.x, aim.y); ctx.lineCap = 'round';
       [['rgba(6,16,20,0.6)', 5], ['#9fe8ff', 2]].forEach(([c, w]) => {
@@ -868,7 +888,7 @@ function draw() {
       ctx.fillText(value, cx2, valueY);
     }
 
-    _hudStat('SESTŘELY',  killsThisRun,   col * 0.5, false);
+    _hudStat('KILLS',  killsThisRun,   col * 0.5, false);
 
     // COMBO místo dřívějšího fake SPEED (score*4+400 nic neměřilo)
     const comboVal = comboCount >= 3 ? `${comboCount} ×${comboMult(comboCount)}` : '—';
@@ -876,7 +896,7 @@ function draw() {
 
     // Životy: srdce, při větším počtu číslo
     const lives = Player.lives, full = Math.max(Player.maxLives, lives), hx = col * 2.5;
-    _hudStat('ŽIVOTY', full > 6 ? `♥ ${lives}` : '', hx, lives <= 1);
+    _hudStat('LIVES', full > 6 ? `♥ ${lives}` : '', hx, lives <= 1);
     if (full <= 6) {
       const hs = valueSz * 0.92, step = hs * 1.12;
       ctx.font = `${hs}px sans-serif`; ctx.textAlign = 'center';
@@ -900,7 +920,7 @@ function draw() {
     if (Rounds.phase === 'PLAYING') {
       const target = Rounds.getKillGoal();
       {
-        const pct    = Math.min(1, (killsThisRun - roundKillStart) / target);
+        const pct    = Math.min(1, Sectors.kind ? Sectors.progress : (killsThisRun - roundKillStart) / target);
         const bw     = W * 0.5;
         const bx     = (W - bw) / 2;
         const by     = H - 5;
@@ -918,7 +938,7 @@ function draw() {
       ctx.font      = '10px Orbitron, monospace';
       ctx.fillStyle = '#62c4d822';
       ctx.textAlign = 'center';
-      ctx.fillText('↕↔ NAKLON', W / 2, hudY - 8);
+      ctx.fillText('↕↔ TILT', W / 2, hudY - 8);
     }
     camOn();
   }
@@ -931,10 +951,10 @@ function draw() {
   if (!GFX.on) Particles.drawDebris(ctx);
   Particles.drawWords(ctx);
   if (Particles.drawDamageNumbers) Particles.drawDamageNumbers(ctx);
-  if (state === STATE.PLAYING && !(Boss.view && Boss.view.b.dying)) { _drawDash(); _drawShipMark(); }
+  if (state === STATE.PLAYING && !(Boss.view && Boss.view.b.dying)) { if (!flying || Flight.live) _drawDash(); if (!flying) _drawShipMark(); }
 
   camOff();
-  if (state === STATE.PLAYING) _drawEdgeArrows(camera);
+  if (state === STATE.PLAYING && !flying) _drawEdgeArrows(camera);
 
   // Slow-mo tint
   if (activePU.slow > 0) {
@@ -990,7 +1010,7 @@ function draw() {
   } else if (Upgrades.showing) {
     Upgrades.draw(ctx, W, H, frameCount);
   } else if (Rounds.isCountdown() && state === STATE.PLAYING) {
-    UI.drawCountdownOverlay(ctx, W, H, Rounds.countdownValue, frameCount);
+    UI.drawCountdownOverlay(ctx, W, H, Rounds.countdownValue, frameCount, Sectors.info);
   } else if (Rounds.isIntermission() && state === STATE.PLAYING) {
     UI.drawIntermissionOverlay(ctx, W, H, Rounds.current, CFG.ROUNDS.TOTAL, frameCount);
   }
@@ -1100,7 +1120,7 @@ document.addEventListener('keydown', e => {
 // Klik myší = NOVA. Dotyk řeší Input (ťuknutí / druhý prst), jinak by ji
 // odpálilo každé položení prstu na joystick.
 document.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('button') && _canPause() && !paused) _fireNova();
+  if (e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('button') && _canPause() && !paused && !Flight.on) _fireNova();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && _canPause()) setPaused(true);

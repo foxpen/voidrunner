@@ -33,9 +33,9 @@ const Boss = (() => {
   //   crystal  — medúza: mizí a objevuje se jinde, obkličuje hráče žahavými trny
   //   guardian — leviathan: nabíhá a střílí spirály
   const KINDS = {
-    cruiser:  { name: 'NEMESIS, ŽIVÁ LOĎ',   size: 66, hp: 1.0,  cream: '#f0953c' },
-    crystal:  { name: 'MEDÚZA Z PRÁZDNOTY',  size: 56, hp: 0.85, cream: '#6fdccb' },
-    guardian: { name: 'LEVIATHAN HORIZONTU', size: CFG_B.SIZE, hp: 1.0, cream: '#ff9a3c' },
+    cruiser:  { name: 'NEMESIS, THE LIVING SHIP',   size: 66, hp: 1.0,  cream: '#f0953c' },
+    crystal:  { name: 'MEDUSA OF THE VOID',  size: 56, hp: 0.85, cream: '#6fdccb' },
+    guardian: { name: 'LEVIATHAN OF THE HORIZON', size: CFG_B.SIZE, hp: 1.0, cream: '#ff9a3c' },
   };
   let kind  = 'guardian';
   let beams = [];        // { x, w, warn, warnMax, live, vx } svislé paprsky křižníku přes celou výšku
@@ -330,7 +330,7 @@ const Boss = (() => {
       if (pat === 0) {               // boční salva: vějíř s mezerami, kterými se dá proklouznout
         const n = p2 ? 7 : 5, shots = [];
         [-1, 1].forEach(side => { for (let i = 0; i < n; i++) if (i !== (n >> 1) - side) shots.push({ side, da: (i - (n - 1) / 2) * 0.24 }); });
-        _windUp('salvo', 'SALVA', T, { a, track: true, shots, half: (n - 1) * 0.12 + 0.08 });
+        _windUp('salvo', 'SALVO', T, { a, track: true, shots, half: (n - 1) * 0.12 + 0.08 });
       } else if (pat === 1) {        // paprsky přes celou výšku
         const t = p2 ? 56 : 66, w = Math.min(46, W * 0.09), n = Math.max(2, Math.round(W / (p2 ? 300 : 420)));
         beams.push({ x: Player.x, w, warn: t, warnMax: t, live: 22 });
@@ -338,18 +338,18 @@ const Boss = (() => {
           const x = (i + 0.2 + Math.random() * 0.6) / n * W;
           if (beams.every(l => Math.abs(l.x - x) > w * 2.2)) beams.push({ x, w, warn: t + i * 6, warnMax: t + i * 6, live: 22 });
         }
-        _windUp('beams', 'PAPRSKY', t);
+        _windUp('beams', 'BEAMS', t);
       } else if (pat === 2) {        // miny: místa dopadu jsou vidět předem
         const spots = [], n = p2 ? 6 : 4, r0 = Math.random() * TAU;
         for (let i = 0; i < n; i++) {
           const q = r0 + i / n * TAU + (Math.random() - 0.5) * 0.5, d = Math.min(W, H) * (0.2 + Math.random() * 0.2);
           spots.push({ x: Player.x + Math.cos(q) * d, y: Player.y + Math.sin(q) * d, fuse: 92 + i * 12, seed: Math.random() * TAU });
         }
-        _windUp('mines', 'MINY', T, { spots });
+        _windUp('mines', 'MINES', T, { spots });
       } else {                       // jeden paprsek pomalu přejede plochu
         const dir = Player.x < W / 2 ? 1 : -1, w = Math.min(54, W * 0.1), t = 60;
         beams.push({ x: Player.x - dir * W * 0.36, w, warn: t, warnMax: t, live: 120, vx: dir * Math.min(3.4, W * 0.0045), sweep: 120 });
-        _windUp('sweep', 'ZAMETACÍ PAPRSEK', t);
+        _windUp('sweep', 'SWEEPING BEAM', t);
       }
 
     } else if (kind === 'crystal') {
@@ -362,28 +362,28 @@ const Boss = (() => {
           bullets.push({ x: Player.x + Math.cos(q) * rad, y: Player.y + Math.sin(q) * rad, vx: 0, vy: 0,
             tx: Player.x, ty: Player.y, hold, size: 7, halo: HALO, style: 'shard', speed: p2 ? 5.4 : 4.4, shard: true });
         }
-        _windUp('ring', 'OBKLÍČENÍ', hold, { x: Player.x, y: Player.y, rad, gap: (gap + 1) / n * TAU, gapW: 1.5 / n * TAU });
+        _windUp('ring', 'ENCIRCLEMENT', hold, { x: Player.x, y: Player.y, rad, gap: (gap + 1) / n * TAU, gapW: 1.5 / n * TAU });
       } else if (pat === 1) {
-        _windUp('spiral', 'SPIRÁLA', T, { base: Math.random() * TAU, arms: p2 ? 5 : 3 });
+        _windUp('spiral', 'SPIRAL', T, { base: Math.random() * TAU, arms: p2 ? 5 : 3 });
       } else {                       // skok: cíl i směry výbuchu jsou vidět, nikdy ne na hráči
         let x, y, tries = 0;
         do { x = Utils.rand(b.size + 30, W - b.size - 30); y = Utils.rand(H * 0.25, H * 0.68); }
         while (Utils.dist(x, y, Player.x, Player.y) < Math.min(270, H * 0.33) && ++tries < 20);
         const n = p2 ? 14 : 10;
-        _windUp('blink', 'SKOK', 40, { x, y, n, off: Math.random() * TAU });
+        _windUp('blink', 'BLINK', 40, { x, y, n, off: Math.random() * TAU });
       }
 
     } else {
       const pat = attackPattern++ % (p2 ? 5 : 4);
-      if (pat === 0) _windUp('roar', 'ŘEV', T, { n: p2 ? 14 : 10, off: Math.random() * TAU });
-      else if (pat === 1) _windUp('breath', 'OHNIVÝ DECH', p2 ? 40 : 52, { a, track: true, half: p2 ? 0.7 : 0.58, dir: Math.random() < 0.5 ? 1 : -1 });
-      else if (pat === 2) _windUp('dash', 'VÝPAD', p2 ? 40 : 52, { a, track: true, len: Utils.clamp(Utils.dist(b.x, b.y, Player.x, Player.y) + 240, 380, 680) });
-      else if (pat === 3) _windUp('swarm', 'ROJ', T, { a, track: true, n: p2 ? 6 : 4 });
+      if (pat === 0) _windUp('roar', 'ROAR', T, { n: p2 ? 14 : 10, off: Math.random() * TAU });
+      else if (pat === 1) _windUp('breath', 'FIRE BREATH', p2 ? 40 : 52, { a, track: true, half: p2 ? 0.7 : 0.58, dir: Math.random() < 0.5 ? 1 : -1 });
+      else if (pat === 2) _windUp('dash', 'LUNGE', p2 ? 40 : 52, { a, track: true, len: Utils.clamp(Utils.dist(b.x, b.y, Player.x, Player.y) + 240, 380, 680) });
+      else if (pat === 3) _windUp('swarm', 'SWARM', T, { a, track: true, n: p2 ? 6 : 4 });
       else {                         // clona: sloupce střel shora, jeden široký průlet
         const step = W < 560 ? 46 : 60, n = Math.ceil(W / step) + 5, x0 = Player.x - (n - 1) / 2 * step;
         const g = (n - 1) / 2 + (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * (W < 560 ? 0.8 : 2.5)), lanes = [];
         for (let i = 0; i < n; i++) if (Math.abs(i - g) > 1.5) lanes.push(x0 + i * step);
-        _windUp('curtain', 'CLONA', 50, { lanes, step, safe: x0 + g * step, safeW: step * 2.4 });
+        _windUp('curtain', 'BARRAGE', 50, { lanes, step, safe: x0 + g * step, safeW: step * 2.4 });
       }
     }
   }
@@ -458,7 +458,7 @@ const Boss = (() => {
       dyingTimer = 150;
       bullets    = []; beams = []; _calm(); b.fade = 1;
       if (typeof slowmo !== 'undefined') slowmo = 70;   // zpomalený záběr na konec bosse
-      Particles.spawnWord(b.x, b.y - 110, 'BUM!', '#ffc23d', 72);
+      Particles.spawnWord(b.x, b.y - 110, 'BOOM!', '#ffc23d', 72);
       Particles.spawn(b.x, b.y, '#e2604c', 50);
       Particles.spawn(b.x, b.y, '#f0953c', 40);
       if (typeof Audio !== 'undefined') Audio.sfx('bossDeath');

@@ -1,9 +1,16 @@
 <!DOCTYPE html>
-<html lang="cs">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>VOID RUNNER</title>
+<meta name="description" content="A cinematic roguelike space shooter in your browser. Build your arsenal, beat three cosmic bosses and jump through hyperspace. Free, no download.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="VOID RUNNER">
+<meta property="og:description" content="A cinematic roguelike space shooter in your browser. Free, no download.">
+<meta property="og:url" content="https://voidrunner1.netlify.app/">
+<meta property="og:image" content="https://voidrunner1.netlify.app/docs/screenshots/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -17,16 +24,16 @@
   <canvas id="ship-canvas-ob"></canvas>
 
   <!-- Ship-select floating labels -->
-  <div id="ob-ship-title">VÝBĚR LODI</div>
-  <div id="ob-ship-sub">Klikni na loď, volbu můžeš změnit</div>
-  <button id="ob-btn-fly">LETĚT →</button>
+  <div id="ob-ship-title">CHOOSE YOUR SHIP</div>
+  <div id="ob-ship-sub">Click a ship, you can change it later</div>
+  <button id="ob-btn-fly">LAUNCH →</button>
 
   <!-- NAME SCREEN -->
   <div class="ob-screen" id="ob-name">
-    <div class="ob-screen-title">IDENTIFIKACE</div>
-    <div class="ob-screen-sub">JAK TĚ MAJÍ ZNÁT HVĚZDY?</div>
-    <input id="ob-name-input" type="text" maxlength="16" placeholder="TVOJE JMÉNO" autocomplete="off" spellcheck="false">
-    <button id="ob-btn-name-next">POTVRDIT</button>
+    <div class="ob-screen-title">IDENTIFICATION</div>
+    <div class="ob-screen-sub">HOW SHOULD THE STARS KNOW YOU?</div>
+    <input id="ob-name-input" type="text" maxlength="16" placeholder="YOUR NAME" autocomplete="off" spellcheck="false">
+    <button id="ob-btn-name-next">CONFIRM</button>
   </div>
 
   <!-- SHIP screen — kept as placeholder; actual selection is canvas-based -->
@@ -34,13 +41,13 @@
 
   <!-- MODE SCREEN -->
   <div class="ob-screen" id="ob-mode">
-    <div class="ob-screen-title">HERNÍ MÓD</div>
-    <div class="ob-screen-sub">VYBER SI SVŮJ PŘÍBĚH</div>
+    <div class="ob-screen-title">GAME MODE</div>
+    <div class="ob-screen-sub">CHOOSE YOUR STORY</div>
     <div class="ob-modes-row" id="ob-modes-row"></div>
-    <button id="ob-btn-launch">VÝBĚR LODI →</button>
+    <button id="ob-btn-launch">CHOOSE SHIP →</button>
   </div>
 
-  <button class="ob-btn-back" id="ob-btn-back">← ZPĚT</button>
+  <button class="ob-btn-back" id="ob-btn-back">← BACK</button>
   <div id="ob-fade"></div>
   <div class="ob-scanlines"></div>
 
@@ -49,17 +56,17 @@
 <div id="ui-overlay">
 
   <div id="score-display">
-    <span class="label">SKÓRE</span>
+    <span class="label">SCORE</span>
     <span class="value" id="score-value">0</span>
   </div>
 
   <div id="highscore-display">
-    <span class="label">REKORD</span>
+    <span class="label">BEST</span>
     <span class="value" id="highscore-value">0</span>
   </div>
 
   <div id="round-display">
-    <span class="label">KOLO</span>
+    <span class="label">ROUND</span>
     <span class="value">1 <span style="font-size:18px;color:#ffffff55">/ 10</span></span>
     <span id="round-timer"></span>
   </div>
@@ -104,20 +111,20 @@
 
   <!-- Dotyk: dash a aktivní věc -->
   <div id="touch-actions">
-    <button id="btn-active" aria-label="Aktivní věc"></button>
+    <button id="btn-active" aria-label="Active item"></button>
     <button id="btn-dash" aria-label="Dash">DASH<b></b></button>
   </div>
 
   <!-- Audio settings -->
   <div id="audio-settings">
-    <button id="btn-pause" title="Pauza" onclick="this.blur(); if (_canPause()) setPaused(true)">⏸</button>
-    <button id="btn-music" title="Hudba" onclick="toggleMusic()">🎵</button>
-    <button id="btn-sfx"   title="Zvuky" onclick="toggleSfx()">🔊</button>
+    <button id="btn-pause" title="Pause" onclick="this.blur(); if (_canPause()) setPaused(true)">⏸</button>
+    <button id="btn-music" title="Music" onclick="toggleMusic()">🎵</button>
+    <button id="btn-sfx"   title="Sound" onclick="toggleSfx()">🔊</button>
   </div>
 
   <div id="gamepad-indicator">
     <span class="dot"></span>
-    <span id="gamepad-text">GAMEPAD NEPŘIPOJEN</span>
+    <span id="gamepad-text">GAMEPAD NOT CONNECTED</span>
   </div>
 
 </div>
@@ -129,7 +136,7 @@
   <div class="m-topbar">
     <div class="m-topbar-left">NAV-SYS // VOID RUNNER 2.0 // CLASSIFIED</div>
     <div class="m-topbar-right">
-      <span id="player-badge">10 KOL · BOSS FIGHT · ENDLESS MODE</span>
+      <span id="player-badge">10 ROUNDS · BOSS FIGHT · ENDLESS MODE</span>
     </div>
   </div>
 
@@ -142,49 +149,49 @@
 
       <div class="m-title-block">
         <h1 class="m-title">VOID<br>RUNNER<span class="m-tm">™</span></h1>
-        <p class="m-tagline">NAVIGUJ PRÁZDNOTOU</p>
+        <p class="m-tagline">NAVIGATE THE VOID</p>
       </div>
 
       <nav class="m-nav" id="main-menu-btns">
         <button class="m-nav-btn m-nav-primary" id="btn-new-game">
           <span class="m-nav-label">
-            <span class="m-nav-title">NOVÁ HRA</span>
-            <span class="m-nav-sub">ZAČÍT CESTU PRÁZDNOTOU</span>
+            <span class="m-nav-title">NEW GAME</span>
+            <span class="m-nav-sub">BEGIN YOUR JOURNEY INTO THE VOID</span>
           </span>
           <span class="m-nav-arrow">›</span>
         </button>
         <button class="m-nav-btn" id="btn-continue-game" style="display:none">
           <span class="m-nav-label">
-            <span class="m-nav-title">POKRAČOVAT</span>
-            <span class="m-nav-sub">OBNOVIT POSLEDNÍ MISI</span>
+            <span class="m-nav-title">CONTINUE</span>
+            <span class="m-nav-sub">FLY AGAIN WITH THE SAME PILOT</span>
           </span>
           <span class="m-nav-arrow">›</span>
         </button>
         <button class="m-nav-btn" id="btn-hangar-menu">
           <span class="m-nav-label">
-            <span class="m-nav-title">HANGÁR</span>
-            <span class="m-nav-sub">VYLEPŠI SVOU LOĎ</span>
+            <span class="m-nav-title">HANGAR</span>
+            <span class="m-nav-sub">UPGRADE YOUR SHIP</span>
           </span>
           <span class="m-nav-arrow" style="font-size:11px;letter-spacing:2px">|||</span>
         </button>
         <button class="m-nav-btn" id="btn-archive">
           <span class="m-nav-label">
-            <span class="m-nav-title">ARCHIV</span>
-            <span class="m-nav-sub">ZÁZNAMY Z MISE</span>
+            <span class="m-nav-title">ARCHIVE</span>
+            <span class="m-nav-sub">MISSION RECORDS</span>
           </span>
           <span class="m-nav-arrow" style="font-size:8px">●</span>
         </button>
         <button class="m-nav-btn" id="btn-settings-menu">
           <span class="m-nav-label">
-            <span class="m-nav-title">NASTAVENÍ</span>
-            <span class="m-nav-sub">OVLÁDÁNÍ, ZVUK, GRAFIKA</span>
+            <span class="m-nav-title">SETTINGS</span>
+            <span class="m-nav-sub">CONTROLS, SOUND, GRAPHICS</span>
           </span>
           <span class="m-nav-arrow" style="font-size:13px">⊟</span>
         </button>
         <button class="m-nav-btn m-nav-danger" id="btn-quit-menu">
           <span class="m-nav-label">
-            <span class="m-nav-title">KONEC</span>
-            <span class="m-nav-sub">UKONČIT MISI</span>
+            <span class="m-nav-title">QUIT</span>
+            <span class="m-nav-sub">END THE MISSION</span>
           </span>
           <span class="m-nav-arrow">×</span>
         </button>
@@ -192,7 +199,7 @@
 
       <div class="m-tip">
         <span class="m-tip-dot"></span>
-        <span class="m-tip-text" id="m-tip-text">TIP: KAŽDÝ PRŮLET TĚ PŘIBLÍŽÍ K ODPOVĚDÍM.</span>
+        <span class="m-tip-text" id="m-tip-text">TIP: EVERY RUN BRINGS YOU CLOSER TO THE ANSWERS.</span>
         <span class="m-tip-bar"><span></span></span>
       </div>
     </aside>
@@ -205,59 +212,59 @@
       <div id="m-panel-default">
         <div class="m-section-hdr">POWER-UPS</div>
         <ul class="m-pu-list">
-          <li class="m-pu-row"><span class="m-pu-ico">🛡</span><span class="m-pu-name">ŠTÍT</span><span class="m-pu-desc">Ochrana před poškozením</span></li>
-          <li class="m-pu-row"><span class="m-pu-ico">⚡</span><span class="m-pu-name">EMP</span><span class="m-pu-desc">Vyřadí nepřátele</span></li>
-          <li class="m-pu-row"><span class="m-pu-ico">⏳</span><span class="m-pu-name">SLOW-MO</span><span class="m-pu-desc">Zpomalí čas</span></li>
-          <li class="m-pu-row"><span class="m-pu-ico">🚀</span><span class="m-pu-name">TURBO</span><span class="m-pu-desc">Krátký rychlostní boost</span></li>
-          <li class="m-pu-row"><span class="m-pu-ico">🧲</span><span class="m-pu-name">MAGNET</span><span class="m-pu-desc">Přitahuje zdroje</span></li>
-          <li class="m-pu-row"><span class="m-pu-ico" style="font-size:10px;font-weight:700">×2</span><span class="m-pu-name">DOUBLE</span><span class="m-pu-desc">Zdvojnásobí skóre</span></li>
+          <li class="m-pu-row"><span class="m-pu-ico">🛡</span><span class="m-pu-name">SHIELD</span><span class="m-pu-desc">Protects from damage</span></li>
+          <li class="m-pu-row"><span class="m-pu-ico">⚡</span><span class="m-pu-name">EMP</span><span class="m-pu-desc">Takes out enemies</span></li>
+          <li class="m-pu-row"><span class="m-pu-ico">⏳</span><span class="m-pu-name">SLOW-MO</span><span class="m-pu-desc">Slows down time</span></li>
+          <li class="m-pu-row"><span class="m-pu-ico">🚀</span><span class="m-pu-name">TURBO</span><span class="m-pu-desc">Short speed boost</span></li>
+          <li class="m-pu-row"><span class="m-pu-ico">🧲</span><span class="m-pu-name">MAGNET</span><span class="m-pu-desc">Pulls in pickups</span></li>
+          <li class="m-pu-row"><span class="m-pu-ico" style="font-size:10px;font-weight:700">×2</span><span class="m-pu-name">DOUBLE</span><span class="m-pu-desc">Doubles your score</span></li>
         </ul>
         <div class="m-divider"></div>
         <div class="m-controls">
-          <div><span class="m-ctrl-key">ŠIPKY / WASD</span><span class="m-ctrl-sep"> — </span>POHYB</div>
-          <div><span class="m-ctrl-key">MYŠ</span><span class="m-ctrl-sep"> — </span>KAM SE LOĎ DÍVÁ A STŘÍLÍ</div>
-          <div><span class="m-ctrl-key">MEZERNÍK / KLIK</span><span class="m-ctrl-sep"> — </span>ULTIMÁTKA</div>
-          <div><span class="m-ctrl-key">SHIFT / PRAVÉ TLAČÍTKO</span><span class="m-ctrl-sep"> — </span>DASH</div>
-          <div><span class="m-ctrl-key">E</span><span class="m-ctrl-sep"> — </span>AKTIVNÍ VĚC</div>
-          <div><span class="m-ctrl-key">DOTYK</span><span class="m-ctrl-sep"> — </span>TÁHNI = LETÍŠ, ŤUKNI = ULTIMÁTKA</div>
-          <div><span class="m-ctrl-key">GAMEPAD</span><span class="m-ctrl-sep"> — </span>A ULTIMÁTKA, B DASH, X VĚC</div>
-          <div><span class="m-ctrl-key">SBÍREJ ORBY</span><span class="m-ctrl-sep"> — </span>XP → KARTA → EVOLUCE</div>
+          <div><span class="m-ctrl-key">ARROWS / WASD</span><span class="m-ctrl-sep"> — </span>MOVE</div>
+          <div><span class="m-ctrl-key">MOUSE</span><span class="m-ctrl-sep"> — </span>WHERE THE SHIP FACES AND FIRES</div>
+          <div><span class="m-ctrl-key">SPACE / CLICK</span><span class="m-ctrl-sep"> — </span>ULTIMATE</div>
+          <div><span class="m-ctrl-key">SHIFT / RIGHT CLICK</span><span class="m-ctrl-sep"> — </span>DASH</div>
+          <div><span class="m-ctrl-key">E</span><span class="m-ctrl-sep"> — </span>ACTIVE ITEM</div>
+          <div><span class="m-ctrl-key">TOUCH</span><span class="m-ctrl-sep"> — </span>DRAG = FLY, TAP = ULTIMATE</div>
+          <div><span class="m-ctrl-key">GAMEPAD</span><span class="m-ctrl-sep"> — </span>A ULTIMATE, B DASH, X ITEM</div>
+          <div><span class="m-ctrl-key">COLLECT ORBS</span><span class="m-ctrl-sep"> — </span>XP → CARD → EVOLUTION</div>
         </div>
       </div>
 
       <!-- Archive panel -->
       <div id="m-panel-archive" style="display:none">
-        <div class="m-section-hdr">NEJLEPŠÍ SKÓRE</div>
-        <div id="leaderboard"><div class="lb-empty">Zatím žádné záznamy</div></div>
+        <div class="m-section-hdr">HIGH SCORES</div>
+        <div id="leaderboard"><div class="lb-empty">No records yet</div></div>
       </div>
 
       <!-- Settings panel -->
       <div id="m-panel-settings" style="display:none">
-        <div class="m-section-hdr">NASTAVENÍ</div>
+        <div class="m-section-hdr">SETTINGS</div>
         <div class="m-settings-row">
-          <span>HUDBA</span>
+          <span>MUSIC</span>
           <button id="btn-music-menu" class="m-toggle-btn" onclick="toggleMusic()">🎵</button>
         </div>
         <div class="m-settings-row trk-row">
           <span>SOUNDTRACK</span>
           <div class="trk" role="group" aria-label="Soundtrack">
-            <button class="m-toggle-btn" onclick="stepTrack(-1)" aria-label="Předchozí soundtrack">‹</button>
+            <button class="m-toggle-btn" onclick="stepTrack(-1)" aria-label="Previous soundtrack">‹</button>
             <span class="trk-name" aria-live="polite"></span>
-            <button class="m-toggle-btn" onclick="stepTrack(1)" aria-label="Další soundtrack">›</button>
+            <button class="m-toggle-btn" onclick="stepTrack(1)" aria-label="Next soundtrack">›</button>
           </div>
           <small class="trk-desc"></small>
         </div>
         <div class="m-settings-row">
-          <span>ZVUKY</span>
+          <span>SOUND</span>
           <button id="btn-sfx-menu" class="m-toggle-btn" onclick="toggleSfx()">🔊</button>
         </div>
         <div class="m-settings-row">
-          <span>NAKLÁNĚNÍ (MOBIL)</span>
-          <button id="btn-tilt-menu" class="m-toggle-btn" onclick="toggleTilt()">VYP</button>
+          <span>TILT (MOBILE)</span>
+          <button id="btn-tilt-menu" class="m-toggle-btn" onclick="toggleTilt()">OFF</button>
         </div>
         <div class="m-settings-row">
-          <span>3D GRAFIKA</span>
-          <button id="btn-gfx-menu" class="m-toggle-btn" onclick="cycleGfx()">PLNÁ</button>
+          <span>3D GRAPHICS</span>
+          <button id="btn-gfx-menu" class="m-toggle-btn" onclick="cycleGfx()">FULL</button>
         </div>
       </div>
 
@@ -270,30 +277,30 @@
 
 <!-- GAME OVER -->
 <div id="game-over-screen">
-  <h2 id="go-title">KONEC</h2>
+  <h2 id="go-title">GAME OVER</h2>
   <div class="final-score" id="final-score">0</div>
   <div class="stats-row" id="stats-row"></div>
   <div id="dmg-table"></div>
   <div class="new-record" id="new-record"></div>
-  <button class="hangar-btn" id="btn-hangar" onclick="openHangarFromGameOver()">◆ HANGÁR</button>
-  <button class="retry" id="btn-retry">HRÁT ZNOVU</button>
-  <button class="to-menu" onclick="goToMenu()">Zpět do menu</button>
+  <button class="hangar-btn" id="btn-hangar" onclick="openHangarFromGameOver()">◆ HANGAR</button>
+  <button class="retry" id="btn-retry">PLAY AGAIN</button>
+  <button class="to-menu" onclick="goToMenu()">Back to menu</button>
 </div>
 
 <!-- PAUZA -->
 <div id="pause-screen">
-  <h2>PAUZA</h2>
-  <button class="retry" onclick="this.blur(); setPaused(false)">POKRAČOVAT</button>
+  <h2>PAUSED</h2>
+  <button class="retry" onclick="this.blur(); setPaused(false)">RESUME</button>
   <div class="trk-box">
     <span>SOUNDTRACK</span>
     <div class="trk" role="group" aria-label="Soundtrack">
-            <button class="m-toggle-btn" onclick="stepTrack(-1)" aria-label="Předchozí soundtrack">‹</button>
+            <button class="m-toggle-btn" onclick="stepTrack(-1)" aria-label="Previous soundtrack">‹</button>
             <span class="trk-name" aria-live="polite"></span>
-            <button class="m-toggle-btn" onclick="stepTrack(1)" aria-label="Další soundtrack">›</button>
+            <button class="m-toggle-btn" onclick="stepTrack(1)" aria-label="Next soundtrack">›</button>
           </div>
     <small class="trk-desc"></small>
   </div>
-  <button class="to-menu" onclick="this.blur(); goToMenu()">Zpět do menu</button>
+  <button class="to-menu" onclick="this.blur(); goToMenu()">Back to menu</button>
 </div>
 
 <div class="scanlines"></div>
@@ -307,10 +314,10 @@
     try { vr = JSON.parse(localStorage.getItem('vr_player') || '{}') || {}; } catch (e) {}
     if (!vr.name) return;
     document.getElementById('player-badge').textContent =
-      `PILOT: ${vr.name}  ·  ${{ story: 'PŘÍBĚH', endless: 'NEKONEČNO', hardcore: 'JEDEN ŽIVOT' }[vr.mode] || 'PŘÍBĚH'}  ·  ${{ scout: 'PRŮZKUMNÍK', fighter: 'BOJOVNÍK', tank: 'PEVNOST' }[vr.ship] || 'BOJOVNÍK'}`;
+      `PILOT: ${vr.name}  ·  ${{ story: 'STORY', endless: 'ENDLESS', hardcore: 'HARDCORE' }[vr.mode] || 'STORY'}  ·  ${{ scout: 'SCOUT', fighter: 'FIGHTER', tank: 'FORTRESS' }[vr.ship] || 'FIGHTER'}`;
     const btn = document.getElementById('btn-continue-game');
     btn.style.display = '';
-    btn.querySelector('.m-nav-title').textContent = `POKRAČOVAT · ${vr.name}`;
+    btn.querySelector('.m-nav-title').textContent = `CONTINUE · ${vr.name}`;
   }
   refreshMenu();
 
@@ -367,7 +374,7 @@
 
     // KONEC — no real quit on web
     document.getElementById('btn-quit-menu').addEventListener('click', () => {
-      document.getElementById('m-tip-text').textContent = 'Ukončení není ve webové verzi dostupné.';
+      document.getElementById('m-tip-text').textContent = 'You cannot quit the web version. Just close the tab.';
     });
   }
 </script>
@@ -383,6 +390,8 @@
 <script src="js/hazards.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/horde.js"></script>
+<script src="js/flight.js"></script>
+<script src="js/sectors.js"></script>
 <script src="js/player.js"></script>
 <script src="js/weapons.js"></script>
 <script src="js/enemies.js"></script>
@@ -395,6 +404,7 @@
 <script src="js/ui.js"></script>
 <script src="js/gfx-models.js"></script>
 <script src="js/gfx-shaders.js"></script>
+<script src="js/gfx-hyper.js"></script>
 <script src="js/gfx.js"></script>
 <script src="js/lobby-models.js"></script>
 <script src="js/lobby.js"></script>
@@ -417,7 +427,7 @@
 
   function _tiltLabel() {
     const el = document.getElementById('btn-tilt-menu');
-    el.textContent = Input.tiltWanted ? 'ZAP' : 'VYP';
+    el.textContent = Input.tiltWanted ? 'ON' : 'OFF';
     el.classList.toggle('muted', !Input.tiltWanted);
   }
   function toggleTilt() { Input.setTilt(!Input.tiltWanted); _tiltLabel(); }

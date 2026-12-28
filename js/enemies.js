@@ -15,7 +15,7 @@ const Enemies = (() => {
   // Score za kill podle tieru; tank/bomber jsou nebezpečnější → ×1.5
   const KILL_VALUE = [0, 25, 60, 120];
   // Loot objekty (neútočí, jen odměna za sestřelení)
-  const LOOT_ROLES = { crystalRock: 50, cargo: 40, fuel: 30 };
+  const LOOT_ROLES = { freighter: 200, crystalRock: 50, cargo: 40, fuel: 30 };
   function _isLoot(o) { return LOOT_ROLES[o.role] !== undefined; }
   function _killValue(o) {
     if (_isLoot(o)) return LOOT_ROLES[o.role];
@@ -48,6 +48,7 @@ const Enemies = (() => {
 
   function _xpValue(o) {
     if (o.role === 'elite') return CFG.XP.ELITE;
+    if (o.role === 'freighter') return 3 + Math.round(Rounds.current / 2);
     return CFG.XP.PER_TIER[o.tier - 1] || 1;
   }
 
@@ -332,6 +333,12 @@ const Enemies = (() => {
     });
   }
 
+  // Loď konvoje: neútočí, prchá a po zničení se z ní vysype náklad (řídí ji sectors.js)
+  function spawnFreighter(x, y, hp) {
+    const o = { ..._baseLootFields(), x, y, vx: 0, vy: 0, baseVx: 0, baseVy: 0, initSpd: 3, size: 34 * Utils.clamp(W / 800, 0.74, 1), vertices: [], tier: 1, hue: 90, role: 'freighter', hp, maxHp: hp, _lastHp: hp };
+    list.push(o); return o;
+  }
+
   function spawnFuelTank(W, H) {
     const e = edge(W, H), { vx, vy } = _inward(e, 0.7, 0.8);
     list.push({
@@ -344,16 +351,16 @@ const Enemies = (() => {
   }
 
   function triggerEMP() {
-    let bonus = 0;
+    let bonus = 0; const tough = o => o.role === 'elite' || o.role === 'freighter';
     list.forEach(o => {
       Particles.spawn(o.x, o.y, '#e88a6a', 8);
       bonus += [0, 12, 30, 60][o.tier] || 12;
       // EMP kill nesmí hráče připravit o měnu — 50% šance na normální drop
       if (Math.random() < 0.5) _spawnCrystals(o);
-      if (o.role !== 'elite') _dropGem(o.x, o.y, _xpValue(o));
+      if (!tough(o)) _dropGem(o.x, o.y, _xpValue(o));
     });
-    // Elitu EMP jen poškodí, jinak by zmizela i s truhlou
-    list = list.filter(o => o.role === 'elite');
+    // Elitu a lodě konvoje EMP jen poškodí, jinak by zmizely i s odměnou
+    list = list.filter(tough);
     list.forEach(o => { o.hp -= Math.ceil(o.maxHp * 0.4); });
     Particles.spawnEmpWave(Player.x, Player.y, window.innerWidth, window.innerHeight);
     return bonus;
@@ -505,7 +512,7 @@ const Enemies = (() => {
       o.rot += o.rotSpeed * slowMult;
     });
     // Zůstávají i kus za obrazem, ať se k nim dá vrátit. Elita s truhlou neuteče nikdy.
-    list = list.filter(o => o.role === 'elite' || _near(o, W, H, 200 + W * 0.1));
+    list = list.filter(o => o.role === 'elite' || o.role === 'freighter' || _near(o, W, H, 200 + W * 0.1));
 
     // ── Enemy bullet movement ──
     enemyBullets.forEach(b => {
@@ -555,7 +562,7 @@ const Enemies = (() => {
       _dropGem(o.x, o.y, _xpValue(o));
       if (o.role === 'elite') {
         chests.push({ x: o.x, y: o.y, pull: 0, age: 0 });
-        Particles.spawnWord(o.x, o.y - 50, 'KRACH!', '#ffc23d', 44);
+        Particles.spawnWord(o.x, o.y - 50, 'CRASH!', '#ffc23d', 44);
         Particles.spawnExplosion(o.x, o.y, 60);
         Particles.spawn(o.x, o.y, '#f2c75c', 40);
       }
@@ -575,6 +582,11 @@ const Enemies = (() => {
           });
         }
         Particles.spawn(o.x, o.y, '#d9b08a', 18);
+      }
+      if (o.role === 'freighter') {
+        for (let k = 0; k < 3; k++) crystals.push({ x: o.x + (Math.random() - 0.5) * 50, y: o.y + (Math.random() - 0.5) * 50, vy: (Math.random() - 0.5) * 3, vx: (Math.random() - 0.5) * 3, bobPhase: Math.random() * 6, value: 1, size: 10 });
+        if (Math.random() < 0.34) spawnPickupItem(0, 0, o.x, o.y);
+        Particles.spawnExplosion(o.x, o.y, 80);
       }
       if (o.role === 'cargo') {
         // Garantovaný power-up na místě sestřelu
@@ -992,7 +1004,7 @@ const Enemies = (() => {
     if (GFX.on) { _drawOverlays(ctx); return; }
 
     list.forEach(o => {
-      if (o.role === 'cargo')     _drawCargo(ctx, o);
+      if (o.role === 'cargo' || o.role === 'freighter') _drawCargo(ctx, o);
       else if (o.role === 'fuel') _drawFuel(ctx, o);
       else if (o.tier === 1 && !o.minion) _drawAsteroid(ctx, o);
       else                        _drawEnemyShip(ctx, o);
@@ -1244,7 +1256,7 @@ const Enemies = (() => {
     get bullets() { return enemyBullets; },
     shift, edge, endRound, collectGems, collectChests, spawnElite,
     clear, spawnObstacle, spawnMinion, spawnPickupItem, triggerEMP,
-    spawnCrystalRock, spawnCargoDrone, spawnFuelTank,
+    spawnCrystalRock, spawnCargoDrone, spawnFuelTank, spawnFreighter,
     update, checkPlayerCollision, checkPickupCollision, checkCrystalCollision,
     checkEnemyBulletCollision, checkBomberExplosion,
     spawnBossCrystals, draw, nearest,

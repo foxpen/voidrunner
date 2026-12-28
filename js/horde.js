@@ -14,7 +14,7 @@ const Horde = (() => {
     done = true; phase = 'warn'; t = C.WARN;
     dirs = r >= C.TWO_SIDES ? [a, a + Math.PI * (0.8 + Math.random() * 0.4)] : [a];
     total = left = Math.round(Math.min(C.MAX, C.COUNT + r * C.PER_ROUND) * room);
-    UI.showNotify('⚠ BLÍŽÍ SE HORDA', '#f0953c');
+    UI.showNotify('⚠ HORDE INCOMING', '#f0953c');
     Audio.sfx('horde');
   }
 
@@ -36,7 +36,7 @@ const Horde = (() => {
     } else if (t <= 0) {
       phase = '';
       crystalsThisRun += C.CRYSTALS;
-      UI.showNotify(`HORDA ODRAŽENA: +${C.CRYSTALS} KRYSTALŮ`, '#7fcf9a');
+      UI.showNotify(`HORDE REPELLED: +${C.CRYSTALS} CRYSTALS`, '#7fcf9a');
       Audio.sfx('round');
     }
     return phase === 'calm' || (!!phase && Math.random() < 0.4);   // za hordou se trousí i běžní nepřátelé, klid je až po ní

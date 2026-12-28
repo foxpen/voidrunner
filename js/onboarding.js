@@ -8,24 +8,24 @@ const Onboarding = (() => {
   const SHIPS = [
     {
       id: 'scout',
-      name: 'PRŮZKUMNÍK',
-      desc: 'Rychlá a obratná.\nSkvělá na uhýbání.',
+      name: 'SCOUT',
+      desc: 'Fast and nimble.\nGreat for dodging.',
       color: '#5cd6c0',
       stats: { speed: 0.9, armor: 0.3, firepower: 0.5 },
       shape: 'scout',
     },
     {
       id: 'fighter',
-      name: 'BOJOVNÍK',
-      desc: 'Vyvážená loď.\nPro zkušené piloty.',
+      name: 'FIGHTER',
+      desc: 'A balanced ship.\nSuits every pilot.',
       color: '#4aaee6',
       stats: { speed: 0.6, armor: 0.6, firepower: 0.8 },
       shape: 'fighter',
     },
     {
       id: 'tank',
-      name: 'PEVNOST',
-      desc: 'Pomalá, ale odolná.\nVydrží víc zásahů.',
+      name: 'FORTRESS',
+      desc: 'Slow but tough.\nTakes more hits.',
       color: '#7fdcae',
       stats: { speed: 0.35, armor: 0.95, firepower: 0.6 },
       shape: 'tank',
@@ -35,23 +35,23 @@ const Onboarding = (() => {
   const MODES = [
     {
       id: 'story',
-      name: 'PŘÍBĚH',
+      name: 'STORY',
       icon: '🌌',
-      desc: '10 kol s rostoucí\nobtížností.\nFinální boss fight.',
+      desc: '10 rounds of rising\ndifficulty.\nA final boss fight.',
       color: '#5cd6c0',
     },
     {
       id: 'endless',
       name: 'ENDLESS',
       icon: '♾️',
-      desc: 'Nekonečná prázdnota.\nPřežij co nejdéle.\nŽádná milost.',
+      desc: 'An endless void.\nSurvive as long as you can.\nNo mercy.',
       color: '#f0953c',
     },
     {
       id: 'hardcore',
       name: 'HARDCORE',
       icon: '💀',
-      desc: 'Jeden život.\nŽádné chyby.\nJen pro odvážné.',
+      desc: 'One life.\nNo mistakes.\nOnly for the brave.',
       color: '#e2604c',
     },
   ];
@@ -90,7 +90,7 @@ const Onboarding = (() => {
     const back = _el('ob-btn-back');
     if (back) {
       back.classList.add('ob-back-visible');
-      back.textContent = id === 'name' ? '← MENU' : '← ZPĚT';
+      back.textContent = id === 'name' ? '← MENU' : '← BACK';
     }
   }
 
@@ -358,7 +358,7 @@ const Onboarding = (() => {
     ctx.font = `500 ${narrow ? 14 : 17}px ${Utils.WORD}`; ctx.fillStyle = I.cream;
     ship.desc.split('\n').forEach((l, i) => ctx.fillText(l, px + 18, py + 60 + i * 21));
     const bx = px + pw * (narrow ? 0.5 : 0.46), bw = pw - (bx - px) - 22, lab = narrow ? 66 : 84;
-    [['Rychlost', 'speed'], ['Pancíř', 'armor'], ['Palba', 'firepower']].forEach(([name, key], i) => {
+    [['Speed', 'speed'], ['Armor', 'armor'], ['Palba', 'firepower']].forEach(([name, key], i) => {
       const y = py + 34 + i * 28;
       ctx.font = `600 ${narrow ? 14 : 16}px ${Utils.WORD}`; ctx.fillStyle = I.cream; ctx.fillText(name, bx, y);
       for (let k = 0; k < 8; k++) {

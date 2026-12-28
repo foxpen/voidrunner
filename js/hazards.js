@@ -6,13 +6,13 @@ const Hazards = (() => {
   let spawnTimer = 0;
 
   const PLANET_CONFIGS = [
-    { color: '#4466ff', atmo: '#2233aa', rings: false, name: 'modrá' },
-    { color: '#ff6633', atmo: '#cc3311', rings: false, name: 'červená' },
-    { color: '#44cc88', atmo: '#226644', rings: false, name: 'zelená' },
+    { color: '#4466ff', atmo: '#2233aa', rings: false, name: 'blue' },
+    { color: '#ff6633', atmo: '#cc3311', rings: false, name: 'red' },
+    { color: '#44cc88', atmo: '#226644', rings: false, name: 'green' },
     { color: '#ffcc44', atmo: '#cc8811', rings: true,  name: 'prstence' },
-    { color: '#d99a5b', atmo: '#8811cc', rings: false, name: 'fialová' },
-    { color: '#aaccff', atmo: '#668899', rings: true,  name: 'ledová' },
-    { color: '#ff4488', atmo: '#cc1155', rings: false, name: 'růžová' },
+    { color: '#d99a5b', atmo: '#8811cc', rings: false, name: 'violet' },
+    { color: '#aaccff', atmo: '#668899', rings: true,  name: 'ice' },
+    { color: '#ff4488', atmo: '#cc1155', rings: false, name: 'pink' },
   ];
 
   function clear() { list = []; spawnTimer = 0; }
@@ -149,6 +149,14 @@ const Hazards = (() => {
     }
   }
 
+  // Velký kámen na úkryt při sluneční bouři: nezraní, jen stíní
+  function dropSafe() { list = list.filter(h => !h.safe); }
+  function addRock(x, y, size) {
+    const verts = Array.from({ length: 9 }, (_, j) => { const a = j / 9 * Math.PI * 2, r = size * (0.8 + Math.random() * 0.2); return { x: Math.cos(a) * r, y: Math.sin(a) * r }; });
+    const h = { type: 'asteroid', safe: true, x, y, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.5) * 0.3, size, verts, rot: Math.random() * 6, rotSpeed: (Math.random() - 0.5) * 0.004, hue: 200, depth: 1 };
+    list.push(h); return h;
+  }
+
   function update(W, H, slowActive) {
     const slowMult = slowActive ? 0.35 : 1;
     list.forEach(h => {
@@ -157,7 +165,7 @@ const Hazards = (() => {
       if (h.rot !== undefined) h.rot += (h.rotSpeed || 0) * slowMult;
       if (h.ringAngle !== undefined) h.ringAngle += 0.002 * slowMult;
     });
-    const m = 420; list = list.filter(h => h.x > -W * 0.1 - m && h.x < W * 1.1 + m && h.y > -H * 0.1 - m && h.y < H * 1.1 + m);
+    const m = 420; list = list.filter(h => h.safe || h.x > -W * 0.1 - m && h.x < W * 1.1 + m && h.y > -H * 0.1 - m && h.y < H * 1.1 + m);
   }
 
   function checkPlayerCollision(activePU) {
@@ -170,7 +178,7 @@ const Hazards = (() => {
 
   function _playerHits(h) {
     const px = Player.x, py = Player.y, pw = Player.w;
-    if (h.type === 'planet') {
+    if (h.type === 'planet' || h.safe) {
       return false; // planety jsou jen dekorace — bez damage
     }
     if (h.type === 'asteroid') {
@@ -378,7 +386,7 @@ const Hazards = (() => {
   }
 
   return {
-    shift, clear, spawnForRound, update, checkPlayerCollision, draw,
+    shift, clear, addRock, dropSafe, spawnForRound, update, checkPlayerCollision, draw,
     get list() { return list; },
   };
 })();

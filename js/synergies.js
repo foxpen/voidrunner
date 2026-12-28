@@ -21,57 +21,57 @@ const Synergies = (() => {
   const DEFS = {
     fire_x2: {
       requires: { fire: 2 },
-      name:  'ŽHAVÉ STŘELY',
-      desc:  'Každý zásah zapálí nepřítele (1.5s hoření)',
+      name:  'HOT ROUNDS',
+      desc:  'Every hit sets the enemy on fire (1.5 s burn)',
       color: '#e8703c', icon: '🔥',
       effect: 'burn',
     },
     electric_x2: {
       requires: { electric: 2 },
-      name:  'ŘETĚZOVÝ VÝBOJ',
-      desc:  'Zásah se přenáší na 2 nejbližší nepřátele (50% dmg)',
+      name:  'CHAIN LIGHTNING',
+      desc:  'Hits jump to the 2 nearest enemies (50% damage)',
       color: '#6db7d8', icon: '⚡',
       effect: 'chain',
     },
     kinetic_x3: {
       requires: { kinetic: 3 },
-      name:  'PRŮRAZ',
-      desc:  'Projektily probíjejí 1 extra nepřítele',
+      name:  'PIERCE',
+      desc:  'Projectiles pierce 1 extra enemy',
       color: '#c4e2c4', icon: '→',
       effect: 'pierce',
     },
     explosive_x2: {
       requires: { explosive: 2 },
-      name:  'VÝBUŠNÁ VLNA',
-      desc:  'Zásah způsobí výbuch v okruhu 50px (50% dmg)',
+      name:  'BLAST WAVE',
+      desc:  'Hits explode in a 50 px radius (50% damage)',
       color: '#f0953c', icon: '💥',
       effect: 'aoe',
     },
     crit_x2: {
       requires: { crit: 2 },
-      name:  'OSTROSTŘELEC',
-      desc:  'Kritický zásah způsobuje ×3 místo ×2',
+      name:  'SHARPSHOOTER',
+      desc:  'Critical hits deal ×3 instead of ×2',
       color: '#e2604c', icon: '💢',
       effect: 'supercrit',
     },
     fire_explosive: {
       requires: { fire: 1, explosive: 1 },
-      name:  'POŽÁRNÍ VLNA',
-      desc:  'Hořící nepřátelé explodují při smrti (AoE 60px)',
+      name:  'FIRESTORM',
+      desc:  'Burning enemies explode when they die (60 px area)',
       color: '#ee8440', icon: '🌋',
       effect: 'burnExplode',
     },
     electric_crit: {
       requires: { electric: 1, crit: 1 },
-      name:  'NABITÝ VÝBOJ',
-      desc:  'Zřetězené střely mají 2× vyšší crit šanci',
+      name:  'CHARGED ARC',
+      desc:  'Chained shots have 2× the crit chance',
       color: '#9cc0cf', icon: '⚡',
       effect: 'thunderCrit',
     },
     armor_x2: {
       requires: { armor: 2 },
-      name:  'REGENERACE',
-      desc:  'Po kole bez zásahu: +1 HP (max 5)',
+      name:  'REGENERATION',
+      desc:  'After a round without a hit: +1 HP (max 5)',
       color: '#6db7d8', icon: '💙',
       effect: 'regen',
     },
@@ -87,7 +87,7 @@ const Synergies = (() => {
         _active.add(id);
         // Notify player — slight delay so upgrade pick animation finishes first
         setTimeout(() => {
-          if (typeof UI !== 'undefined') UI.showNotify(`${def.icon} SYNERGIE: ${def.name}`, def.color);
+          if (typeof UI !== 'undefined') UI.showNotify(`${def.icon} SYNERGY: ${def.name}`, def.color);
           if (typeof Audio !== 'undefined') Audio.sfx('legendary');
         }, 400);
       }

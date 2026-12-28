@@ -169,7 +169,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   function init() {
     cv = document.createElement('canvas'); cv.id = 'lobby'; document.getElementById('game').before(cv);
     gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
-    if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw new Error('chybí WebGL2 s HDR');
+    if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw new Error('WebGL2 with HDR is missing');
     gl.getExtension('OES_texture_float_linear');
     prog = { noise: compile(QUAD, NOISE), main: compile(VS, FS), depth: compile(VS, DEPTH_FS), fx: compile(FX_VS, FX_FS), down: compile(QUAD, DOWN), up: compile(QUAD, UP), out: compile(QUAD, OUT) };
     vao.none = gl.createVertexArray();
@@ -211,11 +211,11 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
     const out = []; let cur = from, i = 0; while (i < pts.length) { let j = pts.length - 1; while (j > i && !clear(cur, pts[j], F)) j--; out.push(pts[j]); cur = pts[j]; i = j + 1; } return out;
   }
   const STATIONS = [
-    { id: 'shop', name: 'Dílna', at: [8.2, 5.75], face: [8.9, 8], label: [9.1, 7.9, 3.55], act: openShop },
-    { id: 'view', name: 'Podívat se ven', at: [-3.3, 7.5], face: [-3.3, 10], label: [-3.3, 9, 2.1], act: () => { looking = true; } },
-    { id: 'ship', name: 'Nastoupit a letět', at: [-1.95, -1.7], face: [-0.3, -1], label: [0, 0.6, 4.1], act: launch },
-    { id: 'pick', name: 'Vybrat loď', at: [-9.3, -3.5], face: [-11, -3.1], label: [-11, -2.9, 2.0], act: () => openPanel('pick') },
-    { id: 'trophy', name: 'Trofeje', at: [-9.2, 2.45], face: [-10.9, 2.45], label: [-10.9, 2.45, 3.1], act: () => openPanel('trophy') },
+    { id: 'shop', name: 'Workshop', at: [8.2, 5.75], face: [8.9, 8], label: [9.1, 7.9, 3.55], act: openShop },
+    { id: 'view', name: 'Look outside', at: [-3.3, 7.5], face: [-3.3, 10], label: [-3.3, 9, 2.1], act: () => { looking = true; } },
+    { id: 'ship', name: 'Board and launch', at: [-1.95, -1.7], face: [-0.3, -1], label: [0, 0.6, 4.1], act: launch },
+    { id: 'pick', name: 'Choose ship', at: [-9.3, -3.5], face: [-11, -3.1], label: [-11, -2.9, 2.0], act: () => openPanel('pick') },
+    { id: 'trophy', name: 'Trophies', at: [-9.2, 2.45], face: [-10.9, 2.45], label: [-10.9, 2.45, 3.1], act: () => openPanel('trophy') },
   ];
   function walkTo(x, y, st) { goal = st || null; path = route(x, y); const e = path[path.length - 1]; if (e && !st) mark = { x: e[0], y: e[1], t: 1 }; if (!path.length && st) arrive(); }
   function arrive() { const g = goal; goal = null; path = []; if (g) { me.want = atan2(g.face[1] - me.y, g.face[0] - me.x); g.act(); } }
@@ -276,8 +276,8 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   // ── Posádka: mechanik svařuje v dílně, navigátor pracuje u mapy. Když přijdeš, podívají se na tebe. ──
   const person = (kit, x, y, a, o) => ({ kit, x, y, a, vx: 0, vy: 0, phase: 0.2, run: 0, lean: 0, bank: 0, head: 0, nod: 0, breath: x, look: 0, ...o });
   const crew = [
-    person('mech_', 9.75, 6.1, 2.6, { arms: s => { const k = weld ? 0.015 : 0.05; return [0.5 + sin(now * (weld ? 23 : 1.4) + s) * k - (weld ? 0 : 0.22), 0.95 + sin(now * 1.9 + s * 2) * k]; }, say: () => Hangar.affordable ? `Máš ${Hangar.crystals} krystalů. Pojď, něco ti vylepším!` : 'Dones víc krystalů a vylepším ti loď.' }),
-    person('navi_', -9.35, -1.75, PI, { arms: s => [0.62 + 0.1 * sin(now * 1.1 + s * 1.7), 0.75 + 0.16 * sin(now * 2.3 + s * 2.2) * max(0, sin(now * 0.5 + s))], say: () => { const w = wins(); return !w.cruiser ? 'Po 4. kole čeká Nemesis. Pozor na paprsky a miny!' : !w.crystal ? 'Po 7. kole čeká Medúza. Mizí a objeví se jinde!' : !w.guardian ? 'Na konci čeká Leviathan. Když nabíhá, uhni do strany!' : 'Všichni tři bossové jsou dole. Skvělá práce!'; } }),
+    person('mech_', 9.75, 6.1, 2.6, { arms: s => { const k = weld ? 0.015 : 0.05; return [0.5 + sin(now * (weld ? 23 : 1.4) + s) * k - (weld ? 0 : 0.22), 0.95 + sin(now * 1.9 + s * 2) * k]; }, say: () => Hangar.affordable ? `You have ${Hangar.crystals} crystals. Come on, let me upgrade something!` : 'Bring me more crystals and I’ll upgrade your ship.' }),
+    person('navi_', -9.35, -1.75, PI, { arms: s => [0.62 + 0.1 * sin(now * 1.1 + s * 1.7), 0.75 + 0.16 * sin(now * 2.3 + s * 2.2) * max(0, sin(now * 0.5 + s))], say: () => { const w = wins(); return !w.cruiser ? 'Nemesis waits after round 4. Watch out for beams and mines!' : !w.crystal ? 'Medusa waits after round 7. She vanishes and reappears elsewhere!' : !w.guardian ? 'Leviathan waits at the end. When it charges, dodge sideways!' : 'All three bosses are down. Great work!'; } }),
   ];
   function people() {
     return crew.flatMap(c => {
@@ -376,7 +376,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
 
   // ── Obsluha: popisky stanic, klikání, vstup a odchod ────────────────────────
   function buildUI() {
-    ui = document.createElement('div'); ui.id = 'lobby-ui'; ui.innerHTML = '<button class="lb-back">← MENU</button><div class="lb-help">Klikni, kam má pilot jít, nebo použij WASD</div><div class="lb-panel" role="dialog"></div>' + crew.map(() => '<div class="lb-say"></div>').join(''); document.body.appendChild(ui);
+    ui = document.createElement('div'); ui.id = 'lobby-ui'; ui.innerHTML = '<button class="lb-back">← MENU</button><div class="lb-help">Click where the pilot should go, or use WASD</div><div class="lb-panel" role="dialog"></div>' + crew.map(() => '<div class="lb-say"></div>').join(''); document.body.appendChild(ui);
     ui.querySelector('.lb-back').addEventListener('click', () => { if (looking) looking = false; else if (panel) closePanel(); else close(); });
     STATIONS.forEach(s => { s.el = document.createElement('button'); s.el.className = 'lb-st'; s.el.innerHTML = `<b>${s.name}</b>`; s.el.addEventListener('click', e => { e.stopPropagation(); s.el.blur(); if (!Hangar.showing && !leaving) walkTo(s.at[0], s.at[1], s); }); ui.appendChild(s.el); });
     let down = null; addEventListener('pointerdown', e => { if (showing) down = [e.clientX, e.clientY, performance.now()]; });
@@ -387,7 +387,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   function useNear() { const s = STATIONS.slice().sort((a, b) => hypot(a.at[0] - me.x, a.at[1] - me.y) - hypot(b.at[0] - me.x, b.at[1] - me.y))[0]; if (hypot(s.at[0] - me.x, s.at[1] - me.y) < 2.6) walkTo(s.at[0], s.at[1], s); }
   // Gamepad: A použije nejbližší místo, Start vrací zpět
   function padInput(p) { if (!showing || leaving) return; if (looking) { if (p.a || p.start) looking = false; } else if (panel) { if (p.left) panelKey(-1); if (p.right) panelKey(1); if (p.a || p.start) closePanel(); p.left = p.right = false; } else if (p.a) useNear(); else if (p.start) close(); p.a = p.start = false; }
-  function layoutUI() { const put = []; ui.classList.toggle('busy', Hangar.showing || !!leaving); const away = looking || !!panel; if (ui.look !== away) { ui.look = away; ui.classList.toggle('look', away); ui.querySelector('.lb-back').textContent = away ? '← ZPĚT DO HANGÁRU' : '← MENU'; } STATIONS.forEach(s => { const p = project(s.label), d = hypot(s.at[0] - me.x, s.at[1] - me.y); s.el.classList.toggle('near', d < 2.6); put.push({ el: s.el, w: s.el.offsetWidth / 2, h: 25, x: p[0], y: p[1] }); });
+  function layoutUI() { const put = []; ui.classList.toggle('busy', Hangar.showing || !!leaving); const away = looking || !!panel; if (ui.look !== away) { ui.look = away; ui.classList.toggle('look', away); ui.querySelector('.lb-back').textContent = away ? '← BACK TO HANGAR' : '← MENU'; } STATIONS.forEach(s => { const p = project(s.label), d = hypot(s.at[0] - me.x, s.at[1] - me.y); s.el.classList.toggle('near', d < 2.6); put.push({ el: s.el, w: s.el.offsetWidth / 2, h: 25, x: p[0], y: p[1] }); });
     ui.querySelectorAll('.lb-say').forEach((el, i) => { const c = crew[i], on = !!c.near && !away; if (on !== el.classList.contains('on')) { if (on) el.textContent = c.say(); el.classList.toggle('on', on); } if (on) { const p = project([c.x, c.y, 2.15]); put.push({ el, w: el.offsetWidth / 2, h: el.offsetHeight / 2, x: p[0], y: p[1] }); } });
     // Popisky se drží na obrazovce a nepřekrývají se
     put.forEach(p => { p.x = clamp(p.x, p.w + 8, W - p.w - 8); p.y = clamp(p.y, 84, H - 70); }); put.sort((a, b) => a.y - b.y).forEach((p, i) => { for (let j = 0; j < i; j++) { const o = put[j]; if (abs(o.x - p.x) < o.w + p.w + 6 && abs(o.y - p.y) < o.h + p.h) p.y = o.y + o.h + p.h; } p.el.style.transform = `translate(-50%,-50%) translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`; }); }
@@ -400,14 +400,14 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   // ── Výběr lodi a trofeje ────────────────────────────────────────────────────
   // Čísla odpovídají tomu, co loď opravdu umí (player.js)
   const SHIPS = [
-    { id: 'scout', name: 'Průzkumník', text: 'Nejrychlejší, hodí se na uhýbání.', speed: 1.35, lives: 4, dash: 3 },
-    { id: 'fighter', name: 'Bojovník', text: 'Vyvážená loď, sedne každému.', speed: 1, lives: 4, dash: 2 },
-    { id: 'tank', name: 'Pevnost', text: 'Pomalá, ale vydrží o dva zásahy víc.', speed: 0.75, lives: 6, dash: 1 },
+    { id: 'scout', name: 'Scout', text: 'The fastest one, great for dodging.', speed: 1.35, lives: 4, dash: 3 },
+    { id: 'fighter', name: 'Fighter', text: 'A balanced ship that suits everyone.', speed: 1, lives: 4, dash: 2 },
+    { id: 'tank', name: 'Fortress', text: 'Slow, but survives two more hits.', speed: 0.75, lives: 6, dash: 1 },
   ];
   const BOSSES = [
-    { id: 'cruiser', name: 'Nemesis, živá loď', where: 'Čeká po 4. kole' },
-    { id: 'crystal', name: 'Medúza z prázdnoty', where: 'Čeká po 7. kole' },
-    { id: 'guardian', name: 'Leviathan horizontu', where: 'Čeká na konci příběhu' },
+    { id: 'cruiser', name: 'Nemesis, the Living Ship', where: 'Waits after round 4' },
+    { id: 'crystal', name: 'Medusa of the Void', where: 'Waits after round 7' },
+    { id: 'guardian', name: 'Leviathan of the Horizon', where: 'Waits at the end of the story' },
   ];
   // Dřív se výhry neukládaly; kdo se dostal aspoň do 6. kola, první boss mu padnout musel
   function wins() { const w = Utils.loadJSON('vr_bosses', {}); if (!w.cruiser && Utils.loadJSON('vr_scores', []).some(s => s.round >= 6)) w.cruiser = 1; return w; }
@@ -429,17 +429,17 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   function closePanel() { panel = ''; ui.querySelector('.lb-panel').className = 'lb-panel'; if (document.activeElement) document.activeElement.blur(); }
   function drawPanel() {
     const el = ui.querySelector('.lb-panel'), w = wins(); el.className = 'lb-panel on ' + panel;
-    el.innerHTML = panel === 'pick' ? '<h2>Vybrat loď</h2><div class="lb-cards">' + SHIPS.map(s => `<button data-ship="${s.id}" class="lb-card${s.id === shipId ? ' sel' : ''}" aria-pressed="${s.id === shipId}"><b>${s.name}</b><span>${s.text}</span><i>Rychlost<u><s style="width:${Math.round(s.speed / 1.35 * 100)}%"></s></u></i><i>Životy<em>${'♥'.repeat(s.lives)}</em></i><i>Dash<em>${s.dash}×</em></i></button>`).join('') + '</div><button class="lb-ok">Hotovo</button>'
-      : '<h2>Trofeje</h2><div class="lb-cards">' + BOSSES.map(b => `<div class="lb-card${w[b.id] ? ' won' : ''}"><b>${w[b.id] ? b.name : 'Neznámý boss'}</b><span>${w[b.id] ? `Poraženo ${w[b.id]}×` : b.where}</span></div>`).join('') + '</div><button class="lb-ok">Hotovo</button>';
+    el.innerHTML = panel === 'pick' ? '<h2>Choose ship</h2><div class="lb-cards">' + SHIPS.map(s => `<button data-ship="${s.id}" class="lb-card${s.id === shipId ? ' sel' : ''}" aria-pressed="${s.id === shipId}"><b>${s.name}</b><span>${s.text}</span><i>Speed<u><s style="width:${Math.round(s.speed / 1.35 * 100)}%"></s></u></i><i>Lives<em>${'♥'.repeat(s.lives)}</em></i><i>Dash<em>${s.dash}×</em></i></button>`).join('') + '</div><button class="lb-ok">Done</button>'
+      : '<h2>Trophies</h2><div class="lb-cards">' + BOSSES.map(b => `<div class="lb-card${w[b.id] ? ' won' : ''}"><b>${w[b.id] ? b.name : 'Unknown boss'}</b><span>${w[b.id] ? `Defeated ${w[b.id]}×` : b.where}</span></div>`).join('') + '</div><button class="lb-ok">Done</button>';
     el.querySelectorAll('[data-ship]').forEach(c => c.addEventListener('click', () => pickShip(c.dataset.ship))); el.querySelector('.lb-ok').addEventListener('click', closePanel);
   }
   function panelKey(dir) { if (panel === 'pick' && dir) { const i = SHIPS.findIndex(s => s.id === shipId); pickShip(SHIPS[(i + dir + SHIPS.length) % SHIPS.length].id); } }
 
   function show(cb) {
     if (!GFX.on || failed) return Hangar.show(cb);
-    try { if (!ready) { init(); buildUI(); } } catch (e) { console.error('Hangár ve 3D nejde spustit:', e); failed = true; if (cv) cv.remove(); return Hangar.show(cb); }
+    try { if (!ready) { init(); buildUI(); } } catch (e) { console.error('The 3D hangar cannot start:', e); failed = true; if (cv) cv.remove(); return Hangar.show(cb); }
     setShip(Utils.loadJSON('vr_player', {}).ship || 'fighter'); shipDrop = 1; loadTrophies(); panel = ''; focusK = 0; ui.querySelector('.lb-panel').className = 'lb-panel';
-    onClose = cb || null; showing = true; leaving = 0; looking = false; lookK = 0; fade = 1; winT = 0; last = performance.now(); path = []; goal = null; me.vx = me.vy = 0; cv.style.display = 'block'; ui.classList.add('on'); ui.querySelector('.lb-help').textContent = Input.touchSeen || matchMedia('(pointer: coarse)').matches || innerWidth < 600 ? 'Ťukni, kam má pilot jít, nebo táhni prstem' : 'Klikni, kam má pilot jít, nebo použij WASD'; UI.setCovered('lobby', true);
+    onClose = cb || null; showing = true; leaving = 0; looking = false; lookK = 0; fade = 1; winT = 0; last = performance.now(); path = []; goal = null; me.vx = me.vy = 0; cv.style.display = 'block'; ui.classList.add('on'); ui.querySelector('.lb-help').textContent = Input.touchSeen || matchMedia('(pointer: coarse)').matches || innerWidth < 600 ? 'Tap where the pilot should go, or drag your finger' : 'Click where the pilot should go, or use WASD'; UI.setCovered('lobby', true);
   }
   // Jeden snímek; volá ho draw() ve hře místo vesmíru
   function frame() {

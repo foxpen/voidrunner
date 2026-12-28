@@ -1,6 +1,10 @@
 {
   "name": "void-runner",
   "version": "1.0.0",
+  "description": "A cinematic roguelike space shooter in the browser",
+  "homepage": "https://voidrunner1.netlify.app/",
+  "license": "UNLICENSED",
+  "private": true,
   "scripts": {
     "start": "node server.js",
     "build": "node build.js",

@@ -7,7 +7,7 @@ const Upgrades = (() => {
   let onPick  = null;
   let animIn  = 0;
   let hovered = -1;
-  let title   = 'VYBER VYLEPŠENÍ';
+  let title   = 'CHOOSE AN UPGRADE';
   let picked  = false;   // true after user picks a card (prevents double-click)
 
   const CARD_COUNT = 3;
@@ -61,22 +61,22 @@ const Upgrades = (() => {
 
   // Řádek pod názvem: co karta je a jestli vede k evoluci
   function _kindLabel(card) {
-    if (card.type === 'evolution') return { text: 'EVOLUCE ZBRANĚ', color: '#f2c75c' };
+    if (card.type === 'evolution') return { text: 'WEAPON EVOLUTION', color: '#f2c75c' };
     if (card.type === 'weapon') {
       const evo = CFG.EVOLUTIONS[card.weaponId];
       if (card.isLevel && evo) {
         const need = CFG.UPGRADE_CARDS.find(c => c.stat === evo.needs);
         const has  = ownedStats.has(evo.needs);
-        return { text: `EVOLUCE: LVL 3 + ${need.name}${has ? ' ✓' : ''}`, color: '#f2c75c' };
+        return { text: `EVOLUTION: LVL 3 + ${need.name}${has ? ' ✓' : ''}`, color: '#f2c75c' };
       }
-      return { text: `NOVÁ ZBRAŇ ${Weapons.equipped.length + 1}/${CFG.MAX_WEAPONS}`, color: '#ea8f6c' };
+      return { text: `NEW WEAPON ${Weapons.equipped.length + 1}/${CFG.MAX_WEAPONS}`, color: '#ea8f6c' };
     }
-    if (card.type === 'active')   return { text: 'AKTIVNÍ VĚC', color: '#f0c24a' };
-    if (card.type === 'ultimate') return { text: 'ULTIMÁTKA', color: '#f2c75c' };
+    if (card.type === 'active')   return { text: 'ACTIVE ITEM', color: '#f0c24a' };
+    if (card.type === 'ultimate') return { text: 'ULTIMATE', color: '#f2c75c' };
     const id = Object.keys(CFG.EVOLUTIONS).find(k =>
       CFG.EVOLUTIONS[k].needs === card.stat && Weapons.equipped.includes(k) && !Weapons.isEvolved(k));
-    if (id && !ownedStats.has(card.stat)) return { text: `EVOLUCE: ${CFG.WEAPONS[id].name}`, color: '#f2c75c' };
-    return { text: 'PASIVNÍ VĚC', color: '#8fb9c4' };
+    if (id && !ownedStats.has(card.stat)) return { text: `EVOLUTION: ${CFG.WEAPONS[id].name}`, color: '#f2c75c' };
+    return { text: 'PASSIVE ITEM', color: '#8fb9c4' };
   }
 
   // ── Pool building ───────────────────────────────────────────────────────────
@@ -95,8 +95,8 @@ const Upgrades = (() => {
             ...c,
             id:     `${c.id}_lv${next}`,
             name:   `${c.name} ·\u00A0LVL\u00A0${next}`,
-            desc:   next === 2 ? '+2 poškození'
-                  : (c.weaponId === 'orbit' ? '+2 orbit kuličky' : '−35 % čas mezi výstřely'),
+            desc:   next === 2 ? '+2 damage'
+                  : (c.weaponId === 'orbit' ? '+2 orbiting orbs' : '−35% time between shots'),
             rarity: next === 3 ? 'legendary' : 'rare',
             weight: 3,
             category: 'safe',
@@ -181,7 +181,7 @@ const Upgrades = (() => {
     picked  = false;
     hovered = -1;
     onPick  = callback;
-    title   = customTitle || 'VYBER VYLEPŠENÍ';
+    title   = customTitle || 'CHOOSE AN UPGRADE';
 
     const round = (typeof Rounds !== 'undefined') ? Rounds.current : 1;
     let pool = _buildPool(round);
@@ -307,13 +307,13 @@ const Upgrades = (() => {
 
   // Vzácnost = jeden tlumený akcent: štítek, druhá tisková vrstva a barva ikony
   const RARITY = {
-    common:    { label: 'BĚŽNÁ',      accent: '#21687b', text: '#efe6d6', icon: '#5d9fb0' },
-    rare:      { label: 'VZÁCNÁ',     accent: '#f0953c', text: '#14171a', icon: '#f0953c' },
-    legendary: { label: 'LEGENDÁRNÍ', accent: '#efe6d6', text: '#14171a', icon: '#f2c75c' },
+    common:    { label: 'COMMON',      accent: '#21687b', text: '#efe6d6', icon: '#5d9fb0' },
+    rare:      { label: 'RARE',     accent: '#f0953c', text: '#14171a', icon: '#f0953c' },
+    legendary: { label: 'LEGENDARY', accent: '#efe6d6', text: '#14171a', icon: '#f2c75c' },
   };
   const TAG_NAMES = {
-    kinetic: 'KINETIKA', fire: 'OHEŇ', electric: 'ELEKTŘINA', explosive: 'VÝBUCH',
-    crit: 'KRITIKA', armor: 'PANCÍŘ', tech: 'TECHNIKA', void: 'PRÁZDNOTA',
+    kinetic: 'KINETIC', fire: 'FIRE', electric: 'ELECTRIC', explosive: 'EXPLOSIVE',
+    crit: 'CRITICAL', armor: 'ARMOR', tech: 'TECH', void: 'VOID',
   };
 
   function draw(ctx, W, H, frameCount) {
@@ -336,7 +336,7 @@ const Upgrades = (() => {
     ctx.fillText(title, W / 2, top - (low ? 36 : 50));
     ctx.font = `500 ${low ? 14 : 17}px ${Utils.WORD}`;
     ctx.fillStyle = Utils.INK.dim;
-    ctx.fillText(vertical || Input.touchSeen ? 'Ťukni na kartu' : 'Klikni na kartu, nebo stiskni 1, 2 či 3', W / 2, top - (low ? 16 : 24));
+    ctx.fillText(vertical || Input.touchSeen ? 'Tap a card' : 'Click a card, or press 1, 2 or 3', W / 2, top - (low ? 16 : 24));
 
     cards.forEach((card, i) => {
       const { x, y, cardW, cardH } = _cardPos(i, W, H);

@@ -14,14 +14,14 @@ const Abilities = (() => {
       const a = CFG.ACTIVES[k];
       return { id: `act_${k}_${lv + 1}`, type: 'active', active: k, rarity: 'rare', category: 'synergy', weight: 4, tags: ['tech'],
         icon: a.icon, color: a.color, name: id ? `${a.name} ·\u00A0LVL\u00A0${lv + 1}` : a.name,
-        desc: id ? `Nabije se za ${a.cd[lv] / 60} s místo ${a.cd[lv - 1] / 60} s` : a.desc };
+        desc: id ? `Recharges in ${a.cd[lv] / 60} s instead of ${a.cd[lv - 1] / 60} s` : a.desc };
     });
   }
 
   function apply(card) {
     if (id === card.active) lv = Math.min(3, lv + 1); else { id = card.active; lv = 1; }
     cd = 0;
-    if (lv === 1) UI.showNotify(`${CFG.ACTIVES[id].name}: ${Input.touchSeen ? 'TLAČÍTKO VPRAVO' : Input.gpConnected ? 'TLAČÍTKO X' : 'KLÁVESA E'}`, CFG.ACTIVES[id].color);
+    if (lv === 1) UI.showNotify(`${CFG.ACTIVES[id].name}: ${Input.touchSeen ? 'RIGHT BUTTON' : Input.gpConnected ? 'X BUTTON' : 'E KEY'}`, CFG.ACTIVES[id].color);
   }
 
   function use() {
@@ -29,7 +29,7 @@ const Abilities = (() => {
     cd = cdMax = CFG.ACTIVES[id].cd[lv - 1];
     if (id === 'shield') { activePU.shield = Math.max(activePU.shield, 180); Audio.sfx('pickup'); }
     if (id === 'slow')   { activePU.slow = Math.max(activePU.slow, 180); Audio.sfx('charge'); }
-    if (id === 'push')   { wave = { x: Player.x, y: Player.y, r: 20 }; Audio.sfx('emp'); }
+    if (id === 'push')   { wave = { x: Player.x, y: Player.y, r: 20 }; if (Flight.on) Flight.push(); Audio.sfx('emp'); }
     return true;
   }
 
@@ -85,7 +85,7 @@ const Abilities = (() => {
     box.classList.toggle('on', on);
     bDash.querySelector('b').textContent = Player.dashN; bDash.classList.toggle('off', Player.dashN < 1);
     bAct.hidden = !id; bAct.classList.toggle('off', cd > 0);
-    bAct.textContent = cd > 0 ? Math.ceil(cd / 60) + ' s' : { shield: 'ŠTÍT', push: 'VLNA', slow: 'ČAS' }[id] || '';
+    bAct.textContent = cd > 0 ? Math.ceil(cd / 60) + ' s' : { shield: 'SHIELD', push: 'WAVE', slow: 'TIME' }[id] || '';
   }
 
   function shift(dx, dy) { if (wave) { wave.x -= dx; wave.y -= dy; } }

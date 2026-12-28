@@ -211,7 +211,7 @@ const Audio = (() => {
   // play(c): co zahrát v jednom kroku (šestnáctině); c.n = tón, c.h = šum, c.d = buben
   const TRACKS = {
     organ: {
-      name: 'VARHANY', desc: 'Pomalé, velké a filmové', bpm: [80, 92], bars: 4, gain: 1, chords: CHORDS,
+      name: 'ORGAN', desc: 'Slow, vast and cinematic', bpm: [80, 92], bars: 4, gain: 1, chords: CHORDS,
       drone: [[55, 'sine', 1], [82.41, 'triangle', 0.16], [110, 'triangle', 0.1]],
       pad: { wave: 'organ', vol: 1, sub: 0.12, att: 1.1 },
       layers: {
@@ -221,7 +221,7 @@ const Audio = (() => {
       play: _playOrgan,
     },
     night: {
-      name: 'NOČNÍ LET', desc: 'Svižné syntezátory s melodií', bpm: [104, 120], bars: 2, gain: 1.35,
+      name: 'NIGHT FLIGHT', desc: 'Upbeat synths with a melody', bpm: [104, 120], bars: 2, gain: 1.35,
       chords: _ch([[40, 59, 64, 67], [36, 60, 64, 67], [43, 59, 62, 67], [38, 57, 62, 66], [40, 59, 64, 67], [36, 60, 64, 67], [45, 57, 60, 64], [47, 59, 63, 66]]),
       drone: [[82.41, 'sine', 0.35]],
       pad: { wave: 'sawtooth', vol: 0.75, sub: 0, att: 0.25, lp: 1200 },
@@ -232,7 +232,7 @@ const Audio = (() => {
       play: _playNight,
     },
     hunt: {
-      name: 'LOV', desc: 'Smyčce, velké bubny a napětí', bpm: [98, 128], bars: 2, gain: 1.1,
+      name: 'THE HUNT', desc: 'Strings, big drums and tension', bpm: [98, 128], bars: 2, gain: 1.1,
       chords: _ch([[38, 57, 62, 65], [38, 57, 62, 65], [34, 58, 62, 65], [34, 58, 62, 65], [43, 58, 62, 67], [43, 58, 62, 67], [45, 57, 61, 64], [45, 55, 61, 64]]),
       drone: [[73.42, 'sine', 0.6], [36.71, 'triangle', 0.5]],
       pad: { wave: 'sawtooth', vol: 0.45, sub: 0, att: 0.7, lp: 800 },
@@ -243,7 +243,7 @@ const Audio = (() => {
       play: _playHunt,
     },
     deep: {
-      name: 'HLUBINA', desc: 'Klidná a snová, bez velkých bubnů', bpm: [66, 78], bars: 4, gain: 1,
+      name: 'THE DEEP', desc: 'Calm and dreamy, no big drums', bpm: [66, 78], bars: 4, gain: 1,
       chords: _ch([[41, 60, 64, 69], [40, 59, 62, 67], [38, 60, 65, 69], [36, 59, 64, 67]]),
       drone: [[65.41, 'sine', 0.45], [130.81, 'sine', 0.12]],
       pad: { wave: 'triangle', vol: 1.25, sub: 0.1, att: 2.6, lp: 1500 },
@@ -254,7 +254,7 @@ const Audio = (() => {
       play: _playDeep,
     },
     forge: {
-      name: 'STROJOVNA', desc: 'Tvrdé, rychlé a mechanické', bpm: [132, 148], bars: 2, gain: 1.3,
+      name: 'ENGINE ROOM', desc: 'Hard, fast and mechanical', bpm: [132, 148], bars: 2, gain: 1.3,
       chords: _ch([[31, 55, 58, 62], [31, 55, 58, 62], [39, 55, 58, 63], [41, 57, 60, 65]]),
       drone: [[49, 'sine', 0.5]],
       pad: { wave: 'sawtooth', vol: 0.16, sub: 0, att: 0.4, lp: 520 },
@@ -659,6 +659,7 @@ const Audio = (() => {
     legendary:  { fn: _sfxLegendary,  gap: 0.05,  max: 2, pri: 2 },
     dash:       { fn: _sfxDash,       gap: 0.05,  max: 3, pri: 2 },
     blink:      { fn: _sfxBlink,      gap: 0.08,  max: 2, pri: 2 },
+    jump:       { fn: _sfxJump,       gap: 0.5,   max: 1, pri: 3 },
     horde:      { fn: _sfxHorde,      gap: 0.5,   max: 1, pri: 3 },
     charge:     { fn: _sfxCharge,     gap: 0.15,  max: 2, pri: 3 },
     beam:       { fn: _sfxBeam,       gap: 0.1,   max: 2, pri: 3 },
@@ -978,6 +979,17 @@ const Audio = (() => {
     _tone(v, 'sine', 60, 38, t, 1.4, 0.35, 0.03);
   }
 
+  // Hyperskok: 1,3 s stoupá nabíjení, v bílém záblesku se utne a přijde rána
+  function _sfxJump(v, t) {
+    _verb(v, 0.5); _duckMusic(0.3, 4);
+    const T = t + 1.35, n = ctx.createBufferSource(); n.buffer = noise.white; n.loop = true;
+    _swell(v, n, t + 0.05, 1.22, 1.3, 0.3, { type: 'bandpass', f0: 260, f1: 4600, q: 1.1 });
+    [55, 82.41, 110, 165].forEach((f, i) => _tone(v, 'sawtooth', f, f * 3, t, 1.32, [0.16, 0.12, 0.09, 0.05][i], 0.9, { f0: 240, f1: 3400, q: 1 }));
+    _boom(v, T, 0.9, 1);
+    _tone(v, 'sine', 120, 26, T, 1.6, 0.55, 0.006);
+    _burst(v, 'white', T, 1.3, 0.2, 0.01, { type: 'bandpass', f0: 4200, f1: 300, q: 0.8 });
+  }
+
   function _sfxDash(v, t) {
     _burst(v, 'white', t, 0.24, 0.2, 0.01, { type: 'bandpass', f0: 2600, f1: 420, q: 1.4 });
     _tone(v, 'sine', 190, 55, t, 0.2, 0.26);
@@ -1030,7 +1042,7 @@ const Audio = (() => {
   return {
     init, resume, suspend, startMusic, stopMusic, setIntensity, setDanger, sfx, duck: voiceDuck,
     setMusic, setSfx, setTrack, nextTrack,
-    get tracks() { return [...TRACK_IDS.map(id => ({ id, name: TRACKS[id].name, desc: TRACKS[id].desc })), { id: 'mix', name: 'STŘÍDAT', desc: 'Po každém bossovi jiná hudba' }]; },
+    get tracks() { return [...TRACK_IDS.map(id => ({ id, name: TRACKS[id].name, desc: TRACKS[id].desc })), { id: 'mix', name: 'SHUFFLE', desc: 'New music after every boss' }]; },
     get choice() { return choice; }, get track() { return track; },
     get playing()       { return !!session; },
     get musicEnabled()  { return musicEnabled; },

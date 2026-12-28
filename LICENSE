@@ -1,0 +1,35 @@
+VOID RUNNER
+Copyright (c) 2026 foxpen. All rights reserved.
+
+This repository is public so that people can find, play and look at the game.
+It is NOT open source.
+
+You may:
+  - play the game at https://voidrunner1.netlify.app/ or from a local copy that
+    you use only for yourself,
+  - view the source code on GitHub,
+  - share links to the game and to this repository,
+  - record, stream and publish videos and screenshots of the game, including
+    monetised ones, as long as you name the game.
+
+Without prior written permission from the copyright holder you may NOT:
+  - copy, modify, merge, publish or distribute the game or any part of it,
+    including its source code, shaders, models, artwork, music, sounds, texts
+    and name,
+  - host the game or a modified version of it anywhere else,
+  - sell the game, or use it or any part of it in another product,
+  - remove or change this notice, or present the game as your own work.
+
+Rights that you have under GitHub's Terms of Service (such as viewing and
+forking the repository on GitHub) or under the law are not affected.
+
+Third-party material keeps its own license and is not covered by this notice.
+This includes the Orbitron and Rajdhani fonts, npm packages, and the folders
+with development tools and skills (.agent, .agents, .claude and
+design-picker-skill).
+
+THE GAME IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM THE GAME OR ITS USE.
+
+For permissions, open an issue at https://github.com/foxpen/voidrunner/issues

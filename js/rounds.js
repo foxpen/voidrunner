@@ -5,7 +5,8 @@ const Rounds = (() => {
   let timer = 0;
   let intermissionTimer = 0;
   let countdownTimer = 0;
-  let phase = 'PLAYING';   // PLAYING | INTERMISSION | UPGRADE | COUNTDOWN | BOSS | BOSS_DEAD | DONE
+  let phase = 'PLAYING';   // PLAYING | INTERMISSION | UPGRADE | COUNTDOWN | BOSS | BOSS_DEAD | JUMP | DONE
+  let jumped = false;
   let frameCount = 0;
 
   const TOTAL = CFG.ROUNDS.TOTAL;
@@ -63,8 +64,8 @@ const Rounds = (() => {
 
   // Nové kolo: krátký odpočet
   function _beginRound() {
-    timer = _roundFrames();
-    countdownTimer = 120; phase = 'COUNTDOWN';   // 2s odpočet — drž tempo
+    timer = Sectors.begin(current) || _roundFrames();
+    countdownTimer = Sectors.kind ? 180 : 120; phase = 'COUNTDOWN';   // 2s odpočet — drž tempo; zvláštní kolo má navíc čas na přečtení úkolu
   }
 
   function _startBoss(W, H, kind) {
@@ -122,17 +123,23 @@ const Rounds = (() => {
 
     if (phase === 'BOSS_DEAD') {
       intermissionTimer--;
-      if (intermissionTimer <= 0) {
-        if (gameMode !== 'endless' && current >= TOTAL) {
-          phase = 'DONE';
-        } else {
+      if (intermissionTimer === INTER - 40) Enemies.endRound();   // kořist doletí k lodi, za skokem už nebude
+      if (intermissionTimer <= 0) { phase = 'JUMP'; jumped = false; Weapons.clearProjectiles(); Flight.jump(gameMode === 'endless' || current < TOTAL); }
+      return;
+    }
+
+    // Hyperskok: v bílém záblesku se vymění místo i číslo kola, po něm přijde karta
+    if (phase === 'JUMP') {
+      const last = gameMode !== 'endless' && current >= TOTAL;
+      if (!jumped && (Flight.swapped || !Flight.on)) { jumped = true; if (!last) current++; Boss.clear(); }
+      if (jumped && !Flight.on) {
+        if (last) phase = 'DONE';
+        else {
           // Boss uprostřed cesty — odměna: karta a dva životy zpět, pak se letí dál
-          current++;
-          Boss.clear();
           if (Player.lives < Player.maxLives) Player.lives = Math.min(Player.maxLives, Player.lives + 2);
           phase = 'UPGRADE';
           const ult = Ultimate.cards().length > 0;   // za bosse si hráč vybere ultimátku
-          Upgrades.showShop(W, H, card => { _applyCard(card); }, _beginRound, ult ? 'VYBER ULTIMÁTKU' : null, { ultimate: ult });
+          Upgrades.showShop(W, H, card => { _applyCard(card); }, _beginRound, ult ? 'CHOOSE YOUR ULTIMATE' : null, { ultimate: ult });
         }
       }
       return;
@@ -150,6 +157,7 @@ const Rounds = (() => {
     }
   }
 
+  function finishRound() { if (phase === 'PLAYING') timer = Math.min(timer, 1); }   // zvláštní kolo splněno dřív
   function _applyCard(card) { applyUpgradeCard(card); }
 
   function shouldSpawnEnemies() {
@@ -185,7 +193,7 @@ const Rounds = (() => {
   function isCountdown() { return phase === 'COUNTDOWN'; }
 
   return {
-    reset, tick, getDifficulty, getSpawnRate, getObstacleCount,
+    reset, tick, finishRound, getDifficulty, getSpawnRate, getObstacleCount,
     shouldSpawnEnemies, isBossRound, isUpgradeScreen, isGameDone, isIntermission, isCountdown,
     progress, timeLeft, getKillGoal, get endless() { return gameMode === 'endless'; },
     get current()        { return current; },
