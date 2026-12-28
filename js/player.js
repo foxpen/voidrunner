@@ -3,6 +3,7 @@
 const Player = (() => {
   const p = CFG.PLAYER;
   let x, y, vx, vy, invincible, trail;
+  let aiming = false;   // míří hráč sám (myš, pravá páčka)?
   let heading = 0;   // kam míří čumák: 0 = nahoru, po směru hodin
 
   // Persistent stats (carried between rounds via upgrades)
@@ -75,7 +76,7 @@ const Player = (() => {
     }
   }
 
-  function update(W, H, moveVec, activePU) {
+  function update(W, H, moveVec, activePU, aim) {
     const speedMult = activePU.speed > 0 ? 1.5 : 1;
     // Target-velocity model: cílová rychlost = vstup × max, k ní se velocity
     // plynule blíží podle RESPONSE. Svižný rozjezd i dojezd, žádné klouzání.
@@ -92,10 +93,13 @@ const Player = (() => {
     y += vy;
 
     // Vesmír nemá okraj: loď letí kam chce, svět se pod ní posouvá (viz _followShip v game.js)
-    if (Math.hypot(moveVec.x, moveVec.y) > 0.2) {
-      let d = Math.atan2(moveVec.y, moveVec.x) + Math.PI / 2 - heading;
+    // Čumák: za myší nebo pravou páčkou, jinak po směru letu
+    aiming = !!aim;
+    const look = aim || (Math.hypot(moveVec.x, moveVec.y) > 0.2 ? moveVec : null);
+    if (look) {
+      let d = Math.atan2(look.y, look.x) + Math.PI / 2 - heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      heading += Utils.clamp(d * 0.24, -0.2, 0.2);
+      heading += aim ? Utils.clamp(d * 0.34, -0.3, 0.3) : Utils.clamp(d * 0.24, -0.2, 0.2);
     }
 
     if (invincible > 0) invincible--;
@@ -365,7 +369,7 @@ const Player = (() => {
   function shift(dx, dy) { x -= dx; y -= dy; trail.forEach(t => { t.x -= dx; t.y -= dy; }); }
 
   return {
-    shift, get heading() { return heading; },
+    shift, get heading() { return heading; }, get aiming() { return aiming; },
     get x() { return x; },
     get y() { return y; },
     get vx() { return vx; },

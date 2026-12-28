@@ -18,7 +18,7 @@
 
   <!-- Ship-select floating labels -->
   <div id="ob-ship-title">VÝBĚR LODI</div>
-  <div id="ob-ship-sub">VYBER SVOU LOĎ</div>
+  <div id="ob-ship-sub">Klikni na loď, volbu můžeš změnit</div>
   <button id="ob-btn-fly">LETĚT →</button>
 
   <!-- NAME SCREEN -->
@@ -104,6 +104,7 @@
 
   <!-- Audio settings -->
   <div id="audio-settings">
+    <button id="btn-pause" title="Pauza" onclick="this.blur(); if (_canPause()) setPaused(true)">⏸</button>
     <button id="btn-music" title="Hudba" onclick="toggleMusic()">🎵</button>
     <button id="btn-sfx"   title="Zvuky" onclick="toggleSfx()">🔊</button>
   </div>
@@ -208,6 +209,7 @@
         <div class="m-divider"></div>
         <div class="m-controls">
           <div><span class="m-ctrl-key">ŠIPKY / WASD</span><span class="m-ctrl-sep"> — </span>POHYB</div>
+          <div><span class="m-ctrl-key">MYŠ</span><span class="m-ctrl-sep"> — </span>KAM SE LOĎ DÍVÁ A STŘÍLÍ</div>
           <div><span class="m-ctrl-key">MEZERNÍK / KLIK</span><span class="m-ctrl-sep"> — </span>NOVA (NABÍJÍ SE KILLY)</div>
           <div><span class="m-ctrl-key">DOTYK</span><span class="m-ctrl-sep"> — </span>TÁHNI = LETÍŠ, ŤUKNI = NOVA</div>
           <div><span class="m-ctrl-key">GAMEPAD</span><span class="m-ctrl-sep"> — </span>PÁČKA, A = NOVA, START = PAUZA</div>
@@ -258,6 +260,14 @@
   <div class="new-record" id="new-record"></div>
   <button class="hangar-btn" id="btn-hangar" onclick="openHangarFromGameOver()">◆ HANGÁR</button>
   <button class="retry" id="btn-retry">HRÁT ZNOVU</button>
+  <button class="to-menu" onclick="goToMenu()">Zpět do menu</button>
+</div>
+
+<!-- PAUZA -->
+<div id="pause-screen">
+  <h2>PAUZA</h2>
+  <button class="retry" onclick="this.blur(); setPaused(false)">POKRAČOVAT</button>
+  <button class="to-menu" onclick="this.blur(); goToMenu()">Zpět do menu</button>
 </div>
 
 <div class="scanlines"></div>
@@ -265,15 +275,20 @@
 
 <!-- Menu logic -->
 <script>
-  let _vr = {};
-  try { _vr = JSON.parse(localStorage.getItem('vr_player') || '{}'); } catch (e) {}
-  if (_vr.name) {
+  // Jméno pilota a tlačítko POKRAČOVAT podle uloženého hráče; volá se i po návratu ze hry
+  function refreshMenu() {
+    let vr = {};
+    try { vr = JSON.parse(localStorage.getItem('vr_player') || '{}') || {}; } catch (e) {}
+    if (!vr.name) return;
     document.getElementById('player-badge').textContent =
-      `PILOT: ${_vr.name}  ·  ${(_vr.mode||'story').toUpperCase()}  ·  ${(_vr.ship||'fighter').toUpperCase()}`;
+      `PILOT: ${vr.name}  ·  ${{ story: 'PŘÍBĚH', endless: 'NEKONEČNO', hardcore: 'JEDEN ŽIVOT' }[vr.mode] || 'PŘÍBĚH'}  ·  ${{ scout: 'PRŮZKUMNÍK', fighter: 'BOJOVNÍK', tank: 'PEVNOST' }[vr.ship] || 'BOJOVNÍK'}`;
+    const btn = document.getElementById('btn-continue-game');
+    btn.style.display = '';
+    btn.querySelector('.m-nav-title').textContent = `POKRAČOVAT · ${vr.name}`;
   }
+  refreshMenu();
 
   if (!localStorage.getItem('vr_autostart')) {
-    const _hasSave = !!localStorage.getItem('vr_player');
     const _btnNew  = document.getElementById('btn-new-game');
     const _btnCont = document.getElementById('btn-continue-game');
     const _pDef    = document.getElementById('m-panel-default');
@@ -286,23 +301,11 @@
       document.querySelector('.m-right').classList.toggle('open', p !== _pDef);
     }
 
-    // Continue button — show if save exists
-    if (_hasSave) {
-      _btnCont.style.display = '';
-      const t = _btnCont.querySelector('.m-nav-title');
-      if (t) t.textContent = _vr.name ? `POKRAČOVAT · ${_vr.name}` : 'POKRAČOVAT';
-    }
-
     // NOVÁ HRA
     _btnNew.addEventListener('click', () => {
-      localStorage.removeItem('vr_player');
       document.getElementById('start-screen').classList.add('hidden');
       Onboarding.start(() => {
-        const vr2 = Utils.loadJSON('vr_player', {});
-        if (vr2.name) {
-          document.getElementById('player-badge').textContent =
-            `PILOT: ${vr2.name}  ·  ${(vr2.mode||'story').toUpperCase()}  ·  ${(vr2.ship||'fighter').toUpperCase()}`;
-        }
+        refreshMenu();
         startGame();
       });
     });

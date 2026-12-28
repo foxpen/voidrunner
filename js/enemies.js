@@ -141,7 +141,7 @@ const Enemies = (() => {
   // kolech skoro jen před čumákem, ať má začátečník všechno na mušce.
   function edge(W, H, pad = 60) {
     const moving = Math.hypot(Player.vx, Player.vy) > 2, round = typeof Rounds !== 'undefined' ? Rounds.current : 1;
-    const front = Player.heading - Math.PI / 2;
+    const front = moving ? Math.atan2(Player.vy, Player.vx) : Player.heading - Math.PI / 2;
     const ahead = Math.random() < (moving ? 0.6 : 0.45) + (round <= 3 ? 0.25 : 0);
     const a = ahead ? front + (Math.random() - 0.5) * 1.7 : Math.random() * Math.PI * 2;
     const c = Math.cos(a), s = Math.sin(a), t = Math.min((W * 0.6 + pad) / (Math.abs(c) || 1e-6), (H * 0.6 + pad) / (Math.abs(s) || 1e-6));

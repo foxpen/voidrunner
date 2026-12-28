@@ -91,6 +91,17 @@ const Input = (() => {
     }
   }
 
+  // ── MYŠ — kam ukazuje, tam se loď dívá a střílí. Zapne se prvním pohybem ve hře,
+  // takže kdo hraje jen klávesnicí, má dál čumák po směru letu.
+  const mouse = { x: 0, y: 0, on: false, moved: 0 };
+  window.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse') return;
+    mouse.moved += Math.hypot(e.clientX - mouse.x, e.clientY - mouse.y);
+    mouse.x = e.clientX; mouse.y = e.clientY;
+    if (mouse.moved > 12) mouse.on = true;
+  }, { passive: true });
+  window.addEventListener('touchstart', () => { mouse.on = false; mouse.moved = 0; }, { passive: true });
+
   // ── DOTYK — plovoucí joystick: vznikne tam, kam hráč položí prst ──────────
   const STICK_R  = 56;     // px do plné rychlosti
   const TAP_MS   = 220;
@@ -146,7 +157,8 @@ const Input = (() => {
       if (gp.buttons[15]?.pressed) x =  1;
       if (gp.buttons[12]?.pressed) y = -1;
       if (gp.buttons[13]?.pressed) y =  1;
-      return { x, y, a: !!gp.buttons[0]?.pressed, start: !!gp.buttons[9]?.pressed };
+      const ax = gp.axes[2] || 0, ay = gp.axes[3] || 0;
+      return { x, y, aim: Math.hypot(ax, ay) > 0.35 ? { x: ax, y: ay } : null, a: !!gp.buttons[0]?.pressed, start: !!gp.buttons[9]?.pressed };
     }
     return { x: 0, y: 0, a: false, start: false };
   }
@@ -181,6 +193,14 @@ const Input = (() => {
       if (mag > 1) { ix /= mag; iy /= mag; }
       return { x: ix, y: iy };
     },
+
+    // Kam se má loď dívat: { x, y } na obrazovce od myši, nebo { dx, dy } od pravé páčky
+    getAim() {
+      const g = getGamepad().aim;
+      if (g) return { dx: g.x, dy: g.y };
+      return mouse.on ? { x: mouse.x, y: mouse.y } : null;
+    },
+    resetAim() { mouse.on = false; mouse.moved = 0; },
 
     // Jen nový stisk — držený mezerník (NOVA) nesmí po smrti hned restartovat
     isStartPressed() {

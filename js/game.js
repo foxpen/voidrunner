@@ -20,7 +20,7 @@ resize();
 window.addEventListener('resize', () => {
   resize();
   Particles.initStars(W, H);
-  if (paused) { draw(); _drawPauseOverlay(); }  // resize maže canvas — překresli zamrzlý frame
+  if (paused) { draw(); ctx.fillStyle = 'rgba(2, 4, 10, 0.55)'; ctx.fillRect(0, 0, W, H); }  // resize maže canvas — překresli zamrzlý frame
 });
 
 // ─── GAME STATE ────────────────────────────────────────────────────────────
@@ -117,6 +117,7 @@ document.addEventListener('pointerdown', _initAudioOnGesture, { once: true });
 // ─── START GAME ────────────────────────────────────────────────────────────
 function startGame() {
   state = STATE.PLAYING;
+  Input.resetAim(); _look.x = _look.y = 0;
   score = 0; pickupsCollected = 0; frameCount = 0; crystalsThisRun = 0; killsThisRun = 0;
   xp = 0; xpLevel = 1; xpToNext = _xpThreshold(1); pendingLevelUps = 0;
   shakeTime = 0; slowmo = 0;
@@ -202,6 +203,24 @@ function saveRunResults() {
 
   Hangar.addCrystals(crystalsThisRun);
   return isNew;
+}
+
+// Zpět do menu odkudkoli. Rozehraný let se započítá, aby nepropadly krystaly.
+function goToMenu() {
+  if (state === STATE.PLAYING) saveRunResults();
+  state = STATE.MENU;
+  paused = false;
+  document.getElementById('pause-screen').classList.remove('visible');
+  Player.reset(W, H);
+  Weapons.reset(); Ultimate.reset(); Upgrades.reset(); Synergies.reset();
+  Enemies.clear(); Hazards.clear(); Boss.clear(); Particles.clear(); BG.clear();
+  activePU = { shield: 0, slow: 0, speed: 0, magnet: 0, double: 0, emp: 0 };
+  shakeTime = 0; slowmo = 0; warpFlash = 0; empFlash = 0;
+  Cam.k = 1; Cam.fx = W / 2; Cam.fy = H / 2;
+  UI.hideBossBar();
+  Audio.resume(); Audio.stopMusic();
+  UI.showMenu();
+  refreshMenu();
 }
 
 function die() {
@@ -300,7 +319,7 @@ function update() {
 
   // Input → player
   const move = Input.getMove();
-  Player.update(W, H, move, activePU);
+  Player.update(W, H, move, activePU, _aimVector());
   _followShip();
 
   // Spawn enemies — stálé kapání + vlny nájezdů (s FPS stropem)
@@ -500,12 +519,28 @@ function update() {
 // Loď nemá žádné okraje. Kamera letí s ní: místo ní se posouvá celý svět, takže
 // loď zůstává poblíž středu a před čumákem je vidět víc než za ním.
 const _follow = { vx: 0, vy: 0 }, _bossAt = { x: 0, y: 0 };
+// Myš je na obrazovce, loď ve světě pod kamerou: směr od lodi ke kurzoru
+let _look = { x: 0, y: 0 };
+function _aimVector() {
+  const a = Input.getAim();
+  if (!a) { _look.x *= 0.95; _look.y *= 0.95; return null; }
+  let x = a.dx, y = a.dy;
+  if (x === undefined) {
+    x = (a.x - Cam.fx * (1 - Cam.k)) / Cam.k - Player.x;
+    y = (a.y - Cam.fy * (1 - Cam.k)) / Cam.k - Player.y;
+  } else { x *= 300; y *= 300; }
+  // Pohled se zvolna předsune tam, kam se hráč dívá
+  const m = Math.min(W, H), d = Math.hypot(x, y) || 1, p = Math.min(1, d / (m * 0.5)) * m * 0.13;
+  _look.x += (x / d * p - _look.x) * 0.045; _look.y += (y / d * p - _look.y) * 0.045;
+  return d > Player.w * 0.6 ? { x, y } : null;   // kurzor přímo na lodi: nech ji, jak je
+}
+
 function _followShip() {
   const f = _follow;
   f.vx += (Player.vx - f.vx) * 0.12; f.vy += (Player.vy - f.vy) * 0.12;
   const ahead = Math.min(W, H) * 0.012;
-  const dx = f.vx + (Player.x - (W * 0.5 - f.vx * ahead)) * 0.06;
-  const dy = f.vy + (Player.y - (H * 0.5 - f.vy * ahead)) * 0.06;
+  const dx = f.vx + (Player.x - (W * 0.5 - f.vx * ahead - _look.x)) * 0.06;
+  const dy = f.vy + (Player.y - (H * 0.5 - f.vy * ahead - _look.y)) * 0.06;
   if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
   [Player, Enemies, Hazards, BG, Boss, Weapons, Particles, Ultimate, GFX].forEach(m => { if (m.shift) m.shift(dx, dy); });
   _bossAt.x -= dx; _bossAt.y -= dy;
@@ -562,6 +597,20 @@ function _updateCamera() {
   Cam.k += (goal - Cam.k) * e;
   if (focus) { Cam.fx += (v.b.x - Cam.fx) * 0.12; Cam.fy += (v.b.y - Cam.fy) * 0.12; }
   else if (Cam.k < 1.004) { Cam.fx = W / 2; Cam.fy = H / 2; }
+}
+
+// Vlastní kurzor při letu: čtyři dílky a tečka, tmavý podklad, ať je vidět na všem
+function _drawCrosshair() {
+  const a = Input.getAim(), show = state === STATE.PLAYING && !!a && a.x !== undefined && !Upgrades.showing && !Hangar.showing && !paused;
+  document.body.classList.toggle('aiming', show);
+  if (!show) return;
+  ctx.save(); ctx.translate(a.x, a.y); ctx.lineCap = 'round';
+  [['rgba(6,16,20,0.75)', 5], ['#efe6d6', 2]].forEach(([c, w]) => {
+    ctx.strokeStyle = ctx.fillStyle = c; ctx.lineWidth = w;
+    for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(0, -14); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(0, 0, w * 0.7, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.restore();
 }
 
 // ─── DRAW ──────────────────────────────────────────────────────────────────
@@ -939,6 +988,7 @@ function _drawScreenFX() {
     ctx.fillStyle = lg;
     ctx.fillRect(0, 0, W, H);
   }
+  _drawCrosshair();
 }
 
 // ─── PAUSE ─────────────────────────────────────────────────────────────────
@@ -952,10 +1002,11 @@ function _canPause() {
 function setPaused(p) {
   if (paused === p) return;
   paused = p;
+  document.getElementById('pause-screen').classList.toggle('visible', p);
   if (p) {
     Audio.suspend();
     draw();
-    _drawPauseOverlay();
+    ctx.fillStyle = 'rgba(2, 4, 10, 0.55)'; ctx.fillRect(0, 0, W, H);
   } else {
     Audio.resume();
     _lastTime = performance.now();
@@ -963,33 +1014,16 @@ function setPaused(p) {
   }
 }
 
-function _drawPauseOverlay() {
-  ctx.fillStyle = 'rgba(2, 4, 10, 0.55)';
-  ctx.fillRect(0, 0, W, H);
-  ctx.save();
-  ctx.textAlign   = 'center';
-  const pw = Math.min(W - 40, 420), ph = 150;
-  Utils.panel(ctx, W / 2 - pw / 2, H / 2 - ph / 2, pw, ph);
-  ctx.fillStyle = '#efe6d6';
-  ctx.font      = `700 46px ${Utils.WORD}`;
-  ctx.fillText('PAUZA', W / 2, H / 2 + 2);
-  ctx.font      = `600 16px ${Utils.WORD}`;
-  ctx.fillStyle = 'rgba(239,230,214,0.75)';
-  ctx.fillText('Esc, P nebo ťuknutí: pokračovat', W / 2, H / 2 + 38);
-  ctx.restore();
-}
-
 document.addEventListener('keydown', e => {
   if ((e.code === 'Escape' || e.code === 'KeyP') && (paused || _canPause())) {
     setPaused(!paused);
   }
 });
-document.addEventListener('pointerdown', () => { if (paused) setPaused(false); });
 
 // Klik myší = NOVA. Dotyk řeší Input (ťuknutí / druhý prst), jinak by ji
 // odpálilo každé položení prstu na joystick.
 document.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse' && _canPause() && !paused) _fireNova();
+  if (e.pointerType === 'mouse' && !e.target.closest('button') && _canPause() && !paused) _fireNova();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && _canPause()) setPaused(true);

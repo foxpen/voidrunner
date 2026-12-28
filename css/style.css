@@ -34,6 +34,7 @@ html, body {
 body { position: relative; }
 
 #gfx { pointer-events: none; }
+body.aiming, body.aiming canvas, body.aiming #ui-overlay { cursor: none; }
 canvas { display: block; position: absolute; top: 0; left: 0; touch-action: none; }
 
 /* ─── UI OVERLAY ─────────────────────────────────────────────────────────── */
@@ -460,7 +461,7 @@ body:has(#game-over-screen.visible) #ui-overlay { opacity: 0; }
 
 /* LETĚT button */
 #ob-btn-fly {
-  position: absolute; bottom: 12vh; left: 50%; transform: translateX(-50%);
+  position: absolute; bottom: max(20px, 3.5vh); left: 50%; transform: translateX(-50%);
   font-family: var(--word); font-size: 18px; font-weight: 900;
   color: var(--ink); background: none;
   border: none; letter-spacing: 0.06em; padding: 16px 52px;
@@ -596,3 +597,24 @@ body:has(#game-over-screen.visible) #ui-overlay { opacity: 0; }
   border-image: var(--p-solid) 30 fill / 15px / 2px stretch;
 }
 .ob-btn-back { min-height: 44px; }
+
+/* ─── PAUZA A NÁVRAT DO MENU ─────────────────────────────────────────────── */
+#pause-screen {
+  position: absolute; inset: 0; z-index: 20; display: none;
+  flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  font-family: var(--word); color: var(--cream);
+}
+#pause-screen.visible { display: flex; }
+#pause-screen h2 { font-size: 52px; font-weight: 700; margin: 0 0 6px; text-shadow: 3px 3px 0 var(--ink); }
+#pause-screen .retry {
+  width: min(280px, 74vw); min-height: 52px; cursor: pointer; color: var(--ink); background: none;
+  font: 700 18px var(--word); border: 0 solid transparent; border-image: var(--p-solid) 30 fill / 15px / 2px stretch;
+}
+.to-menu {
+  min-height: 44px; padding: 8px 20px; background: none; border: 0; cursor: pointer;
+  font: 600 17px var(--word); color: var(--cream); text-decoration: underline; text-underline-offset: 5px;
+}
+.to-menu:hover { color: var(--amber); }
+/* Zvuk a pauza patří do letu; v průvodci novou hrou by jen překážely */
+body:has(#onboarding-overlay.ob-visible) #audio-settings { display: none; }
+@media (max-width: 680px) { .ob-btn-back { top: calc(12px + env(safe-area-inset-top, 0px)); left: 14px; } }

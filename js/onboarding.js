@@ -9,7 +9,7 @@ const Onboarding = (() => {
     {
       id: 'scout',
       name: 'PRŮZKUMNÍK',
-      desc: 'Rychlá a obratná.\nIdeal pro vyhýbání.',
+      desc: 'Rychlá a obratná.\nSkvělá na uhýbání.',
       color: '#5cd6c0',
       stats: { speed: 0.9, armor: 0.3, firepower: 0.5 },
       shape: 'scout',
@@ -88,7 +88,10 @@ const Onboarding = (() => {
     if (next) next.classList.add('ob-active');
     // Back button visibility
     const back = _el('ob-btn-back');
-    if (back) back.classList.toggle('ob-back-visible', id !== 'name');
+    if (back) {
+      back.classList.add('ob-back-visible');
+      back.textContent = id === 'name' ? '← MENU' : '← ZPĚT';
+    }
   }
 
   function _fadeTo(fn) {
@@ -110,34 +113,18 @@ const Onboarding = (() => {
     _ssH = _shipCanvas.height = _shipCanvas.offsetHeight || window.innerHeight;
   }
 
+  // Telefon na výšku: jedna loď nahoře, dvě pod ní. Jinak tři vedle sebe.
   function _ssTargetPos(i) {
-    const narrow = _ssW < 600;
-    if (narrow) {
-      return [
-        { x: _ssW * 0.50, y: _ssH * 0.28 },
-        { x: _ssW * 0.25, y: _ssH * 0.58 },
-        { x: _ssW * 0.75, y: _ssH * 0.58 },
-      ][i];
-    } else {
-      const spread = Math.min(_ssW * 0.26, 280);
-      const offsets = [-spread, 0, spread];
-      return { x: _ssW * 0.5 + offsets[i], y: _ssH * 0.46 };
+    if (_ssW < 600) {
+      return [{ x: _ssW * 0.26, y: _ssH * 0.30 }, { x: _ssW * 0.50, y: _ssH * 0.52 }, { x: _ssW * 0.74, y: _ssH * 0.30 }][i];
     }
+    return { x: _ssW * 0.5 + (i - 1) * Math.min(_ssW * 0.27, 340), y: _ssH * 0.4 };
   }
-
-  function _ssStartPos(i) {
-    const dirs = [
-      { x: _ssW * 0.5, y: -250 },
-      { x: -250,       y: _ssH * 0.8 },
-      { x: _ssW + 250, y: _ssH * 0.8 },
-    ];
-    return dirs[i] || dirs[0];
-  }
-
-  function _ssHitRadius(i) {
-    const ship = SHIPS[i];
-    const cfg  = _shipCfg(ship.shape);
-    return 52 * Math.max(cfg.sw, cfg.sh);
+  function _ssSize() { return _ssW < 600 ? Math.min(_ssW * 0.17, _ssH * 0.09) : Math.min(_ssW * 0.085, _ssH * 0.15); }
+  function _ssStartPos(i) { return { x: _ssTargetPos(i).x + (i - 1) * _ssW * 0.3, y: _ssH * 1.25 }; }
+  function _ssAt(mx, my) {
+    const r = _ssSize() * 1.45;
+    return _ssShips.findIndex(s => Math.hypot(mx - s.x, my - s.y - r * 0.2) < r);
   }
 
   function _startShipSelect() {
@@ -151,21 +138,9 @@ const Onboarding = (() => {
     const subEl   = _el('ob-ship-sub');
     if (titleEl) titleEl.style.display = '';
     if (subEl)   subEl.style.display   = '';
+    document.addEventListener('keydown', _ssOnKey);
 
-    _ssShips = SHIPS.map((def, i) => {
-      const start  = _ssStartPos(i);
-      const target = _ssTargetPos(i);
-      return {
-        def,
-        x: start.x, y: start.y,
-        tx: target.x, ty: target.y,
-        vx: 0, vy: 0,
-        alpha: 0,
-        bobPhase: Math.random() * Math.PI * 2,
-        state: 'flying_in',
-        exhaustFlicker: 0,
-      };
-    });
+    _ssShips = SHIPS.map((def, i) => { const p = _ssStartPos(i); return { x: p.x, y: p.y, y0: p.y, alpha: 0, hover: 0 }; });
 
     _shipCanvas.classList.add('ob-ss-active');
     _el('ob-ship-title').classList.add('ob-show');
@@ -181,6 +156,8 @@ const Onboarding = (() => {
   function _stopShipSelect() {
     _ssActive = false;
     if (typeof BG !== 'undefined') BG.showSwarm(true);
+    if (typeof GFX !== 'undefined') GFX.showroom = null;
+    document.removeEventListener('keydown', _ssOnKey);
     if (_ssRafId) { cancelAnimationFrame(_ssRafId); _ssRafId = null; }
     _shipCanvas.classList.remove('ob-ss-active');
     const titleEl = _el('ob-ship-title');
@@ -193,136 +170,56 @@ const Onboarding = (() => {
     if (_shipCtx) _shipCtx.clearRect(0, 0, _ssW, _ssH);
   }
 
-  function _ssOnMove(e) {
-    if (!_ssActive || _ssChosen >= 0) return;
-    const mx = e.clientX, my = e.clientY;
-    _ssHovered = -1;
-    _ssShips.forEach((s, i) => {
-      if (s.state !== 'settled') return;
-      const d = Math.hypot(mx - s.x, my - s.y);
-      if (d < _ssHitRadius(i)) _ssHovered = i;
-    });
+  function _ssOnMove(e) { if (_ssActive) _ssHovered = _ssAt(e.clientX, e.clientY); }
+  function _ssOnTouch(e) { const i = _ssAt(e.touches[0].clientX, e.touches[0].clientY); if (i >= 0) _ssPickShip(i); }
+  function _ssOnClick(e) { const i = _ssAt(e.clientX, e.clientY); if (i >= 0) _ssPickShip(i); }
+  function _ssOnKey(e) {
+    if (!_ssActive) return;
+    const d = e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : e.code === 'ArrowRight' || e.code === 'KeyD' ? 1 : 0;
+    if (d) _ssPickShip(((_ssChosen < 0 ? 1 - d : _ssChosen) + d + SHIPS.length) % SHIPS.length);
+    else if (e.code === 'Enter' && _ssChosen >= 0) { e.preventDefault(); _el('ob-btn-fly').click(); }
   }
 
-  function _ssOnTouch(e) {
-    if (!_ssActive || _ssChosen >= 0) return;
-    const t = e.touches[0];
-    const mx = t.clientX, my = t.clientY;
-    _ssHovered = -1;
-    _ssShips.forEach((s, i) => {
-      if (s.state !== 'settled') return;
-      const d = Math.hypot(mx - s.x, my - s.y);
-      if (d < _ssHitRadius(i) * 1.3) _ssHovered = i;
-    });
-    if (_ssHovered >= 0) _ssPickShip(_ssHovered);
-  }
-
-  function _ssOnClick(e) {
-    if (!_ssActive || _ssChosen >= 0) return;
-    const mx = e.clientX, my = e.clientY;
-    _ssShips.forEach((s, i) => {
-      if (s.state !== 'settled') return;
-      const d = Math.hypot(mx - s.x, my - s.y);
-      if (d < _ssHitRadius(i)) _ssPickShip(i);
-    });
-  }
-
+  // Volba se dá do startu libovolně měnit
   function _ssPickShip(i) {
-    if (_ssChosen >= 0) return;
-    _ssChosen    = i;
-    _selectedShip = SHIPS[i].id;
-
-    _ssShips.forEach((s, idx) => {
-      if (idx === i) {
-        s.state = 'chosen';
-      } else {
-        s.state = 'flying_away';
-        const sp = _ssStartPos(idx);
-        const dx = sp.x - s.x, dy = sp.y - s.y;
-        const len = Math.hypot(dx, dy) || 1;
-        s.vx = (dx / len) * 8;
-        s.vy = (dy / len) * 8;
-      }
-    });
-
-    setTimeout(() => {
-      const btn = _el('ob-btn-fly');
-      if (btn) btn.classList.add('ob-ready');
-    }, 600);
+    if (_ssChosen !== i && typeof Audio !== 'undefined' && Audio.sfx) Audio.sfx('pickup');
+    _ssChosen = i; _selectedShip = SHIPS[i].id;
+    const btn = _el('ob-btn-fly');
+    if (btn) btn.classList.add('ob-ready');
   }
 
   function _tickShipSelect() {
-    if (!_ssActive) return;
     _ssFrame++;
-
     _ssShips.forEach((s, i) => {
-      s.bobPhase += 0.025;
-      s.exhaustFlicker = Math.random();
-
-      if (s.state === 'flying_in') {
-        s.alpha = Math.min(1, s.alpha + 0.018);
-        const dx = s.tx - s.x, dy = s.ty - s.y;
-        s.vx = s.vx * 0.88 + dx * 0.045;
-        s.vy = s.vy * 0.88 + dy * 0.045;
-        s.x += s.vx; s.y += s.vy;
-        if (Math.hypot(dx, dy) < 3 && Math.hypot(s.vx, s.vy) < 0.8) {
-          s.x = s.tx; s.y = s.ty; s.vx = 0; s.vy = 0;
-          s.state = 'settled';
-        }
-      } else if (s.state === 'settled') {
-        const bob    = Math.sin(s.bobPhase) * 5;
-        const hovOff = _ssHovered === i ? -8 : 0;
-        s.displayY   = s.ty + bob + hovOff;
-        s.displayX   = s.x;
-      } else if (s.state === 'chosen') {
-        const cx2 = _ssW * 0.5, cy2 = _ssH * 0.45;
-        s.x += (cx2 - s.x) * 0.02;
-        s.y += (cy2 - s.y) * 0.02;
-        const bob  = Math.sin(s.bobPhase) * 3;
-        s.displayX = s.x;
-        s.displayY = s.y + bob;
-      } else if (s.state === 'flying_away') {
-        s.vx *= 1.06; s.vy *= 1.06;
-        s.x += s.vx; s.y += s.vy;
-        s.alpha = Math.max(0, s.alpha - 0.025);
-      }
+      const t = _ssTargetPos(i), wait = _ssFrame > i * 9 ? 1 : 0;
+      s.y0 += (t.y - s.y0) * 0.065 * wait; s.x += (t.x - s.x) * 0.065 * wait;
+      s.y = s.y0 + Math.sin(_ssFrame * 0.025 + i * 2) * 5;
+      s.alpha = Math.min(1, s.alpha + 0.03 * wait);
+      const want = _ssChosen === i ? 1 : _ssHovered === i ? 0.6 : 0;
+      s.hover += (want - s.hover) * 0.12;
     });
   }
 
   function _drawShipSelect() {
-    if (!_ssActive || !_shipCtx) return;
-    _shipCtx.clearRect(0, 0, _ssW, _ssH);
-
-    let hoveredShip = null;
+    const ctx = _shipCtx, I = Utils.INK, z = _ssSize(), show = _ssChosen >= 0 ? _ssChosen : _ssHovered;
+    ctx.clearRect(0, 0, _ssW, _ssH);
+    const three = typeof GFX !== 'undefined' && GFX.on;
+    if (three) GFX.showroom = _ssShips.map((s, i) => ({ id: SHIPS[i].id, x: s.x, y: s.y, s: z, hover: s.hover }));
     _ssShips.forEach((s, i) => {
-      if (s.alpha <= 0) return;
-      const dx = s.displayX !== undefined ? s.displayX : s.x;
-      const dy = s.displayY !== undefined ? s.displayY : s.y;
-      _shipCtx.globalAlpha = s.state === 'flying_away' ? s.alpha * s.alpha : s.alpha;
-      const isHov    = _ssHovered === i;
-      const isChosen = _ssChosen  === i;
-      const ship     = SHIPS[i];
-      _ssDrawShip(_shipCtx, ship, dx, dy, isHov || isChosen, s.exhaustFlicker, _ssFrame);
-      if ((isHov && _ssChosen < 0) || isChosen) hoveredShip = { ship, s };
-      _shipCtx.globalAlpha = 1;
+      const ship = SHIPS[i], ny = s.y0 + z * (_ssW < 600 ? 1.55 : 1.75);
+      ctx.globalAlpha = s.alpha;
+      if (!three) _ssDrawShip(ctx, ship, s.x, s.y, s.hover > 0.4, Math.random(), _ssFrame);
+      ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+      ctx.font = `700 ${_ssW < 600 ? 17 : 22}px ${Utils.WORD}`;
+      ctx.strokeStyle = I.line; ctx.lineWidth = 5; ctx.strokeText(ship.name, s.x, ny);
+      ctx.fillStyle = i === show ? I.amber : I.cream; ctx.fillText(ship.name, s.x, ny);
+      if (_ssChosen === i) { const w = ctx.measureText(ship.name).width; ctx.fillRect(s.x - w / 2, ny + 8, w, 4); }
+      ctx.globalAlpha = 1;
     });
-
-    if (hoveredShip) {
-      _ssDrawStats(_shipCtx, hoveredShip.ship, _ssW, _ssH);
-    }
-
-    if (_ssChosen < 0 && _ssShips.every(s => s.state === 'settled') && !hoveredShip) {
-      _shipCtx.globalAlpha = 0.30 + 0.20 * Math.sin(_ssFrame * 0.05);
-      _shipCtx.font = '11px Orbitron, monospace';
-      _shipCtx.fillStyle = '#cfdcdc';
-      _shipCtx.textAlign = 'center';
-      _shipCtx.fillText('KLIKNI NA LOĎ', _ssW / 2, _ssH * 0.86);
-      _shipCtx.globalAlpha = 1;
-    }
+    if (show >= 0) _ssDrawStats(ctx, SHIPS[show], _ssW, _ssH);
   }
 
-  let _ssLastTime = 0;
-  function _ssLoop(now) {
+  function _ssLoop() {
     if (!_ssActive) return;
     _tickShipSelect();
     _drawShipSelect();
@@ -453,68 +350,23 @@ const Onboarding = (() => {
   }
 
   function _ssDrawStats(ctx, ship, W, H) {
-    const panelW = Math.min(420, W * 0.82);
-    const panelH = 110;
-    const px     = W / 2 - panelW / 2;
-    const py     = H - panelH - 28;
-
-    ctx.globalAlpha = 0.94;
-    ctx.fillStyle = '#20262b';
-    _ssRoundRect(ctx, px, py, panelW, panelH, 10); ctx.fill();
-    ctx.strokeStyle = ship.color + '99';
-    ctx.lineWidth   = 1.5;
-    ctx.shadowColor = ship.color; ctx.shadowBlur = 14;
-    _ssRoundRect(ctx, px, py, panelW, panelH, 10); ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    ctx.fillStyle = ship.color;
-    _ssRoundRect(ctx, px, py, panelW, 3, { tl: 10, tr: 10, bl: 0, br: 0 }); ctx.fill();
-
-    const textX = px + 16;
-    ctx.font = 'bold 15px Orbitron, monospace';
-    ctx.fillStyle = ship.color; ctx.textAlign = 'left';
-    ctx.shadowColor = ship.color; ctx.shadowBlur = 8;
-    ctx.fillText(ship.name, textX, py + 26); ctx.shadowBlur = 0;
-
-    ctx.font = '12px Rajdhani, sans-serif';
-    ctx.fillStyle = '#ffffffaa';
-    ship.desc.split('\n').forEach((line, i) => ctx.fillText(line, textX, py + 46 + i * 16));
-
-    const barsX = px + panelW * 0.46;
-    const barsW = panelW * 0.50;
-    ['speed', 'armor', 'firepower'].forEach((key, i) => {
-      const val = ship.stats[key];
-      const by  = py + 22 + i * 28;
-      ctx.font = '9px Orbitron, monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffffff55';
-      ctx.fillText(key.toUpperCase(), barsX, by);
-      ctx.fillStyle = '#ffffff18'; ctx.fillRect(barsX, by + 5, barsW - 40, 5);
-      ctx.fillStyle = ship.color; ctx.shadowColor = ship.color; ctx.shadowBlur = 5;
-      ctx.fillRect(barsX, by + 5, (barsW - 40) * val, 5); ctx.shadowBlur = 0;
-      ctx.font = '10px Orbitron, monospace'; ctx.textAlign = 'right'; ctx.fillStyle = '#ffffffaa';
-      ctx.fillText(`${Math.round(val * 100)}%`, px + panelW - 10, by + 1);
+    const I = Utils.INK, narrow = W < 600, pw = Math.min(560, W - 28), ph = 118, px = W / 2 - pw / 2;
+    const py = _el('ob-btn-fly').offsetTop - ph - 16;   // vždy nad tlačítkem
+    Utils.panel(ctx, px, py, pw, ph, { seed: 5, line: 3, off: 4 });
+    ctx.textAlign = 'left';
+    ctx.font = `700 21px ${Utils.WORD}`; ctx.fillStyle = I.amber; ctx.fillText(ship.name, px + 18, py + 34);
+    ctx.font = `500 ${narrow ? 14 : 17}px ${Utils.WORD}`; ctx.fillStyle = I.cream;
+    ship.desc.split('\n').forEach((l, i) => ctx.fillText(l, px + 18, py + 60 + i * 21));
+    const bx = px + pw * (narrow ? 0.5 : 0.46), bw = pw - (bx - px) - 22, lab = narrow ? 66 : 84;
+    [['Rychlost', 'speed'], ['Pancíř', 'armor'], ['Palba', 'firepower']].forEach(([name, key], i) => {
+      const y = py + 34 + i * 28;
+      ctx.font = `600 ${narrow ? 14 : 16}px ${Utils.WORD}`; ctx.fillStyle = I.cream; ctx.fillText(name, bx, y);
+      for (let k = 0; k < 8; k++) {
+        const w = (bw - lab) / 8;
+        ctx.fillStyle = k < Math.round(ship.stats[key] * 8) ? I.amber : '#4a5057';
+        ctx.fillRect(bx + lab + k * w, y - 11, w - 3, 11);
+      }
     });
-
-    ctx.globalAlpha = 1;
-  }
-
-  function _ssRoundRect(ctx, x, y, w, h, r) {
-    if (typeof r === 'object') {
-      const { tl = 0, tr = 0, br = 0, bl = 0 } = r;
-      ctx.beginPath();
-      ctx.moveTo(x + tl, y);
-      ctx.lineTo(x + w - tr, y); ctx.quadraticCurveTo(x + w, y, x + w, y + tr);
-      ctx.lineTo(x + w, y + h - br); ctx.quadraticCurveTo(x + w, y + h, x + w - br, y + h);
-      ctx.lineTo(x + bl, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - bl);
-      ctx.lineTo(x, y + tl); ctx.quadraticCurveTo(x, y, x + tl, y);
-      ctx.closePath();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-      ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-      ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-      ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
-      ctx.closePath();
-    }
   }
 
   // ── MODE BUILDER ──────────────────────────────────────────────────────────
@@ -604,7 +456,7 @@ const Onboarding = (() => {
       btnBack.addEventListener('click', () => {
         const prev = { 'mode': 'name', 'ship': 'mode' };
         const p = prev[_currentScreen];
-        if (!p) return;
+        if (!p) { _hide(); goToMenu(); return; }   // z první obrazovky zpět do menu
         if (_currentScreen === 'ship') {
           _stopShipSelect();
           _el('ob-btn-fly').classList.remove('ob-ready');
@@ -618,17 +470,7 @@ const Onboarding = (() => {
 
     // Resize
     window.addEventListener('resize', () => {
-      if (_ssActive) {
-        _ssResize();
-        _ssShips.forEach((s, i) => {
-          const t = _ssTargetPos(i);
-          s.tx = t.x; s.ty = t.y;
-          // Snap already-settled ships to new position immediately
-          if (s.state === 'settled' || s.state === 'chosen') {
-            s.x = t.x; s.y = t.y;
-          }
-        });
-      }
+      if (_ssActive) _ssResize();
     });
   }
 
@@ -654,7 +496,7 @@ const Onboarding = (() => {
     _selectedMode  = null;
     _playerName    = '';
     const inp = _el('ob-name-input');
-    if (inp) inp.value = '';
+    if (inp) inp.value = Utils.loadJSON('vr_player', {}).name || '';
     const btnFly = _el('ob-btn-fly');
     if (btnFly) btnFly.classList.remove('ob-ready');
     const btnLaunch = _el('ob-btn-launch');

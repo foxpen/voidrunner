@@ -174,7 +174,7 @@ const UI = (() => {
     });
     swap('.pu-icon', 24, el => el.closest('.pu-slot').style.getPropertyValue('--pu-color').trim());
     swap('.m-pu-ico', 24, '#f0953c');
-    swap('#btn-music, #btn-sfx', 18, '#5d9fb0');
+    swap('#btn-music, #btn-sfx, #btn-pause', 18, '#5d9fb0');
     swap('#btn-music-menu, #btn-sfx-menu', 18, '#f0953c');
   }
   _inkDomIcons();

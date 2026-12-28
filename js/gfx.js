@@ -194,7 +194,7 @@ const GFX = (() => {
     bomber:   { m: 'bomber',   c: '#ff8a2a' }, splitter: { m: 'splitter', c: '#ffab82' }, elite: { m: 'elite', c: '#f0a92e' },
   };
   // Trup má barvu lodi, doplňky jsou krémové: takhle nic jiného ve hře nevypadá
-  const HULL_C = { scout: [0.01, 0.36, 0.29], fighter: [0.01, 0.13, 0.66], tank: [0.05, 0.38, 0.12] }, TRIM = [0.86, 0.80, 0.68], hullOf = id => HULL_C[id] || HULL_C.fighter;
+  const HULL_C = { scout: [0.01, 0.36, 0.44], fighter: [0.01, 0.13, 0.66], tank: [0.05, 0.38, 0.12] }, TRIM = [0.86, 0.80, 0.68], hullOf = id => HULL_C[id] || HULL_C.fighter;
   const HULL_N = [0.20, 0.25, 0.28], HULL_E = [0.23, 0.215, 0.22];
   const ROCKS = [[0.17, 0.165, 0.16], [0.20, 0.155, 0.125], [0.13, 0.15, 0.165]];
 
@@ -207,6 +207,7 @@ const GFX = (() => {
     off.x += dx; off.y += dy; hit.x -= dx; hit.y -= dy;
     if (lev && lev.p) lev.p.forEach(q => { q.x -= dx; q.y -= dy; });
   }
+  let showroom = null;   // [{ id, x, y, s, hover }] při výběru lodi
   const wrap = (v, m) => ((v % m) + m) % m;
 
   function impact(x, y, r, a) { if (!reduced && a > hit.a * 0.8) hit = { x, y, r, a: Math.min(1, a) }; }
@@ -406,8 +407,20 @@ const GFX = (() => {
       if (activePU.shield > 0) { const a = Math.min(1, activePU.shield / 120); fx(4, x, y, s * 1.55, s * 1.55, a, 0, 0, [0.25, 0.7, 1], 1); light(x, y, 40, 140, [0.25, 0.7, 1], 0.7, 7); }
     }
 
+    // Výběr lodí: stejné modely jako ve hře, natočené šikmo, ať je vidět tvar
+    if (state === STATE.MENU && showroom) {
+      showroom.forEach((o, i) => {
+        const h = o.hover, r = Math.sin(now * 0.7 + i * 1.7) * (0.35 + h * 0.35), tilt = -0.5 - h * 0.12, s = o.s * (1 + h * 0.14), az = Math.sin(now * 0.45 + i) * 0.1;
+        put(o.id, o.x, o.y, 60, az, tilt, r, s, s, s, TRIM, hullOf(o.id), { seed: 0.12 });
+        (o.id === 'scout' ? [-0.17, 0.17] : o.id === 'tank' ? [-0.6, 0, 0.6] : [-0.42, 0, 0.42]).forEach((e, k) => {
+          const L = s * (0.3 + h * 0.22 + 0.04 * Math.sin(now * 50 + k * 2)), q = e * s * Math.cos(r), d = s * 0.52 + L;
+          fx(3, o.x + q * Math.cos(az) - d * Math.sin(az), o.y + q * Math.sin(az) + d * Math.cos(az), s * 0.19, L, 0.5 + h * 0.5, k * 0.31, az, [0.3, 0.75, 1], 1);
+        });
+        light(o.x - s * 0.8, o.y - s * 1.1, 150, s * 4, [1, 0.86, 0.66], 0.9 + h * 0.8, 9);
+      });
+    }
     // Menu: vybraná loď letí k černé díře
-    if (state === STATE.MENU) {
+    if (state === STATE.MENU && !showroom) {
       const wide = W > 700, x = W * (wide ? 0.6 : 0.5) + Math.sin(now * 0.5) * 12, y = H * (wide ? 0.76 : 0.87) + Math.sin(now * 0.8) * 7, s = Math.min(W, H) * (wide ? 0.13 : 0.1), ship = SHIP_COL[Utils.loadJSON('vr_player', {}).ship] ? Utils.loadJSON('vr_player', {}).ship : 'fighter';
       const r = Math.sin(now * 0.6) * 0.45;
       put(ship, x, y, 60, 0.12 + Math.sin(now * 0.4) * 0.06, -0.25, r, s, s, s, TRIM, hullOf(ship), { seed: 0.12 });
@@ -472,7 +485,7 @@ const GFX = (() => {
 
     // Pozadí se proti pohybu lodi jemně posouvá — kamera není přibitá
     const cx = inGame ? (Player.x - w / 2) * -0.035 : Math.sin(now * 0.12) * 14, cy = inGame ? (Player.y - h * 0.5) * -0.02 : Math.cos(now * 0.1) * 8;
-    const menu = state === STATE.MENU, s = cine ? cineD : menu ? 1.15 : BG.scale < 0.55 ? BG.scale : 0.55 + (BG.scale - 0.55) * 0.65,   // s každým kolem blíž
+    const menu = state === STATE.MENU, s = cine ? cineD : menu ? (showroom ? 0.62 : 1.15) : BG.scale < 0.55 ? BG.scale : 0.55 + (BG.scale - 0.55) * 0.65,   // s každým kolem blíž
       dr = inGame ? 1 : 0, bhx = w * (menu && w > 700 ? 0.6 : 0.5) + cx + sx * 0.4 - Math.tanh(off.x / 7000) * w * 0.24 * dr, bhy = h * 0.35 + cy + sy * 0.4 - Math.tanh(off.y / 7000) * h * 0.16 * dr, unit = Math.max(0.01, 150 * Math.pow(s, 0.8) / 2.6) * Math.min(1, Math.max(0.5, w / 900) * (1 + (cam.k - 1) * 0.4)), vis = cine ? (cine.world ? 0 : cine.lev ? 0.12 : 1) : 1 - boss * 0.86;
     const keyC = [1.55, 0.98, 0.6].map((v, i) => v + ([1.22, 1.08, 0.94][i] - v) * mute * 0.75), rayC = keyC.map(v => v * (1 - mute * 0.72)), ox = off.x, oy = off.y, keyR = h * (0.55 + s * 0.35);
 
@@ -572,6 +585,7 @@ const GFX = (() => {
     render: safeRender, shift,
     // Ruční volba v nastavení platí — hlídač ji pak nepřebíjí
     setTier(n) { watching = false; setTier(n); }, impact,
+    set showroom(v) { showroom = v; },
     get on() { return on; }, get tier() { return tier; },
     get label() { return on ? ['', 'ÚSPORNÁ', 'STŘEDNÍ', 'PLNÁ'][tier] : 'VYP'; },
     get stats() { return { tier, bw, bh, hdr, msaa: !!T.ms, lights: lights.length, fx: fxN, inst: Object.values(batches).reduce((a, b) => a + b.n, 0), err: gl && gl.getError() }; },

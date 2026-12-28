@@ -195,7 +195,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
 
     // ── Zbraně — odemykají se postupně ──
     { id: 'unlock_basic',   rarity: 'common',    type: 'weapon',  minRound: 1, weight: 10, price: 200,
-      name: 'ZÁKLADNÍ LASER',    desc: 'Střílí tam, kam míří čumák lodi',        icon: '🔫', color: '#5cd6c0', weaponId: 'basic',
+      name: 'ZÁKLADNÍ LASER',    desc: 'Střílí tam, kam se loď dívá',        icon: '🔫', color: '#5cd6c0', weaponId: 'basic',
       tags: ['kinetic'], category: 'safe' },
     { id: 'unlock_spread',  rarity: 'common',    type: 'weapon',  minRound: 2, weight: 6,  price: 200,
       name: 'BROKOVNICE',        desc: '5 broků ve vějíři — devastace zblízka', icon: '🌟', color: '#f0c24a', weaponId: 'spread',

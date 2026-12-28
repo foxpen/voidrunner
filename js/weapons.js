@@ -533,7 +533,7 @@ const Weapons = (() => {
       if (d > range + (e.size || 0)) continue;
       const lead = speed ? d / speed : 0, a = Math.atan2(dy + (e.vy || 0) * lead, dx + (e.vx || 0) * lead);
       const off = Math.abs(Math.atan2(Math.sin(a - dir), Math.cos(a - dir)));
-      if (off > 0.3 + Math.atan2((e.size || 0) * 0.7, d)) continue;
+      if (off > (Player.aiming ? 0.1 : 0.3) + Math.atan2((e.size || 0) * 0.7, d)) continue;
       const sc = off * 500 + d;
       if (sc < score) { score = sc; best = { target: e, angle: a }; }
     }
