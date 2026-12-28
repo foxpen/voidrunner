@@ -5,3 +5,10 @@ Thumbs.db
 www/
 android/
 ios/
+
+# Lokální klíče a nastavení AI nástrojů na GitHub nepatří
+*.key
+*.pem
+.claude/
+.agent/
+.agents/

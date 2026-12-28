@@ -112,7 +112,7 @@ Deep space, enormous scale. The tiny ship flies away from the camera toward a gi
 - **Co se děje:** Kabina zboku. Pilot letí v tichu, na přilbě se třikrát měkce rozsvítí odraz signálu. Pilot pomalu zvedne hlavu a záběr potemní.
 - **Vypravěč:** „Jestli tohle slyšíš... dostal ses blíž než kdokoliv před tebou.“
 - **Zvuk:** Šum rádia, pak cizí klidný hlas. Nakonec úplné ticho.
-- **Pozor:** tuhle větu neříká vypravěč, ale hlas ze signálu. Hra už by ji měla mít namluvenou v souboru `audio/narration/1.mp3`, takže ji nemusíš nahrávat znovu.
+- **Pozor:** tuhle větu neříká vypravěč, ale hlas ze signálu. Namluvená je v záloze na Ploše, `Voidrunner-zaloha/audio/narration/1.mp3`, takže ji nemusíš nahrávat znovu.
 
 ```text
 Inside a small one-seat cockpit, side view of the pilot from the chest up, hands resting on the controls. Warm amber light from outside falls on the helmet. A soft teal light pulses three times across the visor and the cockpit. The pilot slowly lifts their head and looks ahead. The camera moves in very slowly, and in the last second the light gently fades to darkness. The pilot: slim adult astronaut in a matte cream-sand spacesuit with petrol teal pads on the shoulders, upper arms and knees, graphite gloves, belt and boots, a petrol teal backpack, a thick coral fabric scarf around the neck, and a rounded cream helmet with amber stripes and a wide amber-brown visor that fully hides the face. Cinematic stylized 3D animation, hand-painted textures with visible brush strokes, strong dark ink-like contours, matte surfaces, dramatic cinematic light with deep clean shadows, color palette of petrol teal, coral, graphite, cream and amber, crisp clear air, wide 16:9 frame, slow and steady camera.

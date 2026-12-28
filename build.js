@@ -3,8 +3,7 @@ const fs   = require('fs');
 const path = require('path');
 
 const INCLUDE = [
-  'index.html', 'menu.html', 'intro.html', 'onboarding.html',
-  'css', 'js', 'audio',
+  'index.html', 'css', 'js',
 ];
 
 function copyDir(src, dest) {

@@ -115,7 +115,7 @@ cd voidrunner
 npm start
 ```
 
-Then open <https://localhost:3443>. The local certificate is self-signed, so the browser will ask you to confirm it.
+Then open <http://localhost:3443>.
 
 ## License
 
