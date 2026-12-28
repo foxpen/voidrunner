@@ -15,11 +15,7 @@ Free. No download. No account. Mouse and keyboard, gamepad or touch.
 
 ---
 
-## The jump
-
-Beat a boss and the camera cuts to your pilot. The stars start to stretch in the visor. Then everything turns white, and you are flying the tunnel yourself.
-
-<img src="docs/screenshots/jump.webp" alt="The hyperspace jump: a side shot of the pilot's helmet, stretching stars, a white flash and the flight through the tunnel" width="100%">
+<img src="docs/screenshots/jump.webp" alt="VOID RUNNER gameplay" width="100%">
 
 ## About the game
 
