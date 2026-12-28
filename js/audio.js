@@ -144,7 +144,7 @@ const Audio = (() => {
   }
 
   function suspend() {
-    paused = true;
+    paused = true; if ('speechSynthesis' in window) speechSynthesis.cancel();
     try { if (ctx && ctx.state !== 'closed') ctx.suspend()?.catch?.(() => {}); } catch (e) {}
   }
 
@@ -660,6 +660,10 @@ const Audio = (() => {
     dash:       { fn: _sfxDash,       gap: 0.05,  max: 3, pri: 2 },
     blink:      { fn: _sfxBlink,      gap: 0.08,  max: 2, pri: 2 },
     jump:       { fn: _sfxJump,       gap: 0.5,   max: 1, pri: 3 },
+    calm:       { fn: _sfxCalm,       gap: 0.5,   max: 1, pri: 3 },
+    lock:       { fn: _sfxLock,       gap: 0.5,   max: 1, pri: 3 },
+    count:      { fn: _sfxCount,      gap: 0.2,   max: 1, pri: 3 },
+    spool:      { fn: _sfxSpool,      gap: 0.5,   max: 1, pri: 3 },
     horde:      { fn: _sfxHorde,      gap: 0.5,   max: 1, pri: 3 },
     charge:     { fn: _sfxCharge,     gap: 0.15,  max: 2, pri: 3 },
     beam:       { fn: _sfxBeam,       gap: 0.1,   max: 2, pri: 3 },
@@ -990,6 +994,49 @@ const Audio = (() => {
     _burst(v, 'white', T, 1.3, 0.2, 0.01, { type: 'bandpass', f0: 4200, f1: 300, q: 0.8 });
   }
 
+  // Ticho po bossovi: hudba ustoupí a zůstane jen hluboký dech kabiny
+  function _sfxCalm(v, t) {
+    _verb(v, 0.6); _duckMusic(0.16, 13.5);
+    [55, 82.41, 110.3].forEach((f, i) => _tone(v, 'sine', f, f, t, 7, [0.2, 0.1, 0.06][i], 2.2));
+    _burst(v, 'white', t, 6, 0.035, 2.5, { type: 'lowpass', f0: 420, f1: 240 });
+  }
+  // Počítač zaměřil bod skoku: tři pípnutí a dosednutí
+  function _sfxLock(v, t) {
+    _verb(v, 0.35);
+    [[0, 784], [0.16, 784], [0.32, 1174.7]].forEach(([d, f]) => { _tone(v, 'triangle', f, f, t + d, 0.22, 0.13, 0.004); _tone(v, 'sine', f * 2, f * 2, t + d, 0.12, 0.04, 0.004); });
+    _tone(v, 'sine', 90, 60, t + 0.32, 0.7, 0.22, 0.01);
+  }
+  function _sfxCount(v, t) {
+    _verb(v, 0.3);
+    _tone(v, 'triangle', 587.3, 587.3, t, 0.3, 0.12, 0.004); _tone(v, 'sine', 73, 55, t, 0.5, 0.34, 0.006);
+  }
+  // Motor se roztáčí celý odpočet, 7 s
+  function _sfxSpool(v, t) {
+    _verb(v, 0.4);
+    [41.2, 61.7, 82.4].forEach((f, i) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.6, t + 7); _swell(v, o, t, 6.9, 7.1, [0.16, 0.1, 0.07][i], { f0: 140, f1: 1500, q: 1 }); });
+    const n = ctx.createBufferSource(); n.buffer = noise.white; _swell(v, n, t, 6.9, 7.1, 0.12, { type: 'bandpass', f0: 180, f1: 2200, q: 1.2 });
+  }
+
+  // Hlas palubního počítače: řeč prohlížeče, bez stahování. Když hlas není, zůstane text a pípání
+  let _who = null; if ('speechSynthesis' in window) speechSynthesis.getVoices();   // seznam hlasů se načítá se zpožděním
+  function _pickVoice() {
+    const all = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang) && v.localService);   // jen hlas ze zařízení, nic se neposílá ven
+    return all.find(v => /zira|samantha|hazel|female|aria|jenny/i.test(v.name)) || all[0] || null;
+  }
+  function say(text) {
+    if (!ctx || !sfxEnabled || paused || !('speechSynthesis' in window)) return;
+    try {
+      _who = _who || _pickVoice(); if (!_who) return;
+      const u = new SpeechSynthesisUtterance(text); u.voice = _who; u.lang = _who.lang; u.rate = 1.02; u.pitch = 0.75; u.volume = 0.9;
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+  // Konec odpočtu: umlčí hlas i rozběh motoru
+  function hush() {
+    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
+    voices.filter(v => v.type === 'spool' || v.type === 'calm').forEach(_kill);
+  }
+
   function _sfxDash(v, t) {
     _burst(v, 'white', t, 0.24, 0.2, 0.01, { type: 'bandpass', f0: 2600, f1: 420, q: 1.4 });
     _tone(v, 'sine', 190, 55, t, 0.2, 0.26);
@@ -1040,7 +1087,7 @@ const Audio = (() => {
   }
 
   return {
-    init, resume, suspend, startMusic, stopMusic, setIntensity, setDanger, sfx, duck: voiceDuck,
+    init, resume, suspend, startMusic, stopMusic, setIntensity, setDanger, sfx, say, hush, duck: voiceDuck,
     setMusic, setSfx, setTrack, nextTrack,
     get tracks() { return [...TRACK_IDS.map(id => ({ id, name: TRACKS[id].name, desc: TRACKS[id].desc })), { id: 'mix', name: 'SHUFFLE', desc: 'New music after every boss' }]; },
     get choice() { return choice; }, get track() { return track; },

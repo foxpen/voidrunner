@@ -89,9 +89,10 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
   },
   // Průlet s kamerou za lodí: rozměry v jednotkách prostoru, SPEED za snímek
   FLIGHT: { SPEED: 23, LENGTH: 30000, FAR: 5400, BACK: 300, ABOVE: 105, HORIZON: 0.4, RX: 430, RY: 200, STEER: 1.75, HIT: 22, GAP: 365, GATE: 2700, RING: 105, RING_CRYSTALS: 2, FIRE: 9, BOLT: 95, AIM_Z: 1700,
-    JUMP: { HELM: 130, GO: 78, OUT: 90 },   // helma, natažení hvězd, výstup (snímky)
-    // Tunel mezi systémy: R poloměr, WALL/ROCK/HEAL kolik ze stability (0–1) bere stěna za snímek, kámen, a vrací střed
-    HYPER: { SPEED: 31, LENGTH: 26000, R: 430, DRIFT: 330, WALL: 0.011, ROCK: 0.24, HEAL: 0.0012, GAP: 640, GATE: 3000, CRYSTALS: 8, LOOK: 0.85 } },
+    // Snímky: loď v dálce po bossovi, počítač hledá bod skoku, odpočet od COUNT (posledních HELM z něj je na pilotovi, před tím za lodí), natažení hvězd, výstup
+    JUMP: { CALM: 190, LOCK: 200, COUNT: 7, TICK: 60, HELM: 180, GO: 78, OUT: 90 },
+    // Tunel mezi systémy: R poloměr, WALL/HEAL kolik ze stability (0–1) bere stěna za snímek a vrací střed
+    HYPER: { SPEED: 31, LENGTH: 26000, R: 430, DRIFT: 430, WALL: 0.012, HEAL: 0.0012, GATE: 2600, CRYSTALS: 8, LOOK: 0.85 } },
 
   // Strop počtu nepřátel na mapě — chrání FPS (žádný object pooling)
   MAX_ENEMIES: 70,

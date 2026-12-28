@@ -268,7 +268,7 @@ const GFX = (() => {
     });
     if (state !== STATE.PLAYING) return;
     const inv = Player.invincible, id = SHIP_COL[Player.ship] ? Player.ship : 'fighter', s0 = Player.h * 2, s = s0 + (60 * f.project(0, 0, f.ship.Z).k - s0) * v, x = Player.x, y = Player.y;
-    const ax = (1.2 + Utils.clamp(f.ship.vy * 0.02, -0.28, 0.28)) * v, az = Player.heading * (1 - v) + f.ship.bank * 0.25 * v, ay = f.ship.bank * 0.9 * v, ox = Math.cos(ay), sx = Math.sin(az), cx = Math.cos(az);
+    const side = f.ship.side, ax = side ? 0.16 : (1.2 + Utils.clamp(f.ship.vy * 0.02, -0.28, 0.28)) * v, az = side ? 1.5 + f.ship.bank * 0.3 : Player.heading * (1 - v) + f.ship.bank * 0.25 * v, ay = side ? -1.3 + f.ship.bank : f.ship.bank * 0.9 * v, ox = Math.cos(ay), sx = Math.sin(az), cx = Math.cos(az);
     meshes.me = meshes.halo = meshes[id];
     for (let i = 0; i < 8; i++) { const a = i * 0.7854; put('halo', x + Math.cos(a) * 1.9, y + Math.sin(a) * 1.9, 18, az, ax, ay, s, s, s, TRIM, TRIM, { seed: 0.12, flash: 0.7 }); put('halo', x + Math.cos(a) * 5, y + Math.sin(a) * 5, -50, az, ax, ay, s, s, s, [0, 0, 0], [0, 0, 0], { seed: 0.12, far: 1 }); }
     put('me', x, y, 18, az, ax, ay, s, s, s, TRIM.map(q => q * 0.6), hullOf(id), { seed: 0.12, flash: inv > 0 && Math.floor(inv / 4) % 2 ? 0.75 : 0 });
@@ -276,7 +276,9 @@ const GFX = (() => {
     const pw = (Player.dashing ? 1.7 : activePU.speed > 0 ? 1.35 : 1) * (1 + 0.08 * Math.sin(now * 47)), ec = activePU.speed > 0 ? [0.35, 1, 0.6] : [0.3, 0.75, 1];
     (id === 'scout' ? [-0.17, 0.17] : id === 'tank' ? [-0.6, 0, 0.6] : [-0.42, 0, 0.42]).forEach((e, i) => {
       const q = e * s * ox, d = s * 0.6 * Math.cos(ax), px = x + q * cx - d * sx, py = y + q * sx + d * cx - e * s * Math.sin(ay) * Math.sin(ax), r = s * 0.42 * pw;
-      jets.push([px, py, r, ec, i]);
+      if (side) {   // z boku je vidět celý plamen za motorem
+        if (!i) for (let j = 0; j < 7; j++) jets.push([x - s * (0.62 + j * 0.13) * Math.sin(az), y + s * (0.62 + j * 0.13) * Math.cos(az), r * (0.8 - j * 0.1), ec, i]);
+      } else jets.push([px, py, r, ec, i]);
     });
     light(x, y + s, 60, s * 5, ec, 0.7, 9);
     if (activePU.shield > 0) fx(4, x, y, s * 1.5, s * 1.5, Math.min(1, activePU.shield / 120), 0, 0, [0.25, 0.7, 1], 1);
@@ -513,7 +515,7 @@ const GFX = (() => {
     inPlay = inGame;
     scroll = (scroll + dt * 0.012 * (inGame ? 0.25 : diff) * slow) % 64;   // ve hře dělá pohyb let lodi, ne samospád
     const crowd = Utils.clamp((Enemies.list.length + Enemies.bullets.length * 0.5 + (Boss.view ? Boss.view.bullets.length * 0.4 : 0) - 8) / 26, 0, 1);
-    mute += ((inGame ? 0.72 + 0.28 * crowd : 0) - mute) * Math.min(1, dt * (inGame ? 1.6 : 4));
+    mute += ((inGame ? Flight.cine ? 0.1 : 0.72 + 0.28 * crowd : 0) - mute) * Math.min(1, dt * (inGame ? 1.6 : 4));
     const wantWarp = cine ? cine.warp || 0 : Flight.on ? 0 : typeof warpFlash !== 'undefined' && warpFlash > 0 ? 3 : 0; warp += (wantWarp - warp) * Math.min(1, dt * 5);
     kick = reduced || !inGame ? kick * 0.9 : Math.min(1, Fx.damagePulse * 1.2 + Fx.bossHitFlash * 0.25);
     hit.a *= Math.pow(0.9, dt * 60);
@@ -543,7 +545,7 @@ const GFX = (() => {
     const main = T.ms || T.scene;
     if (hy) {
       const F = Flight.hyper, G = CFG.FLIGHT, Y = G.HYPER; u = bind(P.hyper, main); sampler(u.uT, 0, tex, true);
-      gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uMode, hy - 1); gl.uniform1f(u.uJ, F.j); gl.uniform1f(u.uStretch, F.stretch); gl.uniform1f(u.uS, F.dist); gl.uniform1f(u.uStab, F.stab);
+      gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uMode, hy - 1); gl.uniform1f(u.uJ, F.j); gl.uniform1f(u.uBend, _calmCamera ? 0.25 : 1); gl.uniform1f(u.uStretch, F.stretch); gl.uniform1f(u.uS, F.dist); gl.uniform1f(u.uStab, F.stab);
       gl.uniform4f(u.uCam, Flight.cam.X - sx, Flight.cam.Y - sy, Flight.k0, 0); gl.uniform4f(u.uGeo, G.BACK, Y.R, G.HORIZON, Y.LOOK); quad();
     } else {
     u = bind(P.sky, main); sampler(u.uBG, 1, T.bg.tex); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uScroll, scroll); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uWarp, warp); gl.uniform1f(u.uMute, mute); gl.uniform2f(u.uOff, ox, oy); quad();

@@ -9,9 +9,9 @@ const Flight = (() => {
   let rocks = [], gates = [], bolts = [], dust = [], gate = { X: 0, Y: 0 }, passed = 0, seen = 0, done = false;
   let st = '', hyper = false, stab = 1, hold = 0, scrape = 0;
   let jt = -1, stars = [], stretch = 0, white = 0, swapped = false;   // hyperskok po bossovi: jt = snímek, -1 = neběží
-  const ship = { Z: 0, X: 0, Y: 0, vx: 0, vy: 0, bank: 0 }, cam = { X: 0, Y: 0 }, aim = { X: 0, Y: 0, x: 0, y: 0 };
+  const ship = { side: false, Z: 0, X: 0, Y: 0, vx: 0, vy: 0, bank: 0 }, cam = { X: 0, Y: 0 }, aim = { X: 0, Y: 0, x: 0, y: 0 };
 
-  function reset() { on = live = done = swapped = false; view = 0; jt = -1; st = ''; stretch = white = ship.Z = 0; stars = []; rocks = []; gates = []; bolts = []; }
+  function reset() { if (jt >= 0) Audio.hush(); on = live = done = swapped = false; view = 0; jt = -1; st = ''; stretch = white = ship.Z = 0; ship.side = false; stars = []; rocks = []; gates = []; bolts = []; }
 
   function begin() {
     reset(); on = true; t = dist = passed = seen = 0; V = C.SPEED * 0.4; next = 500; gateAt = C.GATE * 0.8; fire = 0;
@@ -20,16 +20,24 @@ const Flight = (() => {
     for (let i = 0; i < 26; i++) _rock((Math.random() - 0.5) * 3000, (Math.random() < 0.5 ? -1 : 1) * (470 + Math.random() * 700), 900 + Math.random() * (C.FAR - 900), 60 + Math.random() * 110);
   }
 
-  // ── Hyperskok: pilotova helma → hvězdy se natáhnou → bílo → let tunelem → bílo → nové místo ──
+  // ── Hyperskok: loď v hlubokém vesmíru → počítač najde bod skoku → odpočet za lodí, hvězdy se natahují → helma → bílo → tunel → bílo → nové místo ──
   const J = C.JUMP, HY = C.HYPER;
   function jump(tunnel) {
-    reset(); on = true; jt = 0; st = GFX.on ? 'helm' : 'go'; hyper = tunnel; dust = []; V = 0; view = GFX.on ? 1 : 0; dist = 0; stab = 1; _center();
-    stars = Array.from({ length: 300 }, () => ({ a: Math.random() * Math.PI * 2, r: 0.05 + Math.random() ** 0.7 * 1.1, v: 0.5 + Math.random(), w: 0.6 + Math.random() * 1.9, c: Math.random() < 0.6 ? '#eef8ff' : Math.random() < 0.6 ? '#9fdcec' : '#ffe2ae' }));
-    Audio.sfx('charge');
+    reset(); on = true; jt = 0; st = 'calm'; hyper = tunnel; dust = []; V = 0; view = 0; dist = 0; stab = 1; _center();
+    stars = Array.from({ length: 300 }, () => ({ a: Math.random() * Math.PI * 2, r: 0.05 + Math.random() ** 0.7 * 1.1, v: 0.5 + Math.random(), x: Math.random(), y: Math.random(), w: 0.45 + Math.random() ** 4 * 3.4, c: Math.random() < 0.6 ? '#eef8ff' : Math.random() < 0.6 ? '#9fdcec' : '#ffe2ae' }));
+    Audio.sfx('calm');
   }
-  function _center() { ship.X = ship.Y = ship.Z = ship.vx = ship.vy = ship.bank = 0; cam.X = 0; cam.Y = -C.ABOVE; aim.X = aim.Y = 0; }
+  function _center() { ship.X = ship.Y = ship.Z = ship.vx = ship.vy = ship.bank = 0; ship.side = false; cam.X = 0; cam.Y = -C.ABOVE; aim.X = aim.Y = 0; }
   function _to(s) { st = s; jt = 0; }
-  function skip() { if (st === 'helm' && jt > 12 && jt < J.HELM - 1) jt = J.HELM - 1; }
+  const SHIP_T = () => J.COUNT * J.TICK - (GFX.on ? J.HELM : 0);   // jak dlouhá část odpočtu je na lodi
+  // V klidu po bossovi se přeskočit nedá: hráč ještě kliká z boje
+  function skip() { if (st === 'lock' && jt > 20 || st === 'count' || st === 'helm' && jt > 12) _go(); }
+  function _go() { _to('go'); view = 1; Audio.hush(); Audio.sfx('jump'); }
+  // Kolik zbývá na odpočtu, 0 = neběží
+  function _left() { return Math.max(0, Math.ceil(_rest() / J.TICK)); }
+  function _rest() { return st === 'count' ? J.COUNT * J.TICK - jt : st === 'helm' ? J.HELM - jt : 0; }
+  let said = 0;
+  function _tick() { const n = _left(); if (n && n !== said) { said = n; Audio.say(['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'][n]); Audio.sfx('count'); } }
   window.addEventListener('pointerdown', e => { if (!paused && !(e.target && e.target.closest && e.target.closest('button'))) skip(); });
   window.addEventListener('keydown', e => { if (!paused && !e.repeat && ['Space', 'Enter', 'ShiftLeft', 'ShiftRight'].includes(e.code)) skip(); });
 
@@ -40,13 +48,23 @@ const Flight = (() => {
   function _jumpStep() {
     const r = (a, b) => Utils.clamp((jt - a) / (b - a), 0, 1), calm = _calmCamera ? 0.2 : 1; jt++;
     let goal = 0;
-    if (st === 'helm') {
-      if (Input.pad && Input.pad.a) skip();
-      stretch = r(J.HELM * 0.4, J.HELM) ** 2 * calm;
-      if (jt >= J.HELM) { _to('go'); Audio.sfx('jump'); }
+    if (Input.pad && Input.pad.a) skip();
+    if (st === 'calm') {   // střih přes černou na loď v dálce
+      if (jt >= 18) { view = 1; _wide((jt - 18) / (J.CALM + J.LOCK)); }
+      if (jt >= J.CALM) { _to('lock'); Audio.sfx('lock'); Audio.say('Jump point located.'); }
+    } else if (st === 'lock') {
+      _wide((J.CALM - 18 + jt) / (J.CALM + J.LOCK));
+      if (jt === Math.round(J.LOCK * 0.5)) Audio.say('Initiating jump sequence.');
+      if (jt >= J.LOCK) { _to('count'); said = 0; Audio.sfx('spool'); }
+    } else if (st === 'count') {
+      _shot(r(0, SHIP_T() + 20)); stretch = 0.3 * r(20, SHIP_T()) ** 1.7 * calm; _tick();
+      if (jt >= SHIP_T()) { if (GFX.on) _to('helm'); else _go(); }
+    } else if (st === 'helm') {
+      stretch = (0.16 + 0.6 * r(0, J.HELM) ** 1.7) * calm; _tick();
+      if (jt >= J.HELM) _go();
     } else if (st === 'go') {
-      view = Math.max(view, r(0, 45)); stretch = Math.max(0.12, r(0, J.GO)) ** 1.8 * calm; goal = jt > J.GO - 26 ? 1 : 0;
-      ship.Z = r(J.GO - 34, J.GO) ** 2.4 * 2600 * calm;
+      view = 1; stretch = (0.55 + 0.45 * r(0, J.GO) ** 1.6) * calm; goal = jt > J.GO - 26 ? 1 : 0;
+      _shot(1); ship.Z += r(J.GO - 34, J.GO) ** 2.4 * 2600 * calm;
       if (jt >= J.GO + 6) { if (hyper) _enter(); else _land(); }
     } else if (st === 'tunnel') {
       const end = stab <= 0 || dist >= HY.LENGTH; goal = end ? 1 : 0; live = !end && Rounds.phase === 'JUMP'; _tunnel();
@@ -57,12 +75,24 @@ const Flight = (() => {
       if (jt >= J.OUT) { reset(); return; }
     }
     white = Utils.clamp(white + (goal ? 1 / 24 : -1 / 44), 0, 1);
-    if (stretch > 0) stars.forEach(s => { s.r *= 1 + (0.004 + stretch * 0.075) * s.v; if (s.r > 1.5) { s.r = 0.04 + Math.random() * 0.3; s.a = Math.random() * Math.PI * 2; } });
+    if (stretch > 0) stars.forEach(s => { s.r *= 1 + (0.003 + stretch * 0.07) * s.v * (0.7 + Math.min(1, s.w / 2.4) * 0.6); if (s.r > 1.5) { s.r = 0.04 + Math.random() * 0.3; s.a = Math.random() * Math.PI * 2; } });
     if (st !== 'tunnel') Player.update(W, H, { x: 0, y: 0 }, activePU, null);
     _place();
   }
+  // Loď v hlubokém vesmíru z boku: letí zleva doprava, hvězdy vepředu ubíhají proti ní
+  function _wide(k) {
+    const w = Math.min(1, W / H / 1.6); cam.X = 0; cam.Y = -C.ABOVE;
+    ship.side = true; ship.Z = 50 - 50 * k; ship.X = (-430 + 410 * k) * w; ship.Y = 52 + Math.sin(t / 60) * 4; ship.bank = 0.05 * Math.sin(t / 70);
+    stars.forEach(s => { s.x -= (0.0002 + Math.min(1, s.w / 2.4) ** 2 * 0.0042) * (_calmCamera ? 0.3 : 1); if (s.x < -0.03) { s.x = 1.03; s.y = Math.random(); } });
+  }
+  // Záběr na loď: kamera pomalu najíždí a klouže kolem ní, k = 0 až 1
+  function _shot(k) {
+    const e = k * k * (3 - 2 * k), m = _calmCamera ? 0.3 : 1;
+    ship.side = false; ship.Z = (-40 - 110 * e) * m; ship.X = 0; cam.X = (-30 + 52 * e) * m; cam.Y = -C.ABOVE + 52 * e * m;
+    ship.bank = (0.24 - 0.34 * e) * m; ship.Y = Math.sin(t / 46) * 3;
+  }
   function _enter() {
-    _to('tunnel'); _center(); stretch = 0; hold = 0; stab = 1; view = 1; white = 1; dist = 0; next = 1500; gateAt = 1900; V = HY.SPEED; passed = 0;
+    _to('tunnel'); _center(); stretch = 0; hold = 0; stab = 1; view = 1; white = 1; dist = 0; gateAt = 1900; V = HY.SPEED; passed = 0;
     if (!_calmCamera) { shakeTime = 14; shakeIntensity = 6; }
     UI.showNotify('STAY IN THE MIDDLE OF THE TUNNEL', '#f2d488');
   }
@@ -72,7 +102,7 @@ const Flight = (() => {
     if (!_calmCamera) { shakeTime = 16; shakeIntensity = 7; }
   }
 
-  // Let tunelem: zatáčky vynášejí loď ke stěně, stěna a trosky berou stabilitu. Na nule tě skok vyhodí
+  // Let tunelem: zatáčky vynášejí loď ke stěně a stěna bere stabilitu. Na nule tě skok vyhodí
   function _tunnel() {
     const move = Input.getMove();
     if (live && Input.take('dash') && Player.startDash(move)) Audio.sfx('dash');
@@ -80,7 +110,7 @@ const Flight = (() => {
     const s0 = slope(dist), s1 = slope(dist + V); dist += V; V += (HY.SPEED * (1 + Rounds.current * 0.02) - V) * 0.05;
     const px = -(s1[0] - s0[0]) * HY.DRIFT, py = -(s1[1] - s0[1]) * HY.DRIFT;
     ship.vx = Player.vx * C.STEER; ship.vy = Player.vy * C.STEER; ship.X += ship.vx + px; ship.Y += ship.vy + py;
-    ship.bank += (Utils.clamp(ship.vx * 0.07, -1, 1) - ship.bank) * 0.14;
+    ship.bank += (Utils.clamp(ship.vx * 0.1 - px * 0.11, -1.2, 1.2) - ship.bank) * 0.1;   // naklání se do zatáčky i sama
     cam.X += (ship.X * 0.8 - cam.X) * 0.12; cam.Y += (ship.Y * 0.8 - C.ABOVE * 0.8 - cam.Y) * 0.12;
     const q = Math.hypot(ship.X, ship.Y), lim = HY.R * 0.8; scrape *= 0.85;
     if (q > lim) {
@@ -88,28 +118,29 @@ const Flight = (() => {
       if (live) { stab -= HY.WALL; shakeTime = Math.max(shakeTime, 6); shakeIntensity = 4; if (jt % 3 === 0) Particles.spawn(Player.x + ship.X / q * 30, Player.y + ship.Y / q * 30, '#ffd68c', 4); if (jt % 14 === 0) Audio.sfx('hit'); }
     } else if (live && q < lim * 0.7) stab = Math.min(1, stab + HY.HEAL);
 
-    while (dist + C.FAR > next && next < HY.LENGTH - 700) {
-      const Z = next - dist, a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * HY.R * 0.62;
-      if (next > gateAt) { gates.push({ X: Math.cos(a) * d * 0.7, Y: Math.sin(a) * d * 0.7, Z, got: 0 }); gateAt = next + HY.GATE; next += 420; continue; }
-      const hot = Math.random() < 0.35; _rock(hot ? ship.X * 0.8 : Math.cos(a) * d, hot ? ship.Y * 0.8 : Math.sin(a) * d, Z, 40 + Math.random() * 34); next += HY.GAP * (0.7 + Math.random() * 0.6);
+    // V tunelu nic nepřekáží, jen kruhy z krystalů ukazují, kudy se dá zatáčka proletět
+    while (dist + C.FAR > gateAt && gateAt < HY.LENGTH - 700) {
+      const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * HY.R * 0.43;
+      gates.push({ X: Math.cos(a) * d, Y: Math.sin(a) * d, Z: gateAt - dist, got: 0 }); gateAt += HY.GATE;
     }
-    rocks.forEach(o => {
-      const z0 = o.Z; o.Z -= V; o.rot += o.spin; o.hit *= 0.8;
-      if (live && Player.invincible <= 0 && o.Z < o.R * 0.55 && z0 > -o.R * 0.55 && Math.hypot(o.X - ship.X, o.Y - ship.Y) < o.R * 0.8 + C.HIT) {
-        stab -= HY.ROCK; Player.invincible = 40; o.dead = true; shakeTime = 14; shakeIntensity = 8; Particles.spawnExplosion(Player.x, Player.y - 20, 46); Audio.sfx('explode', { x: Player.x, size: 40 });
-      }
-    });
     gates.forEach(_gate);
-    rocks = rocks.filter(o => !o.dead && o.Z > -C.BACK * 0.72); gates = gates.filter(g => g.Z > -C.BACK * 0.7);
+    gates = gates.filter(g => g.Z > -C.BACK * 0.7);
     if (live && stab <= 0) { stab = 0; live = false; UI.showNotify('JUMP COLLAPSED', '#e2604c'); if (Player.lives > 1) takeDamage(); }   // boss je poražený: poslední život tunel nevezme
   }
 
   // Přes obraz: stabilita a kolik zbývá do výstupu
   function drawHUD(ctx) {
+    if (jt >= 0 && ['calm', 'lock', 'count', 'go'].includes(st)) {
+      const bar = H * 0.1 * (st === 'calm' ? jt < 18 ? 0 : 1 : st === 'go' ? 1 - Utils.clamp((jt - 20) / 30, 0, 1) : 1);
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, bar); ctx.fillRect(0, H - bar, W, bar);
+      const dark = st === 'calm' ? jt < 18 ? jt / 14 : 1 - (jt - 18) / 40 : st === 'count' ? 1 - jt / 9 : 0; if (dark > 0) { ctx.globalAlpha = Math.min(1, dark); ctx.fillRect(-20, -20, W + 40, H + 40); ctx.globalAlpha = 1; }
+      if (st === 'lock' || st === 'count') { _drawLock(ctx); _drawCount(ctx); }
+      if (st !== 'go') return;
+    }
     if (st === 'helm' && jt >= 0) {
-      const bar = H * 0.1 * Math.min(1, jt / 14); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, bar); ctx.fillRect(0, H - bar, W, bar);
+      const bar = H * 0.1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, bar); ctx.fillRect(0, H - bar, W, bar);
       const k = Math.max(1 - jt / 12, 1 - (J.HELM - jt) / 5); if (k > 0) { ctx.globalAlpha = Math.min(1, k); ctx.fillRect(-20, -20, W + 40, H + 40); ctx.globalAlpha = 1; }
-      ctx.save(); ctx.globalAlpha = 0.6 * Utils.clamp((jt - 20) / 20, 0, 1); ctx.font = `600 15px ${Utils.WORD}`; ctx.textAlign = 'right'; ctx.fillStyle = '#efe6d6'; ctx.fillText(Input.touchSeen ? 'tap to skip' : 'click to skip', W - 24, H - H * 0.05 + 5); ctx.restore(); return;
+      ctx.save(); ctx.globalAlpha = 0.6 * Utils.clamp((jt - 20) / 20, 0, 1); ctx.font = `600 15px ${Utils.WORD}`; ctx.textAlign = 'right'; ctx.fillStyle = '#efe6d6'; ctx.fillText(Input.touchSeen ? 'tap to skip' : 'click to skip', W - 24, H - H * 0.05 + 5); ctx.restore(); _drawCount(ctx); return;
     }
     if (st !== 'tunnel' || jt < 0 || state !== STATE.PLAYING) return;
     const w = Math.min(320, W * 0.6), x = W / 2 - w / 2, y = H - (W < 560 ? 190 : 112), col = stab > 0.55 ? '#7fcf9a' : stab > 0.28 ? '#f0c24a' : '#e2604c';
@@ -120,15 +151,49 @@ const Flight = (() => {
     ctx.font = `700 15px ${Utils.WORD}`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(6,16,20,0.9)'; ctx.fillStyle = '#efe6d6'; ctx.lineJoin = 'round';
     ctx.strokeText('Jump stability', W / 2, y - 15); ctx.fillText('Jump stability', W / 2, y - 15); ctx.restore();
   }
+  // Číslo odpočtu: na lodi i na helmě stojí na stejném místě
+  function _drawCount(ctx) {
+    const n = _left(); if (!n) return;
+    const p = (J.TICK - (_rest() % J.TICK || J.TICK)) / J.TICK, y = H * 0.8, s = Math.min(W * 0.2, H * 0.13) * (1 + 0.22 * Math.max(0, 1 - p * 6));
+    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.globalAlpha = Utils.clamp((1 - p) * 5, 0, 1);
+    ctx.font = `700 ${s}px ${Utils.WORD}`; ctx.lineWidth = s * 0.13; ctx.strokeStyle = 'rgba(6,16,20,0.92)'; ctx.fillStyle = n < 3 ? '#ffc46b' : '#efe6d6'; ctx.strokeText(n, W / 2, y); ctx.fillText(n, W / 2, y); ctx.restore();
+  }
+  // Zaměření bodu skoku: oblouky se sevřou kolem místa, kam loď letí, a dole mluví počítač
+  function _drawLock(ctx) {
+    const x = W / 2 - cam.X * 0.06, y = H * C.HORIZON, m = Math.min(W, H), q = st === 'count' ? 1 : Utils.clamp(jt / 70, 0, 1), e = 1 - (1 - q) ** 3, R = m * (0.42 - 0.27 * e), fade = st === 'count' ? 0 : 1;
+    ctx.save(); ctx.lineCap = 'round'; ctx.globalAlpha = e * (0.35 + 0.65 * fade);
+    [['rgba(6,16,20,0.75)', 7], [q >= 1 ? '#ffc46b' : '#8fdce0', 3]].forEach(([c, w]) => {
+      ctx.strokeStyle = c; ctx.lineWidth = w;
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4 + (1 - e) * 2.4; ctx.beginPath(); ctx.arc(x, y, R, a - 0.42, a + 0.42); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * R * 1.08, y + Math.sin(a) * R * 1.08); ctx.lineTo(x + Math.cos(a) * R * 1.22, y + Math.sin(a) * R * 1.22); ctx.stroke(); }
+    });
+    if (st === 'lock') {
+      const half = J.LOCK * 0.5, two = jt >= half, s = two ? 'Initiating jump sequence' : 'Jump point located', k = two ? jt - half : jt, fs = Math.min(34, W * 0.06);
+      ctx.globalAlpha = Utils.clamp((jt - 6) / 12, 0, 1); ctx.font = `700 ${fs}px ${Utils.WORD}`; ctx.lineJoin = 'round'; ctx.textAlign = 'left'; ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(6,16,20,0.92)'; ctx.fillStyle = '#efe6d6';
+      const show = s.slice(0, Math.ceil(k * 0.6)), x0 = W / 2 - ctx.measureText(s).width / 2; ctx.strokeText(show, x0, H * 0.81); ctx.fillText(show, x0, H * 0.81);
+    }
+    ctx.globalAlpha = 0.6; ctx.font = `600 15px ${Utils.WORD}`; ctx.textAlign = 'right'; ctx.fillStyle = '#efe6d6'; ctx.fillText(Input.touchSeen ? 'tap to skip' : 'click to skip', W - 24, H - H * 0.05 + 5);
+    ctx.restore();
+  }
   function _drawJump(ctx) {
     const cx = W / 2 - cam.X * 0.06, cy = H * C.HORIZON, R = Math.hypot(W, H) * 0.55, q = view * view * (3 - 2 * view);
+    if (ship.side) {
+      ctx.save(); ctx.lineCap = 'round'; const sz = 60 * project(0, 0, ship.Z).k; ctx.beginPath(); ctx.rect(-40, -40, W + 80, H + 80); ctx.ellipse(Player.x, Player.y, sz * 1.1, sz * 0.36, 0, 0, Math.PI * 2); ctx.clip('evenodd');
+      stars.forEach(s => { const near = Math.min(1, s.w / 2.4), x = s.x * W, y = s.y * H; ctx.globalAlpha = 0.35 + 0.5 * near; ctx.strokeStyle = s.c; ctx.lineWidth = 0.7 + near * 1.7; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 0.5 + near * near * 26, y); ctx.stroke(); });
+      ctx.restore(); return;
+    }
     ctx.save(); ctx.lineCap = 'round';
-    if (stretch > 0.02) { ctx.fillStyle = `rgba(4,10,16,${0.55 * Math.min(1, stretch * 3)})`; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.ellipse(Player.x, Player.y, 95 * k0, 60 * k0, 0, 0, Math.PI * 2); ctx.fill('evenodd'); }
+    if (stretch > 0.01) {   // okolí potemní, kolem lodi měkce zůstane světlo
+      const d = 0.6 * Math.min(1, stretch * 1.6), g = ctx.createRadialGradient(Player.x, Player.y, 60 * k0, Player.x, Player.y, 420 * k0); g.addColorStop(0, 'rgba(4,10,16,0)'); g.addColorStop(1, `rgba(4,10,16,${d})`);
+      ctx.fillStyle = g; ctx.fillRect(-20, -20, W + 40, H + 40);
+    }
+    // Hvězdy jsou za lodí: její obrys se z nich vystřihne
+    const sz = 60 * project(0, 0, ship.Z).k; ctx.beginPath(); ctx.rect(-40, -40, W + 80, H + 80); ctx.ellipse(Player.x, Player.y + sz * 0.04, sz * 1.06, sz * 0.4, ship.bank * 0.6, 0, Math.PI * 2); ctx.clip('evenodd');
+    // Čára se od středu rozšiřuje: vzdálený konec tenký, blízký silný. Velké w = blízká hvězda, je jasnější a rychlejší
     stars.forEach(s => {
-      const a = Math.cos(s.a), b = Math.sin(s.a), r1 = s.r * R, r0 = r1 / (1 + stretch * 5 * s.v), al = q * Utils.clamp(s.r * 4 - 0.15, 0, 1) * (0.35 + 0.65 * Math.min(1, stretch * 2));
+      const a = Math.cos(s.a), b = Math.sin(s.a), near = Math.min(1, s.w / 2.4), r1 = s.r * R, r0 = r1 / (1 + stretch * (3 + near * 5) * s.v), al = q * Utils.clamp(s.r * 4 - 0.15, 0, 1) * (0.3 + 0.35 * near + 0.45 * Math.min(1, stretch * 2));
       if (al <= 0.02) return;
-      ctx.globalAlpha = al; ctx.strokeStyle = s.c; ctx.lineWidth = s.w * (0.8 + s.r * 1.4) * (1 + stretch);
-      ctx.beginPath(); ctx.moveTo(cx + a * r0, cy + b * r0); ctx.lineTo(cx + a * r1 + 0.01, cy + b * r1); ctx.stroke();
+      const h = s.w * (0.8 + s.r * 1.5) * (1 + stretch) * 0.5 + 0.2, x1 = cx + a * r1, y1 = cy + b * r1;
+      ctx.globalAlpha = Math.min(1, al); ctx.fillStyle = s.c; ctx.beginPath(); ctx.moveTo(cx + a * r0, cy + b * r0); ctx.lineTo(x1 - b * h, y1 + a * h); ctx.arc(x1, y1, h, s.a + Math.PI / 2, s.a - Math.PI / 2, true); ctx.closePath(); ctx.fill();
     });
     ctx.restore();
   }
@@ -291,7 +356,7 @@ const Flight = (() => {
 
   function draw(ctx) {
     if (!GFX.on) _draw2D(ctx);
-    if (jt >= 0) { if (st === 'go' || st === 'out') _drawJump(ctx); return; }
+    if (jt >= 0) { if (st !== 'tunnel' && st !== 'helm') _drawJump(ctx); return; }
     ctx.save(); ctx.lineCap = 'round';
     // Prach kolem lodi: čím blíž, tím delší čára. Dělá pocit rychlosti
     dust.forEach(d => {
@@ -315,7 +380,7 @@ const Flight = (() => {
   }
 
   return {
-    begin, push, jump, drawFlash, drawHUD, path, get helm() { return st === 'helm'; }, get scene() { return st === 'helm' ? 1 : st === 'tunnel' ? 2 : 0; }, get hyper() { return { j: Math.min(1, jt / J.HELM), stretch, dist, stab, scrape }; }, get jumping() { return jt >= 0; }, get swapped() { return swapped; }, get white() { return white; }, reset, step, draw, project,
+    begin, push, jump, drawFlash, drawHUD, path, get helm() { return st === 'helm'; }, get cine() { return st === 'calm' && jt > 14 || st === 'lock' || st === 'count' || st === 'helm' || st === 'go'; }, get scene() { return st === 'helm' ? 1 : st === 'tunnel' ? 2 : 0; }, get hyper() { return { j: Math.min(1, jt / J.HELM), stretch, dist, stab, scrape }; }, get jumping() { return jt >= 0; }, get swapped() { return swapped; }, get white() { return white; }, reset, step, draw, project,
     get on() { return on; }, get live() { return live; }, get view() { return view * view * (3 - 2 * view); }, get done() { return done; },
     get progress() { return Utils.clamp(dist / C.LENGTH, 0, 1); }, get passed() { return passed; }, get seen() { return seen; },
     get rocks() { return rocks; }, get gates() { return gates; }, ship, cam, get k0() { return k0; }, get V() { return V; },

@@ -5,30 +5,82 @@
 
 Shaders.HYPER_FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
-in vec2 uv; out vec4 o; uniform sampler2DArray uT; uniform vec2 uRes; uniform float uTime,uMode,uJ,uStretch,uS,uStab; uniform vec4 uCam; uniform vec4 uGeo;
+in vec2 uv; out vec4 o; uniform sampler2DArray uT; uniform vec2 uRes; uniform float uBend; uniform float uTime,uMode,uJ,uStretch,uS,uStab; uniform vec4 uCam; uniform vec4 uGeo;
 float h1(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 vec4 tx(vec2 p,float l){ return textureLod(uT,vec3(p,2.),l); }
 // ── Tunel ──
 vec2 path(float s){ return vec2(620.*sin(s/2500.)+260.*sin(s/1130.+2.),330.*sin(s/1900.+1.)+150.*sin(s/970.)); }
 vec2 slope(float s){ return vec2(620./2500.*cos(s/2500.)+260./1130.*cos(s/1130.+2.),330./1900.*cos(s/1900.+1.)+150./970.*cos(s/970.)); }
+// Stěny jsou čeřící se voda. a = úhel (dokola navazuje), s = místo v tunelu; velké vlny tvarují tunel, vlnky jen lámou světlo
+float swell(float a,float s){ float an=a*6.28318; return (.5+.5*sin(s/310.+uTime*1.1+an*2.))*.62+(.5+.5*sin(s/190.-an*3.+uTime*.7))*.38; }
+// Kroužky na hladině: jako když ze dna stoupají bublinky a každá pustí kolem sebe vlnky
+float rings(float a,float s,float N,float L,float sd){
+  vec2 p=vec2(a*N,s/L),g=floor(p),f=p-g; float h=0.;
+  for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){ vec2 c=vec2(float(x),float(y)),k=g+c; k.x=mod(k.x,N); k.y=mod(k.y,512.); float r=h1(k+sd),r2=h1(k+sd+9.3),l=fract(uTime*(.30+.22*r2)+r);
+    float d=length(c+.2+.6*vec2(r,r2)-f),w=d-l*1.1; h+=sin(w*34.)*exp(-w*w*46.)*(1.-l)*smoothstep(0.,.12,l); }
+  return h; }
+float ripple(float a,float s,float fine){
+  float an=a*6.28318,t=uTime,n=(tx(vec2(a*3.,s*.0011),1.).r-.5)*5.,m=(tx(vec2(a*2.+.4,s*.0007),1.).g-.5)*6.,h=0.,p;
+  p=an*7.+s*.031+t*1.7+n;       h+=exp(sin(p)-1.)*1.00; n+=cos(p)*.5;
+  p=-an*12.+s*.040+t*2.2+m;     h+=exp(sin(p)-1.)*.72;  m+=cos(p)*.5;
+  p=an*21.+s*.024-t*1.9+m;      h+=exp(sin(p)-1.)*.46;  n+=cos(p)*.4;
+  p=-an*28.-s*.057+t*2.8+n*1.2; h+=exp(sin(p)-1.)*.32*fine;
+  p=an*45.+s*.083+t*3.6+m*1.3;  h+=exp(sin(p)-1.)*.17*fine;
+  return h*6.5+(rings(a,s,11.,250.,.7)*3.2+rings(a,s,19.,145.,5.1)*1.7)*fine; }
+float wall(float z,vec2 px,out float a,out float k){
+  float B=uGeo.x; k=B/(z+B)*uCam.z; vec2 d=px-(uRes*vec2(.5,uGeo.z)+(path(uS+z)-path(uS)-slope(uS)*uGeo.w*z-uCam.xy)*k);
+  a=atan(d.y,d.x)/6.28318; return length(d)-(uGeo.y+30.-swell(a,uS+z)*62.)*k; }
+// Závoj mlhoviny přichází jen v některých úsecích tunelu
+float veil(float s){ return smoothstep(.15,.75,sin(s/1900.+1.2)+.35*sin(s/730.)); }
+// Mlhovina: vrstvy oblaků stojí v tunelu na místě a loď jimi prolétá; u stěn jsou hustší, střed zůstává volný
+vec4 nebula(vec2 px,float Z){
+  const float D=300.; float B=uGeo.x,o=mod(uS,D); vec3 c=vec3(0.); float T=1.;
+  for(int i=0;i<10;i++){
+    float z=float(i)*D-o+40.; if(z>Z) break; if(z<-B*.5) continue;
+    float s=uS+z,id=floor(s/D+.5),k=B/(z+B)*uCam.z; vec2 d=(px-(uRes*vec2(.5,uGeo.z)+(path(s)-path(uS)-slope(uS)*uGeo.w*z-uCam.xy)*k))/(uGeo.y*k);
+    float r=length(d),h=h1(vec2(id,4.7)); vec2 q=d*(.17+.05*h)+vec2(h,h*7.3)+vec2(uTime*.006,-uTime*.004);
+    float w=tx(q*.6+.3,1.).g-.5,n=tx(q+w*.16,0.).r*.62+tx(q*2.7-w*.2,0.).g*.38;
+    float m=smoothstep(.40,.68,n+.10*smoothstep(.3,.9,r)-.05)*smoothstep(.16,.62,r)*smoothstep(-B*.5,160.,z)*smoothstep(0.,170.,Z-z)*(1.-smoothstep(2100.,2900.,z));
+    float t=tx(d*.11+vec2(h*3.,.2),1.).b; vec3 col=mix(vec3(.018,.055,.110),vec3(.040,.190,.235),smoothstep(.40,.62,t));
+    float A=m*(.10+.34*veil(s)); c+=T*A*col*(.45+1.1*smoothstep(.45,.8,n)); T*=1.-A; }
+  return vec4(c,1.-T); }
+// Co se ve vodě odráží: noční vesmír, slabá oblaka, hvězdy a malé světlo na konci tunelu
+vec3 sky(vec3 d,float s){
+  float t=tx(d.xy*.21+vec2(s*.00012,.3),2.).r,u=tx(d.yx*.17+vec2(.6,s*.00009),2.).g; vec3 c=mix(vec3(.006,.012,.026),vec3(.050,.120,.200),smoothstep(.42,.68,t));
+  c=mix(c,vec3(.17,.12,.085),smoothstep(.56,.74,u)*.25);
+  vec2 q=d.xy*13.+vec2(0.,s*.004),g=floor(q); float h=h1(g+2.3); c+=vec3(.80,.90,1.)*step(.80,h)*smoothstep(.20,.02,length(q-g-.25-.5*vec2(h1(g+7.1),h1(g+3.9))))*1.1;
+  return c+vec3(.80,.78,.70)*pow(max(d.z,0.),14.)*.60; }
+// Vesmír za hladinou: oblaka a hvězdy ve dvou hloubkách, natažené a stočené do víru
+vec3 space(vec2 p,float s){
+  float w=tx(p*.13+uTime*.004,2.).r-.5; vec2 q=p+vec2(w,-w)*.9; float n=tx(q*.21,1.).r*.6+tx(q*.55+.3,1.).g*.4,u=tx(q*.16+.7,2.).b;
+  vec3 c=mix(vec3(.004,.009,.020),vec3(.016,.055,.100),smoothstep(.42,.66,n)); c=mix(c,vec3(.030,.120,.135),smoothstep(.50,.68,u)*smoothstep(.42,.62,n)*(.25+.45*veil(s)));
+  for(int i=0;i<2;i++){ float f=float(i); vec2 g=p*(6.+f*7.)+f*3.1,k=floor(g); float h=h1(k+f*5.3); vec2 d=g-k-.3-.4*vec2(h1(k+7.1),h1(k+3.9)); c+=mix(vec3(1.,.82,.60),vec3(.70,.88,1.),h1(k+1.7))*step(.62,h)*smoothstep(.13-.03*f,.0,length(d))*(1.3-.5*f); }
+  return c; }
 vec3 tunnel(vec2 px){
-  float B=uGeo.x,R=uGeo.y,k0=uCam.z; vec2 p0=path(uS),sl=slope(uS)*uGeo.w; float pz=-B*.7,pf=-1.,Z=-1.; vec2 ctr=vec2(0.),d=vec2(0.);
-  for(int i=0;i<34;i++){ float z=-B+B*.3*exp(float(i)*.142); float k=B/(z+B)*k0; ctr=uRes*vec2(.5,uGeo.z)+(path(uS+z)-p0-sl*z-uCam.xy)*k; d=px-ctr; float f=length(d)-R*k;
-    if(f>0.){ Z=mix(pz,z,clamp(-pf/(f-pf),0.,1.)); break; } pz=z; pf=f; }
-  vec3 core=vec3(1.5,1.32,1.02);
-  if(Z<-B) return core;
-  if(Z<0.&&Z>-1.5&&pf<-.99) Z=0.;
-  float k=B/(Z+B)*k0; ctr=uRes*vec2(.5,uGeo.z)+(path(uS+Z)-p0-sl*Z-uCam.xy)*k; d=px-ctr;
-  float a=atan(d.y,d.x)/6.28318,s=uS+Z,l=clamp(log2(1.+max(Z,0.)/420.),0.,4.5),tw=s*.00022;
-  float n=tx(vec2(a*2.+tw,s*.00042),l).r*.65+tx(vec2(a*3.-tw,s*.00095+.3),l).g*.45;
-  float br=tx(vec2(s*.00034,a*2.+tw*1.3),l).b, br2=tx(vec2(s*.0009+.4,a*4.+tw*2.),l).b;
-  vec3 c=mix(vec3(.006,.03,.045),vec3(.04,.26,.31),smoothstep(.34,.72,n));
-  c+=vec3(.10,.55,.60)*pow(smoothstep(.45,.85,br),3.)*.9;                       // proudy podél letu
-  c+=vec3(1.25,.80,.38)*pow(smoothstep(.55,.9,br2*.6+n*.45),4.)*1.6;            // jantarové žíly
-  float rp=abs(fract(s/900.+n*.18)-.5)*2.; c+=vec3(.75,.95,.85)*smoothstep(.93,1.,rp)*.35;   // vlny napříč tunelem
-  c*=.55+.45*smoothstep(-B,B*2.,Z);
+  // Prostor se láme: od světla běží vlny ohybu, které obraz stáčejí a stlačují; kolem lodi jen slabě, ať se dá řídit
+  { vec2 o=uRes*vec2(.5,uGeo.z),d=px-o; float q=length(d)/uRes.y,m=smoothstep(.05,.55,q)*uBend,b=sin(q*11.-uTime*1.5),g=.075*b*m+.035*sin(q*5.+uTime*.6)*m; d=mat2(cos(g),-sin(g),sin(g),cos(g))*d; px=o+d*(1.+.055*m*sin(q*15.-uTime*2.1)); }
+  float B=uGeo.x,R=uGeo.y,pz=-B*.7,Z=0.,a,k; bool hit=false; vec3 core=vec3(1.15,1.02,.80);
+  for(int i=0;i<44;i++){ float z=-B+B*.3*exp(float(i)*.108); if(wall(z,px,a,k)>0.){ Z=z; hit=true; break; } pz=z; }
+  if(!hit){ vec4 n=nebula(px,9000.); return core*(1.-n.a*.5)+n.rgb*.5; }
+  for(int i=0;i<9;i++){ float m=(pz+Z)*.5; if(wall(m,px,a,k)>0.) Z=m; else pz=m; }
+  wall(Z,px,a,k); float a0=a; a+=.42*(1.-exp(-max(Z,0.)/1500.))+.05*sin(uS/2600.+Z/800.);   // vír: čím dál, tím víc je hladina stočená
+  float s=uS+Z,far=smoothstep(3600.,500.,Z),fine=smoothstep(1900.,350.,Z);
+  float e=1.6+max(Z,0.)*.009,ea=e/(6.28318*R),h=ripple(a,s,fine),ha=ripple(a+ea,s,fine)-h,hs=ripple(a,s+e,fine)-h;
+  float sa=(swell(a+.004,s)-swell(a,s))*62./(.004*6.28318*R),ss=(swell(a,s+8.)-swell(a,s))*62./8.;
+  float an=a0*6.28318; vec3 In=vec3(-cos(an),-sin(an),0.),Ta=vec3(-sin(an),cos(an),0.),N=normalize(In-Ta*(ha/e*mix(.3,1.,far)+sa)-vec3(0.,0.,1.)*(hs/e*mix(.3,1.,far)+ss));
+  vec3 V=normalize(In*R*.9+vec3(0.,0.,-(Z+B))),L=normalize(In*.45+vec3(.1,.35,.9)),Rf=reflect(-V,N);
+  float nv=max(dot(N,V),0.),fr=.07+.93*pow(1.-nv,3.),top=smoothstep(7.,15.,h);
+  // Hloubka pod hladinou: tmavá petrolejová, hřbety vlnek prosvítají; perleťový nádech se mění se sklonem
+  float dp=tx(vec2(a*3.,s*.0008)+N.xy*.05,1.).r; vec3 deep=mix(vec3(.002,.006,.014),vec3(.008,.030,.055),smoothstep(.36,.66,dp)); deep+=vec3(.012,.050,.080)*top*(.4+.6*max(dot(N,L),0.));
+  vec3 film=vec3(.92,.96,.94)+vec3(.24,.10,.16)*cos(6.28318*(nv*1.1+dp*1.2+uTime*.05+vec3(0.,.18,.38)));
+  vec3 c=deep*(.75+.5*max(dot(N,L),0.))+sky(Rf,s)*film*fr*.95;
+  // Průhled hladinou: vlnky lámou světlo, takže se hvězdy za nimi ohýbají a trhají
+  c+=space(vec2(cos(a*6.28318),sin(a*6.28318))*(1.1+Z/2600.)*1.6+(N-In).xy*.55+vec2(0.,s*.00035),s)*(1.-fr)*1.25;
+  c+=vec3(.85,.95,1.05)*pow(max(dot(Rf,L),0.),110.)*.60*far;                              // jiskření na vlnkách
+  c*=.5+.5*smoothstep(-B,B*1.4,Z);
   float low=1.-uStab; c=mix(c,vec3(dot(c,vec3(.4)))*vec3(1.7,.62,.42),low*.65*(.75+.25*sin(uTime*18.)));
-  float fg=1.-exp(-max(Z,0.)/3300.); return mix(c,core,fg*fg*.95);
+  float fg=1.-exp(-max(Z,0.)/4300.); c=mix(c,vec3(.010,.022,.042),fg*.75); c=mix(c,core,pow(1.-exp(-max(Z,0.)/7600.),4.));
+  vec4 n=nebula(px,Z); return c*(1.-n.a)+n.rgb;
 }
 // ── Helma ──
 mat2 rot(float a){ float c=cos(a),s=sin(a); return mat2(c,-s,s,c); }

@@ -688,8 +688,8 @@ function _drawCrosshair() {
 
 // ─── DRAW ──────────────────────────────────────────────────────────────────
 function draw() {
-  document.body.classList.toggle('helm', state === STATE.PLAYING && Flight.helm);
-  document.body.classList.toggle('aiming', _aiming() || Flight.helm && state === STATE.PLAYING && !paused);   // mimo let se systémový kurzor musí vždycky vrátit
+  document.body.classList.toggle('helm', state === STATE.PLAYING && Flight.cine);
+  document.body.classList.toggle('aiming', _aiming() || Flight.cine && state === STATE.PLAYING && !paused);   // mimo let se systémový kurzor musí vždycky vrátit
   Abilities.syncTouch(state === STATE.PLAYING && Input.touchSeen && !paused);
   ctx.clearRect(0, 0, W, H);
   if (Lobby.showing) {   // hangár má vlastní 3D plátno pod tímhle
@@ -795,7 +795,8 @@ function draw() {
   // Player
   if (state === STATE.PLAYING) {
     if (!flying) Player.draw(ctx, frameCount, activePU);
-    camOff(); Sectors.drawHUD(ctx, W, H); if (flying) { Flight.drawFlash(ctx); Flight.drawHUD(ctx); }
+    camOff(); if (flying && Flight.cine) { Flight.drawFlash(ctx); Flight.drawHUD(ctx); return; }   // filmový záběr: žádné ukazatele
+    Sectors.drawHUD(ctx, W, H); if (flying) { Flight.drawFlash(ctx); Flight.drawHUD(ctx); }
     if (!flying) { Weapons.drawMagHUD(ctx, W, H, frameCount); Ultimate.drawHUD(ctx, W, H, frameCount); }
     Abilities.drawHUD(ctx, W, H); Horde.drawHUD(ctx, W, H);
     UI.drawSynergiesHUD(ctx, W, H, frameCount);
