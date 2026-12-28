@@ -657,10 +657,13 @@ function _updateCamera() {
 }
 
 // Vlastní kurzor při letu: čtyři dílky a tečka, tmavý podklad, ať je vidět na všem
+function _aiming() {
+  const a = Input.getAim();
+  return state === STATE.PLAYING && !!a && a.x !== undefined && !Upgrades.showing && !Hangar.showing && !Lobby.showing && !paused;
+}
 function _drawCrosshair() {
-  const a = Input.getAim(), show = state === STATE.PLAYING && !!a && a.x !== undefined && !Upgrades.showing && !Hangar.showing && !paused;
-  document.body.classList.toggle('aiming', show);
-  if (!show) return;
+  const a = Input.getAim();
+  if (!_aiming()) return;
   ctx.save(); ctx.translate(a.x, a.y); ctx.lineCap = 'round';
   [['rgba(6,16,20,0.75)', 5], ['#efe6d6', 2]].forEach(([c, w]) => {
     ctx.strokeStyle = ctx.fillStyle = c; ctx.lineWidth = w;
@@ -672,6 +675,7 @@ function _drawCrosshair() {
 
 // ─── DRAW ──────────────────────────────────────────────────────────────────
 function draw() {
+  document.body.classList.toggle('aiming', _aiming());   // mimo let se systémový kurzor musí vždycky vrátit
   Abilities.syncTouch(state === STATE.PLAYING && Input.touchSeen && !paused);
   ctx.clearRect(0, 0, W, H);
   if (Lobby.showing) {   // hangár má vlastní 3D plátno pod tímhle

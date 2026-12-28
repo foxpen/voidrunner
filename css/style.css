@@ -35,6 +35,7 @@ body { position: relative; }
 
 #gfx { pointer-events: none; }
 body.aiming, body.aiming canvas, body.aiming #ui-overlay { cursor: none; }
+body.pointing, body.pointing canvas { cursor: pointer; }
 canvas { display: block; position: absolute; top: 0; left: 0; touch-action: none; }
 
 /* ─── UI OVERLAY ─────────────────────────────────────────────────────────── */

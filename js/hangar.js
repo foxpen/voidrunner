@@ -78,7 +78,17 @@ const Hangar = (() => {
     document.addEventListener('keydown', _keyHandler);
     // Kliknutí, které hangár otevřelo, ho nesmí hned zavřít → až další tick
     _clickHandler = e => handleClick(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
+    _moveHandler = e => _hoverAt(e.clientX, e.clientY);
+    document.addEventListener('mousemove', _moveHandler);
     setTimeout(() => { if (_showing) document.addEventListener('click', _clickHandler); }, 0);
+  }
+
+  // Řádek pod myší se rozsvítí a kurzor se změní na ručičku
+  function _hoverAt(mx, my) {
+    const L = _layout(window.innerWidth, window.innerHeight), inside = r => mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h;
+    const i = L.rows.findIndex(inside);
+    if (i >= 0) _hoverIdx = i;
+    document.body.classList.toggle('pointing', i >= 0 || inside(L.close));
   }
 
   // Ovládání gamepadem — volá herní smyčka
@@ -91,13 +101,15 @@ const Hangar = (() => {
     if (pad.start) hide();
   }
 
-  let _keyHandler = null, _clickHandler = null;
+  let _keyHandler = null, _clickHandler = null, _moveHandler = null;
 
   function hide() {
     _showing = false;
     if (typeof UI !== 'undefined') UI.setCovered('hangar', false);
     if (_keyHandler) { document.removeEventListener('keydown', _keyHandler); _keyHandler = null; }
     if (_clickHandler) { document.removeEventListener('click', _clickHandler); _clickHandler = null; }
+    if (_moveHandler) { document.removeEventListener('mousemove', _moveHandler); _moveHandler = null; }
+    document.body.classList.remove('pointing');
     if (_onClose) { const cb = _onClose; _onClose = null; cb(); }
   }
 
