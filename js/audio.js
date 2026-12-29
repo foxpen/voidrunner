@@ -15,7 +15,7 @@ const Audio = (() => {
   let master = null, musicBus = null, sfxBus = null, sfxVerb = null;
   let duck = null, musicIn = null, dangerLP = null;
   let noise = null;                 // sdílené šumové buffery { white, brown, crackle }
-  let organWave = null;
+  let organWave = null, saxWave = null;
 
   let musicEnabled = true;
   let sfxEnabled   = true;
@@ -73,6 +73,9 @@ const Audio = (() => {
       const re = new Float32Array(7);
       const im = new Float32Array([0, 1, 0.5, 0.25, 0.12, 0, 0.06]);
       organWave = ctx.createPeriodicWave(re, im, { disableNormalization: true });
+      // Saxofon: silná druhá a třetí harmonická, dál nosový hřbet kolem páté a šesté
+      const sx = [0, 0.62, 0.55, 0.42, 0.3, 0.3, 0.24, 0.13, 0.1, 0.08, 0.07, 0.04, 0.03];
+      saxWave = ctx.createPeriodicWave(new Float32Array(sx.length), new Float32Array(sx), { disableNormalization: true });
     } catch (e) {
       console.warn('Audio init failed:', e);
       ctx = null;
@@ -264,6 +267,43 @@ const Audio = (() => {
         snare: [0.38, 0.32, 'bandpass', 1700, 0.6], stab: [0.55, 0.13, 'lowpass', 2000, 2],
       },
       play: _playForge,
+    },
+    sax: {
+      name: 'SAX PANIC', desc: 'A smooth saxophone slowly loses its mind', bpm: [116, 132], bars: 1, gain: 0.68,
+      chords: _ch([
+        ...[0, 1].flatMap(() => [[36, 58, 62, 63, 67], [44, 60, 63, 67, 70], [41, 56, 60, 63, 67], [43, 56, 59, 62, 65], [36, 58, 62, 63, 67], [39, 58, 62, 67, 70], [38, 56, 60, 65, 68], [43, 56, 59, 62, 65]]),
+        [36, 60, 63, 67], [42, 58, 61, 66], [36, 60, 63, 67], [42, 58, 61, 66], [43, 55, 59, 62], [43, 55, 59, 62], [44, 56, 60, 63], [44, 57, 60, 66],
+        [37, 59, 63, 64, 68], [45, 61, 64, 68, 71], [42, 57, 61, 64, 68], [44, 57, 60, 63, 66], [37, 59, 63, 64, 68], [40, 59, 63, 68, 71], [39, 57, 61, 66, 69], [43, 56, 59, 62, 65],
+      ]),
+      drone: [[65.41, 'sine', 0.2]],
+      pad: { wave: 'triangle', vol: 0.8, sub: 0, att: 0.12, lp: 1500 },
+      layers: {
+        sax: [-1, 0.125, 'lowpass', 5200], bass: [-1, 0.36, 'lowpass', 700, 1.5], drums: [0.05, 0.72], snare: [0.10, 0.34, 'bandpass', 1500, 0.5],
+        tick: [0.20, 0.06, 'highpass', 7000], keys: [0.30, 0.07, 'lowpass', 2600, 1], bell: [0.30, 0.12, 'bandpass', 850, 1.5], scream: [0.92, 0.05, 'lowpass', 4800],
+      },
+      play: _playSax,
+    },
+    polka: {
+      name: 'DRUNK POLKA', desc: 'An accordion that keeps speeding up', bpm: [120, 128], bars: 1, gain: 1.05,
+      chords: _ch([0, 0, 0, 0].flatMap((_, k) => [[38, 62, 66, 69], [38, 62, 66, 69], [43, 62, 67, 70], [38, 62, 66, 69], [43, 62, 67, 70], [38, 62, 66, 69], [36, 63, 67, 72], [38, 62, 66, 69]].map(x => x.map(m => m + (k === 3 ? 2 : 0))))),
+      drone: [[73.42, 'sine', 0.12]],
+      pad: { wave: 'triangle', vol: 0.12, sub: 0, att: 0.1, lp: 900 },
+      layers: {
+        acc: [-1, 0.24, 'lowpass', 4200, 0.8], tuba: [-1, 0.55, 'lowpass', 520, 1.5], pah: [-1, 0.085, 'lowpass', 2400], drums: [0.05, 0.7],
+        snare: [0.10, 0.3, 'bandpass', 2100, 0.6], tick: [0.20, 0.05, 'highpass', 6500], voice: [0.30, 0.35], xylo: [0.45, 0.13, 'lowpass', 6000],
+      },
+      play: _playPolka,
+    },
+    yodel: {
+      name: 'YODEL RAVE', desc: 'Mountains, big drums and one goat', bpm: [142, 154], bars: 1, gain: 0.55,
+      chords: _ch([0, 0, 0, 0].flatMap((_, k) => [[36, 60, 64, 67], [36, 60, 64, 67], [41, 60, 65, 69], [36, 60, 64, 67], [43, 59, 62, 67], [43, 59, 65, 67], [36, 60, 64, 67], [43, 59, 62, 67]].map(x => x.map(m => m + (k === 3 ? 1 : 0))))),
+      drone: [[65.41, 'sine', 0.15]],
+      pad: { wave: 'sawtooth', vol: 0.18, sub: 0, att: 0.1, lp: 900 },
+      layers: {
+        voice: [-1, 0.6], bass: [-1, 0.32, 'lowpass', 900, 3], drums: [0.05, 0.8], snare: [0.10, 0.3, 'bandpass', 1700, 0.6],
+        tick: [0.20, 0.055, 'highpass', 7000], stab: [0.30, 0.05, 'lowpass', 2600, 1.5], bell: [0.30, 0.09, 'bandpass', 1900, 1],
+      },
+      play: _playYodel,
     },
   };
   const TRACK_IDS = Object.keys(TRACKS);
@@ -591,6 +631,166 @@ const Audio = (() => {
     if (act('stab') && bar % 2 === 0 && (pos === 0 || pos === 3 || pos === 6)) ch.slice(1).forEach(f => n('stab', 'sawtooth', f, D * 1.3, 0.7, 0.005));
   }
 
+  // ── SAXOFONOVÁ PANIKA: 32 taktů, ve kterých se svůdný saxofon postupně zblázní ──
+  // 0–7 bar v půlce tempa, 8–15 disko, 16–19 cirkus po sedmi, 20–21 páska se zadrhne, 22–23 rozjezd, 24–31 návrat o půltón výš
+  // [krok, nota, délka v krocích, styl]: f = spadne dolů, g = vrčí, w = velké vibrato
+  const SAX_A = [
+    [[2, 67, 2], [4, 72, 2], [6, 75, 6, 'w'], [12, 74, 2], [14, 70, 2]], [[0, 72, 10, 'w'], [12, 68, 2], [14, 70, 2]],
+    [[0, 72, 3], [3, 77, 5, 'w'], [8, 80, 4], [12, 79, 2], [14, 77, 2]], [[0, 79, 6, 'w'], [6, 75, 3], [9, 74, 3], [12, 71, 4, 'g']],
+    [[2, 67, 2], [4, 72, 2], [6, 79, 6, 'w'], [12, 77, 2], [14, 75, 2]], [[0, 74, 4], [4, 70, 4], [8, 75, 8, 'w']],
+    [[0, 77, 3], [3, 74, 3], [6, 80, 6, 'g'], [12, 77, 4]], [[0, 79, 14, 'f']],
+  ];
+  const _saxRiff = (a, b, c, d, e) => [[0, a, 1], [1, b, 1], [3, c, 2, 'g'], [6, d, 1], [7, c, 1], [9, b, 2], [12, e, 3, 'g']];
+  const SAX_B = [
+    _saxRiff(72, 75, 79, 78, 70), _saxRiff(72, 75, 80, 79, 84), _saxRiff(72, 77, 80, 79, 74), _saxRiff(71, 74, 77, 76, 83),
+    _saxRiff(72, 75, 79, 78, 87), _saxRiff(70, 75, 79, 82, 74), _saxRiff(74, 77, 80, 82, 72), Array.from({ length: 16 }, (_, i) => [i, 67 + i, 1, i > 11 ? 'g' : '']),
+  ];
+  const SAX_DIM = [0, 1, 3, 4, 6, 7, 9, 10];
+  function _playSax({ s, step, pos, t, ch, act, boss, n, h, d }) {
+    const D = s.dur, bar = Math.floor(step / BAR) % 32, r = ch[0], lounge = bar < 8, circus = bar >= 16 && bar < 20, stop = bar === 20 || bar === 21, rise = bar === 22 || bar === 23, up = bar >= 24;
+    const sax = (m, len, st, vel = 1, at = 0) => _sax(s, 'sax', _hz(m), t + at, D * len, vel, st);
+    const bell = (f, v) => { n('bell', 'square', f, 0.16, v, 0.001); n('bell', 'square', f * 1.48, 0.12, v * 0.7, 0.001); };
+    if (pos === 0) s.pump.gain.setTargetAtTime(stop ? 0 : circus ? 0.35 : 1, t, stop ? 0.12 : 0.05);
+
+    if (stop) {
+      if (bar === 20 && pos === 0) { _sax(s, 'sax', _hz(84), t, D * 15, 1, 'w', _hz(43)); n('bass', 'sawtooth', r * 2, D * 8, 1, 0.01); }   // páska se zastaví
+      if (bar === 21) { if (pos === 4) sax(41, 3, 'g', 1.3); if (pos === 9) sax(40, 4, 'g', 1.3); if (pos === 7 || pos === 14 || pos === 15) bell(540, 1); }
+      return;
+    }
+    if (rise) {
+      const i = (bar - 22) * 16 + pos;
+      if (i === 0) _sax(s, 'sax', _hz(60), t, D * 31, 1, 'g', _hz(85));
+      if (i % (i < 16 ? 4 : i < 24 ? 2 : 1) === 0) { h('snare', 0.1, 0.35 + i / 45); if (act('drums')) d(140 + i * 3, 60, 0.18, 0.4 + i / 64); }
+      if (i % 2 === 0) n('bass', 'sawtooth', r, D * 1.5, 0.8, 0.008);
+      return;
+    }
+    if (circus) {
+      const i = step % 512 - 256, q = i % 7;     // sedmičky jedou přes takty, takže se doba pořád posouvá
+      if (q === 0) { n('bass', 'sawtooth', r * (i % 14 ? 1.5 : 1), D * 1.6, 1, 0.006); if (act('drums')) d(140, 48, 0.24, 1); }
+      if (q === 2 || q === 4) { if (act('keys')) ch.slice(1).forEach(f => n('keys', 'square', f * 2, D * 0.8, 1, 0.003)); if (act('snare')) h('snare', 0.07, 0.6); }
+      if (q === 5 && act('bell')) bell(540, 0.9);
+      if (q === 6 && act('bell')) bell(720, 0.7);
+      const k = q + Math.floor(i / 7), m = 67 + SAX_DIM[k % 8] + 12 * Math.floor(k / 8);
+      sax(m, 1.05, q === 0 ? 'g' : '', q === 0 ? 1 : 0.75);
+      if (boss) _sax(s, 'scream', _hz(96 - k), t, D, 0.8, '');
+      return;
+    }
+
+    // Bas: v baru klouže, v disku skáče po oktávách
+    if (lounge) { if (pos === 0 || pos === 6 || pos === 11) n('bass', 'triangle', pos === 11 ? r * 1.5 : r, D * (pos ? 4 : 5.5), pos ? 1.1 : 1.5, 0.03); }
+    else if (pos % 2 === 0) n('bass', 'sawtooth', pos % 4 === 2 ? r * 2 : r, D * 1.5, pos % 4 === 2 ? 1 : 0.8, 0.006);
+
+    if (act('drums')) {
+      if (lounge ? pos === 0 || pos === 7 || pos === 10 : pos % 4 === 0) d(140, 44, 0.32, pos && lounge ? 0.7 : 1);
+      if (!lounge && bar % 4 === 3 && pos > 11) d([250, 210, 170, 130][pos - 12], 60, 0.24, 0.8);
+    }
+    if (act('snare') && (lounge ? pos === 8 : pos === 4 || pos === 12)) { h('snare', lounge ? 0.42 : 0.2, 1); n('snare', 'triangle', 195, 0.16, 0.8, 0.002); }
+    if (act('tick') && (lounge ? pos % 2 === 0 : pos % 4 === 2 || boss)) h('tick', !lounge && pos % 4 === 2 ? 0.11 : 0.03, pos % 4 === 2 ? 1 : 0.5);
+    if (act('keys') && (lounge ? pos === 3 || pos === 10 : pos === 2 || pos === 5 || pos === 10 || pos === 13)) ch.slice(1).forEach(f => n('keys', 'sawtooth', f * 2, D * (lounge ? 3 : 1.1), 0.8, 0.005));
+    if (act('bell') && !lounge && (pos === 3 || pos === 6 || pos === 11)) bell(540, 0.45);
+
+    const line = (lounge ? SAX_A[bar] : up ? SAX_A[bar - 24] : SAX_B[bar - 8]).find(x => x[0] === pos);
+    if (line) {
+      const m = line[1] + (up ? 1 : 0);
+      sax(m, line[2], line[3]);
+      if (up) {     // druhý hlas: nejbližší tón akordu aspoň o tercii níž
+        let best = 0; ch.slice(1).forEach(f => { let x = 69 + 12 * Math.log2(f / 440); while (x + 12 <= m - 3) x += 12; if (x <= m - 3 && x > best) best = x; });
+        if (best) sax(best, line[2], line[3], 0.6);
+      }
+      if (lounge && line[2] > 4) sax(m, line[2] * 0.6, '', 0.22, D * 3);     // ozvěna
+    }
+    // Barytonové troubení odpovídá melodii
+    if (!lounge && (pos === 5 || pos === 11 || (bar % 2 && pos === 15))) _sax(s, 'sax', r * (pos === 11 ? 3 : 2), t, D * 1.3, 0.75, 'g');
+    if (boss && act('scream') && bar % 2 && pos % 2 === 0) _sax(s, 'scream', ch[1 + (pos >> 1) % 3] * 4, t, D * 1.2, 1, 'g');
+  }
+
+  // ── OPILÁ POLKA: 32 taktů. Pořád zrychluje, v půlce zakopne, vzpamatuje se a uteče o tón výš ──
+  const POLKA = [
+    [[0, 74, 2], [2, 75, 2], [4, 78, 2], [6, 75, 1], [7, 74, 1], [8, 72, 2], [10, 74, 2], [12, 69, 4]],
+    [[0, 74, 1], [1, 75, 1], [2, 78, 1], [3, 79, 1], [4, 81, 2], [6, 79, 2], [8, 78, 2], [10, 75, 2], [12, 74, 4]],
+    [[0, 79, 3], [3, 78, 1], [4, 79, 2], [6, 82, 2], [8, 81, 2], [10, 79, 2], [12, 78, 2], [14, 75, 2]],
+    [[0, 74, 2], [2, 78, 2], [4, 75, 1], [5, 78, 1], [6, 75, 1], [7, 74, 1], [8, 72, 2], [10, 70, 2], [12, 69, 4]],
+    [[0, 70, 2], [2, 74, 2], [4, 79, 2], [6, 82, 2], [8, 86, 4], [12, 84, 2], [14, 82, 2]],
+    [[0, 81, 1], [1, 82, 1], [2, 81, 1], [3, 79, 1], [4, 78, 2], [6, 81, 2], [8, 78, 1], [9, 79, 1], [10, 78, 1], [11, 75, 1], [12, 74, 4]],
+    [[0, 75, 2], [2, 79, 2], [4, 84, 2], [6, 82, 2], [8, 79, 2], [10, 75, 2], [12, 72, 2], [14, 75, 2]],
+    [[0, 74, 1], [1, 75, 1], [2, 74, 1], [3, 72, 1], [4, 74, 2], [6, 66, 2], [8, 74, 2], [12, 74, 2]],
+  ];
+  function _playPolka({ s, step, pos, t, ch, act, boss, n, h, d }) {
+    const bar = Math.floor(step / BAR) % 32, drunk = bar >= 16 && bar < 20, up = bar >= 24;
+    if (pos === 0) s.dur *= bar < 16 ? 1.05 - 0.024 * bar : drunk ? 1.7 : bar < 24 ? 1.3 - 0.16 * (bar - 20) : 0.68;
+    const D = s.dur, r = ch[0], sway = drunk ? Math.pow(2, 0.5 * Math.sin(step * 0.9) / 12) : 1;
+    // Um-pa um-pa, opilý hráč občas netrefí basový knoflík
+    if (pos % 8 === 0) n('tuba', 'sawtooth', (pos ? r * 1.5 : r) * sway * (drunk && pos ? 1.06 : 1), D * 2.6, 1.2, 0.012);
+    if (pos % 8 === 4 || (!drunk && pos % 4 === 2 && bar > 7)) ch.slice(1).forEach(f => { n('pah', 'sawtooth', f * 2 * sway, D * 1.2, 1, 0.004); n('pah', 'square', f * 2.01 * sway, D * 1.2, 0.5, 0.004); });
+    if (act('drums') && pos % 8 === 0) d(135, 46, 0.24, drunk ? 0.6 : 1);
+    if (act('snare')) { if (pos % 8 === 4) h('snare', 0.13, 1); if ((boss || up) && (pos === 7 || pos === 15)) h('snare', 0.07, 0.5); if (bar === 23) h('snare', 0.06, 0.3 + pos / 20); }
+    if (act('tick') && !drunk && pos % 2 === 0) h('tick', 0.03, pos % 4 === 2 ? 1 : 0.5);
+    if (act('voice')) {
+      if (!drunk && bar % 4 === 3 && pos === 12) [98, 131, 165].forEach((f, i) => _sing(s, 'voice', f * 1.5, t, 0.2, 0.55 - i * 0.1, 'e', 'f'));     // HEJ!
+      if (drunk && (pos === 6 || pos === 14)) _sing(s, 'voice', 190, t, 0.12, 0.8, 'i', 'h');           // škyt
+    }
+    const x = POLKA[bar % 8].find(q => q[0] === pos);
+    if (!x) return;
+    const f = _hz(x[1] + (up ? 2 : 0)) * sway, L = D * x[2] * (drunk ? 1.25 : 0.92);
+    [1, 1.008, 0.993].forEach((k, i) => n('acc', i ? 'sawtooth' : 'square', f * k, L + 0.12, i ? 0.75 : 0.9, 0.014)); n('acc', 'sawtooth', f / 2, L + 0.1, 0.5, 0.014);
+    if (bar > 7 && !drunk) { const g = ch.slice(1).map(q => { while (q * 2 < f * 0.9) q *= 2; return q; }).filter(q => q < f * 0.9).sort((a, b) => b - a)[0]; if (g) n('acc', 'sawtooth', g, L + 0.1, 0.8, 0.014); }
+    if (act('xylo') && (up || bar % 16 > 7) && !drunk) { n('xylo', 'sine', f * 2, 0.16, 1, 0.001); n('xylo', 'sine', f * 5.9, 0.05, 0.4, 0.001); }
+  }
+
+  // ── JÓDLOVACÍ RAVE: 32 taktů. 0–7 louka, 8–15 rave, 16–19 ozvěny v horách, 20–23 koza, 24–31 rave o půltón výš ──
+  const YODEL = [     // [krok, nota, délka, samohláska]: skoky mezi hrudním hlasem a fistulí
+    [[0, 67, 2, 'o'], [2, 64, 2, 'o'], [4, 76, 3, 'i'], [7, 67, 1, 'a'], [8, 72, 2, 'o'], [10, 79, 4, 'i'], [14, 67, 2, 'o']],
+    [[0, 76, 3, 'i'], [3, 67, 2, 'a'], [5, 74, 3, 'e'], [8, 64, 2, 'o'], [10, 72, 6, 'i']],
+    [[0, 65, 2, 'o'], [2, 69, 2, 'a'], [4, 77, 3, 'i'], [7, 69, 1, 'a'], [8, 81, 4, 'i'], [12, 72, 2, 'o'], [14, 77, 2, 'e']],
+    [[0, 79, 4, 'i'], [4, 67, 2, 'o'], [6, 76, 4, 'i'], [10, 64, 2, 'a'], [12, 72, 4, 'e']],
+    [[0, 62, 2, 'o'], [2, 67, 2, 'a'], [4, 74, 2, 'i'], [6, 67, 2, 'a'], [8, 79, 3, 'i'], [11, 71, 1, 'o'], [12, 74, 4, 'i']],
+    [[0, 77, 2, 'i'], [2, 65, 2, 'o'], [4, 74, 2, 'i'], [6, 62, 2, 'o'], [8, 71, 2, 'e'], [10, 79, 6, 'i']],
+    [[0, 64, 1, 'o'], [1, 76, 1, 'i'], [2, 64, 1, 'o'], [3, 76, 1, 'i'], [4, 67, 1, 'o'], [5, 79, 1, 'i'], [6, 67, 1, 'o'], [7, 79, 1, 'i'], [8, 84, 6, 'i'], [14, 72, 2, 'o']],
+    [[0, 83, 3, 'i'], [3, 71, 2, 'o'], [5, 79, 3, 'i'], [8, 67, 2, 'a'], [10, 74, 6, 'e']],
+  ];
+  function _playYodel({ s, step, pos, t, ch, act, boss, n, h, d }) {
+    const D = s.dur, bar = Math.floor(step / BAR) % 32, r = ch[0], k = bar >> 3, calm = k === 0, echo = bar >= 16 && bar < 20, goat = bar >= 20 && bar < 24, rave = k === 1 || k === 3, tr = k === 3 ? 1 : 0;
+    const sing = (m, len, v, vel = 1, at = 0) => _sing(s, 'voice', _hz(m), t + at, D * len, vel, v, m > 71 ? 'w' : '');
+    const bell = v => { n('bell', 'square', 812, 0.3, v, 0.001); n('bell', 'square', 1190, 0.22, v * 0.7, 0.001); };
+    if (pos === 0) s.pump.gain.setTargetAtTime(echo ? 0.4 : 1, t, 0.05);
+
+    if (calm) {          // louka: um-pa a kravský zvonec
+      if (pos % 8 === 0) n('bass', 'triangle', pos ? r * 1.5 : r, D * 3, 1.6, 0.01);
+      if (act('stab') && pos % 8 === 4) ch.slice(1).forEach(f => n('stab', 'sawtooth', f * 2, D * 1.4, 0.9, 0.005));
+      if (act('bell') && (pos === 6 || pos === 13)) bell(0.5);
+      if (act('drums') && bar > 3 && pos % 8 === 0) d(120, 45, 0.25, 0.7);
+    }
+    if (rave) {          // poskakovací bas mimo dobu, kopák na každou
+      if (pos % 4 === 2) { n('bass', 'square', r * 2, D * 1.6, 1.1, 0.003); n('bass', 'sine', r * 4, 0.07, 1.6, 0.001); }
+      if (pos % 4 === 3 && bar % 2) n('bass', 'square', r * 3, D * 0.8, 0.7, 0.003);
+      if (act('drums')) { if (pos % 4 === 0) d(170, 45, 0.27, 1); if (bar % 4 === 3 && pos === 14) d(170, 45, 0.2, 0.8); }
+      if (act('snare') && (pos === 4 || pos === 12)) h('snare', 0.17, 1);
+      if (act('stab') && (pos === 2 || pos === 5 || pos === 8 || pos === 10 || pos === 14)) ch.slice(1).forEach(f => { n('stab', 'sawtooth', f * 2, D * 1.1, 0.9, 0.004); n('stab', 'sawtooth', f * 2.015, D * 1.1, 0.7, 0.004); });
+      if (act('bell') && pos === 6) bell(0.5);
+    }
+    if (act('tick') && !echo && (pos % 4 === 2 || (boss && rave))) h('tick', pos % 4 === 2 ? 0.09 : 0.03, calm ? 0.5 : 1);
+
+    if (goat) {          // koza sólo, pod ní se to rozjíždí
+      const i = (bar - 20) * 16 + pos;
+      if (i === 4 || i === 20 || i === 32 || i === 40) _sing(s, 'voice', [0, 330, 370, 440, 494, 520][i / 8 + 1 | 0] || 350, t, i > 30 ? 0.42 : 0.8, 2, i > 30 ? 'e' : 'a', 'b');
+      if (i >= 48) _sing(s, 'voice', 392 + (i - 48) * 16, t, D * 0.8, 1.7, i % 2 ? 'e' : 'a', 'b');
+      if (i % (i < 32 ? 4 : i < 48 ? 2 : 1) === 0 && act('snare')) h('snare', 0.09, 0.3 + i / 80);
+      if (i % 4 === 0 && act('drums')) d(120 + i * 2, 50, 0.22, 0.5 + i / 128);
+      if (i % 2 === 0) n('bass', 'sawtooth', ch[0], D * 1.4, 0.7, 0.006);
+      return;
+    }
+    const x = YODEL[bar % 8].find(q => q[0] === pos);
+    if (echo) {          // jeden hlas a skály, které odpovídají čím dál falešněji
+      if (pos === 0) n('bass', 'triangle', r, D * 14, 1, 0.1);
+      if (x && bar % 2 === 0) { sing(x[1], x[2], x[3]); sing(x[1] - 0.25, x[2], x[3], 0.45, D * 16); sing(x[1] - 0.7, x[2], x[3], 0.25, D * 19); }
+      return;
+    }
+    if (!x) return;
+    sing(x[1] + tr, x[2], x[3]);
+    if (rave && x[2] > 2) for (let i = 2; i < x[2]; i++) sing(x[1] + tr, 0.6, x[3], 0.6, D * i);     // rozsekané opakování
+    if (k === 3) sing(x[1] + tr - (x[1] % 12 === 4 || x[1] % 12 === 9 || x[1] % 12 === 11 ? 4 : 5), x[2], x[3], 0.55);
+  }
+
   // ── HYPERSKOK: synthwave. Válející se oktávový bas, kopák na každou dobu, velký virbl, melodie v tunelu ──
   const WARP_LEAD = (() => {
     const m = {}, put = (bar, l) => l.forEach(([p, n, d]) => { m[bar * 16 + p] = [_hz(n), d]; });
@@ -632,6 +832,52 @@ const Audio = (() => {
     o.connect(g); g.connect(s.layers[layer].g);
     o.start(t); o.stop(t + dur + 0.01);
     _own(s, o, [g]);
+  }
+
+  // Saxofon: najede do tónu zespodu, po chvíli se rozvibruje. to = kam výška doklouže
+  function _sax(s, layer, f, t, dur, vel, st, to) {
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), lfo = ctx.createOscillator(), lg = _gain(0), lp = _filter('lowpass', 900, 1.1), g = _gain(0), br = ctx.createBufferSource(), bg = _gain(0.05);
+    const end = t + dur + 0.07, short = dur < 0.2, src = [o, o2, lfo, br];
+    [o, o2].forEach((x, i) => {
+      x.setPeriodicWave(saxWave); x.detune.value = i ? 7 : -4;
+      const p = x.frequency;
+      p.setValueAtTime(f * (short ? 0.97 : 0.89), t); p.exponentialRampToValueAtTime(f, t + (short ? 0.025 : 0.075));
+      if (to) p.exponentialRampToValueAtTime(to, t + dur);
+      else if (st === 'f') { p.setValueAtTime(f, t + dur * 0.55); p.exponentialRampToValueAtTime(f * 0.5, t + dur); }
+      lg.connect(x.detune); x.connect(lp);
+    });
+    lfo.frequency.value = 5.4; lg.gain.setValueAtTime(0, t);
+    if (!short) lg.gain.linearRampToValueAtTime(st === 'w' || st === 'f' ? 38 : 16, t + Math.min(dur, 0.45));
+    br.buffer = noise.white; br.loop = true; br.connect(bg); bg.connect(lp);
+    const top = _clamp(f * 5, 1500, 5000);
+    lp.frequency.setValueAtTime(700, t); lp.frequency.linearRampToValueAtTime(top * 1.25, t + 0.04); lp.frequency.setTargetAtTime(top * 0.8, t + 0.05, 0.12);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.018); g.gain.setTargetAtTime(vel * 0.78, t + 0.03, 0.08);
+    g.gain.setValueAtTime(vel * 0.78, t + Math.max(0.05, dur * 0.92)); g.gain.linearRampToValueAtTime(0, end);
+    const nodes = [o2, lfo, lg, br, bg, lp, g];
+    if (st === 'g') {     // vrčení: rychlé chvění hlasitosti
+      const gr = ctx.createOscillator(), gg = _gain(0.38), am = _gain(1);
+      gr.type = 'sawtooth'; gr.frequency.value = 31; gr.connect(gg); gg.connect(am.gain);
+      lp.connect(am); am.connect(g); src.push(gr); nodes.push(gr, gg, am);
+    } else lp.connect(g);
+    g.connect(s.layers[layer].g);
+    src.forEach(x => { x.start(t); x.stop(end + 0.02); _own(s, x, x === o ? nodes : []); });
+  }
+
+  // Zpívaný hlas: pila přes dvě rezonance samohlásky. st: w = vibrato, f = zvolání dolů, h = škyt nahoru, b = mečení
+  const VOWEL = { a: [780, 1250], e: [480, 1950], i: [330, 2350], o: [470, 850] };
+  function _sing(s, layer, f, t, dur, vel, vowel, st) {
+    const o = ctx.createOscillator(), lfo = ctx.createOscillator(), lg = _gain(0), g = _gain(0), V = VOWEL[vowel], end = t + dur + 0.05, goat = st === 'b';
+    const fs = V.map((x, i) => _filter('bandpass', Math.max(x, f * (i ? 2 : 1)), i ? 7 : 4)), fg = [_gain(1), _gain(0.8)], low = _filter('lowpass', 700, 0.5), wg = _gain(0.22);
+    o.type = 'sawtooth'; const p = o.frequency;
+    p.setValueAtTime(f * (st === 'f' ? 1.25 : 0.9), t); p.exponentialRampToValueAtTime(f, t + 0.035);
+    if (st === 'f' || goat) p.exponentialRampToValueAtTime(f * 0.72, t + dur); else if (st === 'h') p.exponentialRampToValueAtTime(f * 2.4, t + dur);
+    lfo.type = goat ? 'square' : 'sine'; lfo.frequency.value = goat ? 13 : 6; lg.gain.setValueAtTime(goat ? 110 : 0, t);
+    if (st === 'w') lg.gain.linearRampToValueAtTime(34, t + Math.min(dur, 0.35));
+    lfo.connect(lg); lg.connect(o.detune);
+    fs.forEach((q, i) => { o.connect(q); q.connect(fg[i]); fg[i].connect(g); }); o.connect(low); low.connect(wg); wg.connect(g);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.015); g.gain.setValueAtTime(vel, t + Math.max(0.02, dur * 0.8)); g.gain.linearRampToValueAtTime(0, end);
+    g.connect(s.layers[layer].g);
+    [o, lfo].forEach(x => { x.start(t); x.stop(end + 0.02); _own(s, x, x === o ? [lg, g, low, wg, ...fs, ...fg] : []); });
   }
 
   function _hiss(s, layer, t, dur, vel) {
