@@ -337,10 +337,12 @@
     // NOVÁ HRA
     _btnNew.addEventListener('click', () => {
       document.getElementById('start-screen').classList.add('hidden');
+      Cinema.preload('uvod');
       Onboarding.start(() => {
         refreshMenu();
         Wreck.set(false);   // nový pilot dostane novou loď
-        startGame();
+        const { mode } = Utils.loadJSON('vr_player', {}) || {};
+        if (mode === 'endless') startGame(); else Cinema.play('uvod', startGame);   // nekonečný režim příběh nemá
       });
     });
 
@@ -402,6 +404,7 @@
 <script src="js/abilities.js"></script>
 <script src="js/upgrades.js"></script>
 <script src="js/hangar.js"></script>
+<script src="js/cinema.js"></script>
 <script src="js/rounds.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/gfx-models.js"></script>

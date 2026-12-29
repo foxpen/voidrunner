@@ -125,16 +125,21 @@ const Rounds = (() => {
     if (phase === 'BOSS_DEAD') {
       intermissionTimer--;
       if (intermissionTimer === INTER - 40) Enemies.endRound();   // kořist doletí k lodi, za skokem už nebude
-      if (intermissionTimer <= 0) { phase = 'JUMP'; jumped = false; Weapons.clearProjectiles(); Flight.jump(gameMode === 'endless' || current < TOTAL); }
+      const clip = gameMode !== 'endless' && { 4: 'po-nemesis', 7: 'po-meduze' }[current];   // kousek příběhu před skokem
+      if (clip && intermissionTimer === INTER - 1) Cinema.preload(clip);
+      if (intermissionTimer <= 0) {
+        const go = () => { phase = 'JUMP'; jumped = false; Weapons.clearProjectiles(); Flight.jump(gameMode === 'endless' || current < TOTAL); };
+        if (clip) Cinema.play(clip, go); else go();
+      }
       return;
     }
 
     // Hyperskok: v bílém záblesku se vymění místo i číslo kola, po něm přijde karta
     if (phase === 'JUMP') {
       const last = gameMode !== 'endless' && current >= TOTAL;
-      if (!jumped && (Flight.swapped || !Flight.on)) { jumped = true; if (!last) current++; Boss.clear(); }
+      if (!jumped && (Flight.swapped || !Flight.on)) { jumped = true; if (last) Cinema.preload('konec'); if (!last) current++; Boss.clear(); }
       if (jumped && !Flight.on) {
-        if (last) phase = 'DONE';
+        if (last) Cinema.play('konec', () => { phase = 'DONE'; });
         else {
           // Boss uprostřed cesty — odměna: karta a dva životy zpět, pak se letí dál
           if (Player.lives < Player.maxLives) Player.lives = Math.min(Player.maxLives, Player.lives + 2);

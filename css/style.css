@@ -680,3 +680,19 @@ button.lb-card:hover { border-color: #7f8a94; } .lb-card.sel, .lb-card.won { bor
 #touch-actions b { display: block; font-size: 17px; color: var(--gold); }
 #touch-actions .off { opacity: .45; } #touch-actions [hidden] { display: none; }
 #ui-overlay.covered #touch-actions button { pointer-events: none; }
+
+/* ── Příběhová videa ── */
+#cinema { position: fixed; inset: 0; z-index: 90; background: #000; display: none; }
+#cinema.on { display: block; }
+#cinema video { width: 100%; height: 100%; object-fit: contain; display: block; }
+#cinema p {
+  position: absolute; left: 50%; bottom: max(6vh, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(86vw, 900px); margin: 0;
+  text-align: center; text-wrap: balance; font: 600 clamp(17px, 2vw, 27px)/1.3 var(--word); color: var(--cream);
+  text-shadow: 0 0 6px #000, 0 2px 3px #000, 0 0 18px #000; pointer-events: none;
+}
+#cinema button {
+  position: absolute; right: max(20px, env(safe-area-inset-right)); top: max(20px, env(safe-area-inset-top)); min-height: 44px; padding: 0 20px;
+  font: 700 16px var(--word); letter-spacing: 0.06em; color: var(--cream); background: rgba(20, 23, 26, 0.72); border: 2px solid var(--cream-dim); border-radius: 4px; cursor: pointer;
+}
+#cinema button:hover, #cinema button:focus-visible { background: var(--petrol); border-color: var(--cream); outline: none; }
+@media (orientation: portrait) { #cinema p { bottom: 22vh; } }

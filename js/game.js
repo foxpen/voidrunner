@@ -1117,7 +1117,7 @@ function _drawScreenFX() {
 let paused = false;
 
 function _canPause() {
-  return state === STATE.PLAYING && !Upgrades.showing && !Hangar.showing
+  return state === STATE.PLAYING && !Cinema.on && !Upgrades.showing && !Hangar.showing
     && !Rounds.isGameDone();
 }
 
@@ -1183,9 +1183,10 @@ function loop(now) {
   _lastTime = now;
 
   Input.poll();
-  if (Input.pad.start && (paused || _canPause()) ) { setPaused(!paused); Input.clearPad(); }
+  if (Input.pad.start && !Cinema.on && (paused || _canPause()) ) { setPaused(!paused); Input.clearPad(); }
 
-  if (paused) {
+  if (Cinema.on && (Input.pad.a || Input.pad.start)) Cinema.skip();
+  if (paused || Cinema.on) {
     Input.clearPad();
     // Frame je zamrzlý (vykreslený v setPaused) — jen čekáme na odpauzování
     _acc = 0;

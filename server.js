@@ -14,6 +14,7 @@ const mime = {
   '.jpg':  'image/jpeg',
   '.ico':  'image/x-icon',
   '.mp3':  'audio/mpeg',
+  '.mp4':  'video/mp4',
 };
 
 const ROOT = __dirname;

@@ -41,13 +41,16 @@ const Boss = (() => {
   let beams = [];        // { x, w, warn, warnMax, live, vx } svislé paprsky křižníku přes celou výšku
   let blink = null;      // { t } medúza se po skoku zhmotňuje
   let clock = 0;
+  // Kam hráč poslední chvíli letí. Úkrok to skoro nezmění, dlouhý útěk ano: podle toho
+  // boss předsazuje útoky, jinak by loď rychlejší než střely všemu prostě ulétla
+  let run = { x: 0, y: 0 };
 
   // Zruší rozdělané útoky
   function _calm() { wind = breath = echo = dash = blink = null; recoil = 0; }
 
   function spawn(W, H, k) {
     kind      = KINDS[k] ? k : 'guardian';
-    beams     = []; clock = 0; _calm();
+    beams     = []; clock = 0; run = { x: 0, y: 0 }; _calm();
     active    = true;
     defeated  = false;
     entryDone = false;
@@ -150,6 +153,7 @@ const Boss = (() => {
 
     // ── Pohyb: při nápřahu a chrlení ohně téměř stojí, ať je útok čitelný ──
     clock += slowMult;
+    _trackRun(slowMult);
     recoil *= Math.pow(0.9, slowMult);
     const mm = slowMult * (wind ? 0.22 : breath ? 0.35 : 1);
     if (dash) {
@@ -198,6 +202,7 @@ const Boss = (() => {
     // ── Útoky: pauza → nápřah → výstřel ──
     if (wind) {
       wind.t -= slowMult;
+      _follow(slowMult);
       // první půlku nápřahu ještě míří za hráčem, pak směr zamkne
       if (wind.track && wind.t > wind.max * 0.5) wind.a = Utils.angleTo(b.x, b.y, Player.x, Player.y);
       if (wind.kind === 'blink') b.fade = Utils.clamp(wind.t / 26, 0.02, 1);
@@ -217,13 +222,15 @@ const Boss = (() => {
       if (bul.hold > 0) {            // střep visí na místě, pak vystřelí do středu kruhu
         bul.hold -= slowMult;
         bul.spin = (bul.spin || 0) + 0.12 * slowMult;
+        if (bul.follow && bul.hold > LOCK) { bul.x += Player.vx * slowMult; bul.y += Player.vy * slowMult; bul.tx += Player.vx * slowMult; bul.ty += Player.vy * slowMult; }
         if (bul.hold <= 0) {
           const a = Utils.angleTo(bul.x, bul.y, bul.tx, bul.ty);
-          bul.vx = Math.cos(a) * bul.speed; bul.vy = Math.sin(a) * bul.speed;
+          bul.vx = Math.cos(a) * bul.speed; bul.vy = Math.sin(a) * bul.speed; _boost(bul, a, bul.speed);
         }
         return;
       }
       if (bul.safe > 0) bul.safe -= slowMult;
+      if (bul.gt > 0) { bul.gt -= slowMult; bul.vx += bul.gx * slowMult; bul.vy += bul.gy * slowMult; }
       if (bul.fuse > 0) {            // mina zpomalí, dozraje a rozstřelí se
         const fr = Math.pow(0.97, slowMult); bul.vx *= fr; bul.vy *= fr;
         bul.fuse -= slowMult;
@@ -243,8 +250,8 @@ const Boss = (() => {
         bul.homingDelay = (bul.homingDelay || 0) - 1;
         if (bul.homingDelay <= 0) {
           const angle = Utils.angleTo(bul.x, bul.y, Player.x, Player.y);
-          bul.vx = Utils.moveToward(bul.vx, Math.cos(angle) * bul.speed, 0.07);
-          bul.vy = Utils.moveToward(bul.vy, Math.sin(angle) * bul.speed, 0.07);
+          bul.vx = Utils.moveToward(bul.vx, Math.cos(angle) * bul.speed, 0.14);
+          bul.vy = Utils.moveToward(bul.vy, Math.sin(angle) * bul.speed, 0.14);
         }
         bul.life = (bul.life || 300) - 1;
         if (bul.life <= 0) { bul.x = -999; } // odstranit
@@ -311,9 +318,30 @@ const Boss = (() => {
   const HALO = '#ff9a4a';   // všechny střely bossů svítí stejně teple
   const TAU  = Math.PI * 2;
 
+  const LOCK = 15;          // tolik snímků před výstřelem se obklíčení zastaví na místě
+  const CARRY = 0.9;        // jakou část útěku střely převezmou
+
   function _shot(x, y, a, spd, size, style, extra) {
-    bullets.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, size, halo: HALO, style, speed: spd, ...extra });
+    const q = { x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, size, halo: HALO, style, speed: spd, ...extra };
+    if (!q.homing) { q.vx += run.x * CARRY; q.vy += run.y * CARRY; _boost(q, a, spd); }
+    bullets.push(q);
   }
+  // Střela vyletí pomalu, ať je vidět, a za letu zrychlí
+  function _boost(q, a, spd) { const g = spd * (phase === 2 ? 0.55 : 0.4) / 45; q.gx = Math.cos(a) * g; q.gy = Math.sin(a) * g; q.gt = 45; }
+  function _trackRun(m) {
+    const v = Math.hypot(Player.vx, Player.vy) || 1, k = Math.min(1, Player.topSpeed / v), e = 1 - Math.pow(0.95, m);   // dash se nepočítá
+    run.x += (Player.vx * k - run.x) * e; run.y += (Player.vy * k - run.y) * e;
+  }
+  // Než se nápřah zamkne, jede vyznačené místo s hráčem
+  function _follow(m) {
+    const dx = Player.vx * m, dy = Player.vy * m;
+    if (wind.kind === 'ring' && wind.t > LOCK) { wind.x += dx; wind.y += dy; }
+    if (wind.t <= wind.max * 0.5) return;
+    if (wind.spots) wind.spots.forEach(q => { q.x += dx + run.x * 0.9 * m; q.y += dy + run.y * 0.9 * m; });
+    if (wind.lanes) { wind.lanes = wind.lanes.map(x => x + dx); wind.safe += dx; }
+    if (wind.kind === 'dash') wind.len = _dashLen();
+  }
+  function _dashLen() { return Utils.clamp(Utils.dist(b.x, b.y, Player.x, Player.y) + 240 + Math.hypot(run.x, run.y) * 30, 380, 860); }
   function _ring(x, y, n, off, spd) { for (let i = 0; i < n; i++) _shot(x, y, off + i / n * TAU, spd, 6, 'orb'); }
   function _breathAngle() { return breath.a + breath.dir * breath.half * (1 - 2 * breath.t / breath.max); }
   // Ústí boční salvy: po stranách trupu, natočené s lodí
@@ -339,6 +367,8 @@ const Boss = (() => {
       } else if (pat === 1) {        // paprsky přes celou výšku
         const t = p2 ? 56 : 66, w = Math.min(46, W * 0.09), n = Math.max(2, Math.round(W / (p2 ? 300 : 420)));
         beams.push({ x: Player.x, w, warn: t, warnMax: t, live: 22 });
+        // utíkáš do strany? jeden paprsek čeká tam, kam doletíš
+        const to = Player.x + run.x * t; if (Math.abs(to - Player.x) > w * 2.2) beams.push({ x: to, w, warn: t, warnMax: t, live: 22 });
         for (let i = 0; i < n; i++) {
           const x = (i + 0.2 + Math.random() * 0.6) / n * W;
           if (beams.every(l => Math.abs(l.x - x) > w * 2.2)) beams.push({ x, w, warn: t + i * 6, warnMax: t + i * 6, live: 22 });
@@ -353,7 +383,7 @@ const Boss = (() => {
         _windUp('mines', 'MINES', T, { spots });
       } else {                       // jeden paprsek pomalu přejede plochu
         const dir = Player.x < W / 2 ? 1 : -1, w = Math.min(54, W * 0.1), t = 60;
-        beams.push({ x: Player.x - dir * W * 0.36, w, warn: t, warnMax: t, live: 120, vx: dir * Math.min(3.4, W * 0.0045), sweep: 120 });
+        beams.push({ x: Player.x - dir * W * 0.36, w, warn: t, warnMax: t, live: 120, vx: dir * W * 0.0045, sweep: 120 });
         _windUp('sweep', 'SWEEPING BEAM', t);
       }
 
@@ -365,7 +395,7 @@ const Boss = (() => {
           if ((i - gap + n) % n < 3) continue;
           const q = i / n * TAU;
           bullets.push({ x: Player.x + Math.cos(q) * rad, y: Player.y + Math.sin(q) * rad, vx: 0, vy: 0,
-            tx: Player.x, ty: Player.y, hold, size: 7, halo: HALO, style: 'shard', speed: p2 ? 5.4 : 4.4, shard: true });
+            tx: Player.x, ty: Player.y, hold, follow: true, size: 7, halo: HALO, style: 'shard', speed: p2 ? 5.4 : 4.4, shard: true });
         }
         _windUp('ring', 'ENCIRCLEMENT', hold, { x: Player.x, y: Player.y, rad, gap: (gap + 1) / n * TAU, gapW: 1.5 / n * TAU });
       } else if (pat === 1) {
@@ -382,7 +412,7 @@ const Boss = (() => {
       const pat = attackPattern++ % (p2 ? 5 : 4);
       if (pat === 0) _windUp('roar', 'ROAR', T, { n: p2 ? 14 : 10, off: Math.random() * TAU });
       else if (pat === 1) _windUp('breath', 'FIRE BREATH', p2 ? 40 : 52, { a, track: true, half: p2 ? 0.7 : 0.58, dir: Math.random() < 0.5 ? 1 : -1 });
-      else if (pat === 2) _windUp('dash', 'LUNGE', p2 ? 40 : 52, { a, track: true, len: Utils.clamp(Utils.dist(b.x, b.y, Player.x, Player.y) + 240, 380, 680) });
+      else if (pat === 2) _windUp('dash', 'LUNGE', p2 ? 40 : 52, { a, track: true, len: _dashLen() });
       else if (pat === 3) _windUp('swarm', 'SWARM', T, { a, track: true, n: p2 ? 6 : 4 });
       else {                         // clona: sloupce střel shora, jeden široký průlet
         const step = W < 560 ? 46 : 60, n = Math.ceil(W / step) + 5, x0 = Player.x - (n - 1) / 2 * step;
@@ -418,12 +448,12 @@ const Boss = (() => {
         breath = { t: p2 ? 44 : 38, max: p2 ? 44 : 38, a: w.a, half: w.half, dir: w.dir };
         break;
       case 'dash': {
-        const spd = p2 ? 15 : 12.5;
+        const spd = Math.max(p2 ? 15 : 12.5, Player.topSpeed * (p2 ? 2.1 : 1.8));
         dash = { t: w.len / spd, vx: Math.cos(w.a) * spd, vy: Math.sin(w.a) * spd };
         break;
       }
       case 'swarm':
-        for (let i = 0; i < w.n; i++) { const q = _swarmSpot(w, i); _shot(q.x, q.y, q.a, 2.2 + Math.random() * 0.8, 7, 'orb', { homing: true, homingDelay: 40, life: 300 }); }
+        for (let i = 0; i < w.n; i++) { const q = _swarmSpot(w, i); _shot(q.x, q.y, q.a, Player.topSpeed * (0.85 + Math.random() * 0.2), 7, 'orb', { homing: true, homingDelay: 24, life: 240 }); }
         break;
       case 'curtain':
         for (let row = 0; row < 3; row++) w.lanes.forEach(x => _shot(x, -16 - row * 44, Math.PI / 2, 3.6 * H / 800, 6, 'fire'));

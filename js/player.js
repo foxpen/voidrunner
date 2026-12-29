@@ -414,7 +414,7 @@ const Player = (() => {
     get x() { return x; },
     get y() { return y; },
     get vx() { return vx; },
-    get vy() { return vy; },
+    get vy() { return vy; }, get topSpeed() { return stats.speed; },
     get ship() { return stats.ship; },
     get w() { return p.W; },
     get h() { return p.H; },
