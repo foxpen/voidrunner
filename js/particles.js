@@ -536,5 +536,5 @@ const Particles = (() => {
   function clear() { list = []; empWaves = []; debrisList = []; explosions = []; damageNumbers = []; words = []; }
 
   return { shift, calm, initStars, initSpeedLines, spawn, spawnEmpWave, spawnDebris, spawnExplosion, spawnDamageNumber, update, drawStars, drawSpeedLines, drawEmpWaves, drawParticles, drawDebris, drawExplosions, drawDamageNumbers, spawnWord, drawWords, clear,
-    get debris() { return debrisList; }, get explosions() { return explosions; } };
+    get lists() { return [list, debrisList, explosions, damageNumbers, words, empWaves]; }, get debris() { return debrisList; }, get explosions() { return explosions; } };
 })();

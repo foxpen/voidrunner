@@ -335,11 +335,16 @@ const GFX = (() => {
         if (h.rings) put('ring', h.x, h.y, -480, h.ringAngle * 0.2 + 0.35, 1.18, 0, h.size, h.size, h.size, mute(c), mute(a), { kind: 5, seed: m.seed, far: far * 0.7 });
       } else if (h.type === 'pillar') {
         put('pillar', h.x, h.y, -10, 0, 0, Math.sin(now * 0.4 + m.seed * 6) * 0.25, h.w, h.h, h.w, hex('#e08a4a'), HULL_N, { seed: m.seed, glow: 0.7 + 0.3 * Math.sin(now * 2.4) });
+      } else if (h.wreck && h.wreck !== 'rock') {   // vrak: kus nákladní lodi nebo utržený nosník
+        const s = h.size * (h.wreck === 'cargo' ? 1.15 : 1);
+        if (h.wreck === 'cargo') put('cargo', h.x, h.y, -10, h.rot, m.ax * 0.3 + Drift.tilt, h.rot * 0.6 + m.ay, s, s, s, hex('#8a5a34'), HULL_N, { seed: m.seed, heat: 0.35 });
+        else { const L = s * 1.9; put('pillar', h.x + Math.sin(h.rot) * L / 2, h.y - Math.cos(h.rot) * L / 2, -10, h.rot, 0, h.rot * 0.8, s * 0.7, L, s * 0.7, hex('#8a5a34'), HULL_N, { seed: m.seed, glow: 0.3 }); }
       } else {
         put('rock' + (m.seed * 3 | 0), h.x, h.y, -20, h.rot, m.ax + h.rot * 0.5, m.ay, h.size * 1.02, h.size * 1.02, h.size * 1.02, [0, 0, 0], ROCKS[2], { kind: 1, seed: m.seed });
       }
     });
 
+    if (Drift.gate) { const g = Drift.gate, c = hex('#f2c75c'); for (let i = 0; i < 8; i++) { const a = now * 0.5 + i * Math.PI / 4; put('gem', g.x + Math.cos(a) * g.size * 1.14, g.y + Math.sin(a) * g.size * 1.14, 20, a, 0.3, now * 2 + i, 11, 16, 11, c, [0.2, 0.2, 0.2], { kind: 4, seed: 0.3, glow: 1.3 }); } fx(0, g.x, g.y, g.size * 1.5, g.size * 1.5, 1, 0, 0, c, 0.3); light(g.x, g.y, 50, g.size * 3, c, 1.4, 9); }
     if (Sectors.beacon) { const b = Sectors.beacon, c = hex(b.in ? '#8fe6b0' : '#f2c75c'); put('gem', b.x, b.y, 30, 0, 0.3, now * (1 + b.q * 5), 24, 30, 24, c, [0.2, 0.2, 0.2], { kind: 4, seed: 0.3, glow: 1.2 + b.q }); fx(0, b.x, b.y, 80 + b.q * 60, 80 + b.q * 60, 1, 0, 0, c, 0.4); light(b.x, b.y, 50, b.r * 1.4, c, 0.8 + b.q, 9); }
 
     // Nepřátelé
@@ -458,7 +463,7 @@ const GFX = (() => {
 
     // Hráč
     if (state === STATE.PLAYING) {
-      const inv = Player.invincible, vis = true, blink = !film && inv > 0 && Math.floor(inv / 4) % 2 ? 0.75 : 0;   // po zásahu bliká, ale nikdy nezmizí
+      const inv = Player.invincible, vis = true, blink = !film && !Drift.loop && inv > 0 && Math.floor(inv / 4) % 2 ? 0.75 : 0;   // po zásahu bliká, ale nikdy nezmizí
       // Náklon do zatáčky: jak rychle se čumák otáčí a kolik loď letí bokem
       const back = film && Arrival.back, hd = film ? 0 : Player.heading, hx = Math.sin(hd), hy = -Math.cos(hd), fwd = Player.vx * hx + Player.vy * hy, lat = -Player.vx * hy + Player.vy * hx;
       const dh = Math.atan2(Math.sin(hd - lastHd), Math.cos(hd - lastHd)); lastHd = hd;
@@ -473,18 +478,18 @@ const GFX = (() => {
         // Světlý obrys: silueta posunutá do osmi směrů, loď se kreslí přes ni
         for (let i = 0; i < 8; i++) {
           const ox = Math.cos(i * 0.7854), oy = Math.sin(i * 0.7854);
-          put('halo', x + ox * 1.9, yb + oy * 1.9, 18, hd, pitch, bank, s, s, s, TRIM, TRIM, { seed: 0.12, flash: 0.7 });
-          put('halo', x + ox * 6, yb + oy * 6, -50, hd, pitch, bank, s, s, s, [0, 0, 0], [0, 0, 0], { seed: 0.12, far: 1 });   // tmavý okraj ji odřízne od záře za ní
+          put('halo', x + ox * 1.9, yb + oy * 1.9, 18, hd, pitch + Drift.loop, bank, s, s, s, TRIM, TRIM, { seed: 0.12, flash: 0.7 });
+          put('halo', x + ox * 6, yb + oy * 6, -50, hd, pitch + Drift.loop, bank, s, s, s, [0, 0, 0], [0, 0, 0], { seed: 0.12, far: 1 });   // tmavý okraj ji odřízne od záře za ní
         }
-        put('me', x, yb, 18, hd, pitch, bank, s, s, s, TRIM.map(v => v * 0.6), hullOf(Player.ship), { seed: 0.12, flash: blink });
-        const thr = Utils.clamp(0.7 + fwd * 0.1, 0.6, 1.6) * (Player.dashing ? 2.4 : boost ? 1.5 : 1), cb = Math.cos(bank);
+        put('me', x, yb, 18, hd, pitch + Drift.loop, bank, s, s, s, TRIM.map(v => v * 0.6), hullOf(Player.ship), { seed: 0.12, flash: blink });
+        const thr = Drift.on && !Player.dashing ? 0 : Utils.clamp(0.7 + fwd * 0.1, 0.6, 1.6) * (Player.dashing ? 2.4 : boost ? 1.5 : 1), cb = Math.cos(bank);
         (Player.ship === 'scout' ? [-0.17, 0.17] : Player.ship === 'tank' ? [-0.6, 0, 0.6] : [-0.42, 0, 0.42]).forEach((e, i) => {
           const L = s * (0.52 + 0.06 * Math.sin(now * 50 + i * 2)) * thr;
           const q = e * s * cb, d = s * 0.6 + L;
           if (back) { jets.push([x + q, y + s * 0.24, s * 0.34 * (1 + 0.08 * Math.sin(now * 47 + i)), ec, i]); return; }
-          fx(3, x - hy * q - hx * d, y + hx * q - hy * d, s * 0.19, L, 0.6, i * 0.31, hd, ec, 1);
+          if (thr) fx(3, x - hy * q - hx * d, y + hx * q - hy * d, s * 0.19, L, 0.6, i * 0.31, hd, ec, 1);
         });
-        light(x - hx * s * 1.1, y - hy * s * 1.1, 14, 90, ec, 0.45, 8);
+        if (thr) light(x - hx * s * 1.1, y - hy * s * 1.1, 14, 90, ec, 0.45, 8);
       }
       if (activePU.shield > 0) { const a = Math.min(1, activePU.shield / 120); fx(4, x, y, s * 1.55, s * 1.55, a, 0, 0, [0.25, 0.7, 1], 1); light(x, y, 40, 140, [0.25, 0.7, 1], 0.7, 7); }
     }
@@ -577,10 +582,20 @@ const GFX = (() => {
 
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.colorMask(true, true, true, true);
 
+    // Beztíže: obloha je koule kolem lodi a díra na ní má svůj směr; mizí a vrací se prolnutím
+    const sph = menu || cine || film || hy || fv ? 0 : Drift.sph, O = Drift.view; let bx = bhx, by = bhy, bv = vis, turn = 0;
+    if (sph) {
+      bv *= Math.abs(2 * sph - 1);
+      if (sph > 0.5) {
+        const f = h * 0.9, see = (x, y) => { const d = [(x - w / 2) / f, (y - h / 2) / f, 1], v = O.map(r => r[0] * d[0] + r[1] * d[1] + r[2] * d[2]); return v[2] > 0.05 ? [w / 2 + v[0] / v[2] * f, h / 2 + v[1] / v[2] * f] : null; }, p = see(bhx, bhy), q = see(bhx + 2, bhy);
+        if (p && q) { bx = p[0]; by = p[1]; turn = Math.atan2(q[1] - p[1], q[0] - p[0]); } else { bx = by = -9999; bv = 0; }
+      }
+    }
+    const sphere = () => { gl.uniform1f(u.uSph, sph); if (sph) gl.uniformMatrix3fv(u.uO, false, O.flat()); };
     const helm = film && Arrival.helm, mix = film ? Arrival.mix : 0, deep = film && Arrival.boss ? Arrival.view.range / cam.k / 1400 : 1;
     if (film && Arrival.boss && !T.refl) T.refl = target(bw * 0.6, bh * 0.6, true, true);
     let u; if (!hy && !helm) { u = bind(P.bg, T.bg); sampler(u.uT, 0, tex, true);
-    gl.uniform2f(u.uRes, w, h); gl.uniform4f(u.uBH, bhx, bhy, unit, vis); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uScroll, scroll); gl.uniform1f(u.uDisk, menu ? 1 : Utils.clamp(0.95 - s * 0.38, 0.42, 0.9) * (1 - mute * Math.min(0.7, 0.3 + s * 0.28))); gl.uniform2f(u.uOff, ox, oy); gl.uniform1f(u.uBoss, boss); gl.uniform1f(u.uSteps, q.steps);
+    gl.uniform2f(u.uRes, w, h); gl.uniform4f(u.uBH, bx, by, unit, bv); sphere(); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uScroll, scroll); gl.uniform1f(u.uDisk, menu ? 1 : Utils.clamp(0.95 - s * 0.38, 0.42, 0.9) * (1 - mute * Math.min(0.7, 0.3 + s * 0.28))); gl.uniform2f(u.uOff, ox, oy); gl.uniform1f(u.uBoss, boss); gl.uniform1f(u.uSpin, turn); gl.uniform1f(u.uSteps, q.steps);
     gl.uniform3fv(u.uC0, pal[0]); gl.uniform3fv(u.uC1, pal[1]); gl.uniform3fv(u.uC2, pal[2]); quad(); }
 
     const main = T.ms || T.scene;
@@ -599,7 +614,7 @@ const GFX = (() => {
     } else {
     const bent = film && Arrival.sky; u = bind(bent ? P.rift : P.sky, main); sampler(u.uBG, 1, T.bg.tex);
     if (bent) { const L = bent.L; sampler(u.uT, 0, tex, true); gl.uniform1f(u.uMode, bent.mode); gl.uniform4f(u.uL, L[0] * w + sx, L[1] * h + sy, (L[2] || 0) * w + sx, (L[3] || 0) * h + sy); gl.uniform4fv(u.uE, bent.E); }
-    gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uScroll, scroll); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uWarp, warp); gl.uniform1f(u.uMute, mute); gl.uniform2f(u.uOff, ox, oy); quad();
+    gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uScroll, scroll); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uWarp, warp); gl.uniform1f(u.uMute, mute * (1 - 0.65 * sph)); sphere(); gl.uniform2f(u.uOff, ox, oy); quad();
     }
 
     const into = helm ? T.refl : main;   // při záběru na helmu se boss kreslí jen do odrazu
@@ -648,7 +663,7 @@ const GFX = (() => {
     }
 
     u = bind(P.fog, T.fog); sampler(u.uT, 0, tex, true); sampler(u.uS, 1, T.scene.tex);
-    gl.uniform2f(u.uRes, w, h); gl.uniform4f(u.uBH, bhx, bhy, unit, vis); gl.uniform2f(u.uOff, ox, oy); gl.uniform3fv(u.uKeyC, rayC); gl.uniform3fv(u.uFogC, pal[3].map(v => v * (1 - mute * 0.5))); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uScroll, scroll);
+    gl.uniform2f(u.uRes, w, h); gl.uniform4f(u.uBH, bx, by, unit, bv); gl.uniform2f(u.uOff, ox + Drift.flow.x, oy + Drift.flow.y); gl.uniform3fv(u.uKeyC, rayC); gl.uniform3fv(u.uFogC, pal[3].map(v => v * (1 - mute * 0.5))); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uScroll, scroll);
     gl.uniform1f(u.uRays, q.rays); gl.uniform1f(u.uDens, hy || helm ? 0.15 : film ? 0.5 : 1); gl.uniform4fv(u.uLP, ls); gl.uniform3fv(u.uLC, lc); gl.uniform1i(u.uLN, n); quad();
 
     let src = T.scene;

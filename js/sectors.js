@@ -1,5 +1,5 @@
 // ─── VOID RUNNER — ZVLÁŠTNÍ SEKTORY ─────────────────────────────────────────
-// Kola, která se hrají jinak než „přežij a střílej“: průlet (flight.js), konvoj,
+// Kola, která se hrají jinak než „přežij a střílej“: průlet (flight.js), beztíže (drift.js), konvoj,
 // majáky a sluneční bouře. Za splnění je truhla s kartou, za průlet i život zpět.
 
 const Sectors = (() => {
@@ -13,12 +13,15 @@ const Sectors = (() => {
     kind = ''; over = won = false; ships = []; beacon = null; rocks = []; front = null; wave = '';
     const rest = ['convoy', 'beacon', 'storm'];
     for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+    rest.splice(Math.random() < 0.5 ? 0 : 1, 0, 'drift');   // beztíže přijde v příběhu vždy, jednou dřív a jindy později
     order = ['flight', ...rest];
-    Flight.reset();
+    Flight.reset(); Drift.reset();
   }
 
+  const TRY = new URLSearchParams(location.search).get('try');   // ?try=drift: zkušební kolo hned na začátku
   function kindFor(r) {
-    if (Rounds.endless) { const m = r % 5; return m === 2 || m === 4 ? order[(Math.floor(r / 5) * 2 + (m === 4 ? 1 : 0)) % 4] : ''; }
+    if (r === 1 && TRY && C.TEXT[TRY]) return TRY;
+    if (Rounds.endless) { const m = r % 5; return m === 2 || m === 4 ? order[(Math.floor(r / 5) * 2 + (m === 4 ? 1 : 0)) % order.length] : ''; }
     const i = C.ROUNDS.indexOf(r); return i < 0 ? '' : order[i];
   }
 
@@ -29,6 +32,7 @@ const Sectors = (() => {
     if (!kind) return 0;
     const m = Math.min(W, H);
     if (kind === 'flight') { Hazards.clear(); Flight.begin(); }
+    if (kind === 'drift') { Hazards.clear(); Drift.begin(); }
     if (kind === 'convoy') { shot = 0; dir = Math.random() * Math.PI * 2; }
     if (kind === 'beacon') { lit = 0; _placeBeacon(m); }
     if (kind === 'storm') {
@@ -43,7 +47,7 @@ const Sectors = (() => {
     beacon = { x: Player.x + Math.cos(a) * d, y: Player.y + Math.sin(a) * d, r: C.BEACON_R * (W < 560 ? 0.75 : 1), q: 0, in: false };
   }
 
-  function shift(dx, dy) { [beacon, front].forEach(o => { if (o) { o.x -= dx; o.y -= dy; } }); }
+  function shift(dx, dy) { Drift.shift(dx, dy); [beacon, front].forEach(o => { if (o) { o.x -= dx; o.y -= dy; } }); }
 
   function _win() {
     if (won) return; won = true;
@@ -51,13 +55,20 @@ const Sectors = (() => {
     if (kind === 'flight' && Player.lives < Player.maxLives) Player.lives++;   // první zvláštní kolo přijde brzy, ať se z něj dá vzpamatovat
     UI.showNotify(kind === 'flight' ? 'SWARM CLEARED, YOU GOT A CHEST' : 'COMPLETE, YOU GOT A CHEST', '#7fcf9a'); Audio.sfx('legendary');
   }
-  function _end() { over = true; Rounds.finishRound(); }
+  function _end() { over = true; Drift.end(); Rounds.finishRound(); }
 
   // Jeden snímek kola. Vrací true, když má běžný nepřítel počkat
   function update(W, H, slow) {
     t++; const k = slow ? 0.35 : 1;
     if (over) return true;
     if (kind === 'flight') { if (Flight.done) { _win(); _end(); } return true; }
+
+    if (kind === 'drift') {
+      if (t === 1) UI.showNotify('NO UP. NO DOWN. JUST DRIFT.', '#f2d488');
+      if (Drift.through && Drift.next()) { UI.showNotify(`GATE ${Drift.passed} OF ${CFG.DRIFT.GATES}`, '#7fcf9a'); Audio.sfx('emp'); score += 200; return true; }
+      if (Drift.through) { Particles.spawnExplosion(Player.x, Player.y, 150); shakeTime = 10; shakeIntensity = 4; Audio.sfx('emp'); Enemies.list.forEach(o => { o.hp = 0; }); _win(); _end(); return true; }
+      return Enemies.list.length >= CFG.DRIFT.FOES;
+    }
 
     if (kind === 'convoy') {
       if (t === 1) {   // vyjedou před čumákem a prchají pryč
@@ -118,6 +129,11 @@ const Sectors = (() => {
   // Do světa, pod HUD
   function draw(ctx) {
     if (!kind || over && kind !== 'storm') return;
+    if (kind === 'drift' && Drift.gate) {   // brána: dva protiběžné kruhy, ať je vidět i bez 3D
+      const g = Drift.gate; ctx.save(); ctx.translate(g.x, g.y); ctx.lineCap = 'round';
+      [[g.size, 5, 0.012, 6], [g.size * 0.84, 3, -0.02, 10]].forEach(([r, w, v, n]) => { for (let i = 0; i < n; i++) { const a = frameCount * v + i / n * Math.PI * 2; [['rgba(6,16,20,0.75)', w + 5], ['#f2c75c', w]].forEach(([c, lw]) => { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(0, 0, r, a, a + Math.PI * 2 / n * 0.62); ctx.stroke(); }); } });
+      ctx.restore(); Drift.draw(ctx);
+    }
     if (kind === 'beacon' && beacon) {
       const b = beacon, p = 0.5 + 0.5 * Math.sin(frameCount * 0.08);
       ctx.save(); ctx.lineCap = 'butt';
@@ -162,6 +178,7 @@ const Sectors = (() => {
 
   // Kam má hráč zrovna letět (používá i zkušební hráč při měření)
   function goal() {
+    if (kind === 'drift' && Drift.gate) return { x: Drift.gate.x, y: Drift.gate.y, r: 20 };
     if (kind === 'beacon' && beacon) return { x: beacon.x, y: beacon.y, r: beacon.r * 0.55 };
     if (kind === 'convoy') { let b = null, d = 1e9; ships.forEach(o => { const q = o.hp > 0 ? Math.hypot(o.x - Player.x, o.y - Player.y) : 1e9; if (q < d) { d = q; b = o; } }); return b && { x: b.x, y: b.y, r: 190 }; }
     if (kind === 'storm' && wave !== 'calm') { let b = null, d = 1e9; rocks.forEach(h => { const x = h.x + Math.cos(sun) * h.size * 1.5, y = h.y + Math.sin(sun) * h.size * 1.5, q = Math.hypot(x - Player.x, y - Player.y); if (q < d) { d = q; b = { x, y, r: h.size * 0.4 }; } }); return b; }
@@ -170,6 +187,7 @@ const Sectors = (() => {
 
   function hud(sec) {
     if (kind === 'flight') return `${Math.round(Flight.progress * 100)} %`;
+    if (kind === 'drift') return `${Math.min(Drift.passed + 1, CFG.DRIFT.GATES)}/${CFG.DRIFT.GATES}, ${sec}s`;
     if (kind === 'convoy') return `${Math.min(shot, C.CARGO_NEED)}/${C.CARGO_NEED}, ${sec}s`;
     if (kind === 'beacon') return `${lit}/${C.BEACONS}, ${sec}s`;
     return `wave ${Math.min(waves + 1, C.WAVES)}/${C.WAVES}`;
@@ -179,8 +197,8 @@ const Sectors = (() => {
     reset, begin, update, shift, draw, drawHUD, marks, goal, hud, kindFor, sheltered,
     get kind() { return kind; }, get won() { return won; }, get beacon() { return beacon; }, get wave() { return wave; },
     get info() { return kind ? C.TEXT[kind] : null; },
-    get quiet() { return kind === 'storm' || kind === 'flight'; },
-    get progress() { return kind === 'flight' ? Flight.progress : kind === 'convoy' ? Math.min(1, shot / C.CARGO_NEED) : kind === 'beacon' ? (lit + (beacon ? beacon.q : 0)) / C.BEACONS : waves / C.WAVES; },
+    get quiet() { return kind === 'storm' || kind === 'flight' || kind === 'drift'; },
+    get progress() { return kind === 'flight' ? Flight.progress : kind === 'drift' ? Drift.progress : kind === 'convoy' ? Math.min(1, shot / C.CARGO_NEED) : kind === 'beacon' ? (lit + (beacon ? beacon.q : 0)) / C.BEACONS : waves / C.WAVES; },
     set debugOrder(v) { order = v; },
   };
 })();

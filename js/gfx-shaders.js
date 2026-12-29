@@ -59,7 +59,9 @@ void main(){
   const BG_FS = HEAD + `
 in vec2 uv; out vec4 o;
 uniform sampler2DArray uT; uniform vec2 uRes; uniform vec4 uBH; uniform float uTime,uScroll,uBoss,uSteps;
-uniform vec3 uC0,uC1,uC2; uniform float uDisk; uniform vec2 uOff;
+uniform vec3 uC0,uC1,uC2; uniform float uDisk,uSpin,uSph; uniform mat3 uO; uniform vec2 uOff;
+// Beztíže: směr pohledu do hvězdné koule a jeho stěna krychle
+vec3 ray(vec2 px){ return uO*normalize(vec3((px-uRes*.5)/(uRes.y*.9),1.)); }
 vec4 tn(vec2 p){ return texture(uT,vec3(p,2.)); }
 vec3 disk(vec3 p,float r,out float a){
   float x=(r-2.7)/5.6; float edge=smoothstep(0.,.05,x)*smoothstep(1.,.35,x);
@@ -75,8 +77,19 @@ vec3 disk(vec3 p,float r,out float a){
   vec3 c=mix(vec3(.85,.22,.1),vec3(1.,.55,.2),smoothstep(.05,.5,i)); c=mix(c,vec3(1.,.86,.62),smoothstep(.6,1.5,i));
   return c*i*1.25;
 }
+vec3 nebula(vec2 m,vec2 nf,float sc,float lit){
+  vec2 wv=vec2(tn(m*.35+vec2(0.,-sc*.4)).g,tn(m*.35+.5+vec2(0.,-sc*.4)).g)-.45;
+  float a=tn(m*.42+wv*.35+vec2(.1,-sc)).r, b=tn((m+nf)*.95+wv*.5+vec2(.7,-sc*1.6)).g;
+  float br=tn(m*vec2(1.1,1.1)+wv*1.2).b;
+  float d=smoothstep(.34,.72,a*.75+b*.32+(br-.5)*.16);
+  vec3 neb=mix(uC0,uC1,d); neb=mix(neb,uC2,smoothstep(.6,1.,d)*lit*.8);
+  neb*=.3+.75*d; neb+=uC2*lit*(.1+d*.9)*.42;
+  // Temné prachové pásy dávají hloubku
+  neb*=mix(1.,.32,smoothstep(.5,.68,tn((m+nf)*.6+wv*.6+vec2(.3,-sc*2.2)).r));
+  return neb;
+}
 void main(){
-  vec2 px=vec2(uv.x,1.-uv.y)*uRes; vec2 p=(px-uBH.xy)/uBH.z;
+  vec2 px=vec2(uv.x,1.-uv.y)*uRes; vec2 p=(px-uBH.xy)/uBH.z; p=vec2(p.x*cos(uSpin)+p.y*sin(uSpin),p.y*cos(uSpin)-p.x*sin(uSpin));
   float R=length(p); vec3 col=vec3(0.); float tr=1.; vec2 def=vec2(0.);
   if(R<11.5 && uBH.w>.001){
     float ti=.24,ct=cos(ti),st=sin(ti),ro=.32,cr=cos(ro),sr=sin(ro);
@@ -96,15 +109,12 @@ void main(){
   }
   // Mlhovina — dvě měřítka šumu, zkroucená tahy štětce, ať působí malovaně
   vec2 m=(px+def*uBH.z*.6+uOff*.05)/uRes.y; float sc=uScroll; vec2 nf=uOff*.06/uRes.y;   // uOff = kam loď odletěla; bližší vrstva ujíždí rychleji
-  vec2 wv=vec2(tn(m*.35+vec2(0.,-sc*.4)).g,tn(m*.35+.5+vec2(0.,-sc*.4)).g)-.45;
-  float a=tn(m*.42+wv*.35+vec2(.1,-sc)).r, b=tn((m+nf)*.95+wv*.5+vec2(.7,-sc*1.6)).g;
-  float br=tn(m*vec2(1.1,1.1)+wv*1.2).b;
-  float d=smoothstep(.34,.72,a*.75+b*.32+(br-.5)*.16);
-  float lit=exp(-R*.2)*uBH.w;
-  vec3 neb=mix(uC0,uC1,d); neb=mix(neb,uC2,smoothstep(.6,1.,d)*lit*.8);
-  neb*=.3+.75*d; neb+=uC2*lit*(.1+d*.9)*.42;
-  // Temné prachové pásy dávají hloubku
-  neb*=mix(1.,.32,smoothstep(.5,.68,tn((m+nf)*.6+wv*.6+vec2(.3,-sc*2.2)).r));
+  float lit=exp(-R*.2)*uBH.w; vec3 neb=nebula(m,nf,sc,lit);
+  if(uSph>0.){ vec3 D=ray(px),w=pow(abs(D),vec3(5.)); w/=w.x+w.y+w.z; vec2 l=def*uBH.z*.6/uRes.y; vec3 n=vec3(0.);
+    if(w.x>.03) n+=w.x*nebula(D.yz*1.1+l+3.7,vec2(0.),0.,lit); if(w.y>.03) n+=w.y*nebula(D.zx*1.1+l+1.3,vec2(0.),0.,lit); if(w.z>.03) n+=w.z*nebula(D.xy*1.1+l,vec2(0.),0.,lit);
+    float bd=dot(D,normalize(vec3(.35,.8,.45))), bn=exp(-bd*bd*14.), dk=tn(D.xy*1.7+D.z*.9).r;   // mléčná dráha: podle ní je vidět, jak se obloha překlápí
+    n=n*(.7+1.1*bn)+mix(vec3(.20,.30,.36),vec3(.62,.44,.27),smoothstep(-.9,.9,D.x+D.z))*bn*(.10+.55*smoothstep(.35,.75,dk));
+    neb=mix(neb,n,uSph); }
   if(uBoss>0.){ vec2 k=(px-uRes*vec2(.5,.4))/uRes.y; float rr=length(k)+.02, an=atan(k.y,k.x)/6.28318;
     float v=tn(vec2(an*2.+uTime*.012+rr*.5,.16/rr+uTime*.045)).r*.65+tn(vec2(an*4.-uTime*.01,.3/rr+uTime*.08)).b*.4;
     vec3 tun=mix(uC0*.6,mix(uC1,uC2,smoothstep(.4,.9,rr)),smoothstep(.42,.72,v))*(.25+rr*1.1);
@@ -114,7 +124,9 @@ void main(){
 
   // Zvětšené pozadí + ostré hvězdy do hlavní scény
   const SKY_FS = HEAD + `
-in vec2 uv; out vec4 o; uniform sampler2D uBG; uniform vec2 uRes; uniform float uScroll,uTime,uWarp,uMute; uniform vec2 uOff;
+in vec2 uv; out vec4 o; uniform sampler2D uBG; uniform vec2 uRes; uniform float uScroll,uTime,uWarp,uMute,uSph; uniform mat3 uO; uniform vec2 uOff;
+// Beztíže: směr pohledu do hvězdné koule a jeho stěna krychle
+vec3 ray(vec2 px){ return uO*normalize(vec3((px-uRes*.5)/(uRes.y*.9),1.)); }
 float h1(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 void main(){
   vec4 b=texture(uBG,uv); vec2 px=vec2(uv.x,1.-uv.y)*uRes; vec3 s=vec3(0.);
@@ -122,6 +134,10 @@ void main(){
     float r=h1(id+f*31.7); vec2 of=(vec2(h1(id+5.3),h1(id+8.9))-.5)*.7; vec2 d=(c-of)*g; d.y/=1.+uWarp*f*f*2.;
     float sz=.5+r*r*1.0; float i=smoothstep(sz+.7,sz-.4,length(d))*step(.55,r)*(.55+.45*sin(uTime*2.+r*90.));
     s+=mix(vec3(.62,.82,1.),vec3(1.,.8,.58),h1(id+2.2))*i*(.25+r*.75); }
+  if(uSph>0.){ vec3 q=ray(vec2(uv.x,1.-uv.y)*uRes),a=abs(q),z=vec3(0.); float k=max(a.x,max(a.y,a.z)), fc=k==a.x?sign(q.x)*1.:k==a.y?sign(q.y)*2.:sign(q.z)*3.; vec2 e=(k==a.x?q.yz:k==a.y?q.zx:q.xy)/k*uRes.y*.9;
+    for(int l=0;l<3;l++){ float f=float(l),g=52.+f*34.; vec2 p=e+fc*vec2(7919.,3571.)*(1.+f); vec2 id=floor(p/g),c=fract(p/g)-.5; float r=h1(id+f*31.7);
+      vec2 d=(c-(vec2(h1(id+5.3),h1(id+8.9))-.5)*.7)*g; float sz=.6+r*r*1.3, i=smoothstep(sz+.8,sz-.4,length(d))*step(.5,r)*(.6+.4*sin(uTime*2.+r*90.)); z+=mix(vec3(.62,.82,1.),vec3(1.,.8,.58),h1(id+2.2))*i*(.3+r*.8); }
+    s=mix(s,z,uSph); }
   // V boji pozadí ustoupí: tmavší, chladnější a méně sytá, ať vyniknou lodě a střely
   float l=dot(b.rgb,vec3(.35,.5,.15)); vec3 bg=mix(b.rgb,l*vec3(.62,1.,1.12),uMute*.85)*(1.-uMute*.6);
   o=vec4(bg+s*b.a*b.a*(1.-uMute*.3),0.);

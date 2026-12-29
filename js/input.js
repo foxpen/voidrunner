@@ -102,7 +102,10 @@ const Input = (() => {
 
   // ── MYŠ — kam ukazuje, tam se loď dívá a střílí. Zapne se prvním pohybem ve hře,
   // takže kdo hraje jen klávesnicí, má dál čumák po směru letu.
-  const mouse = { x: 0, y: 0, on: false, moved: 0 };
+  const mouse = { x: 0, y: 0, on: false, moved: 0, down: false };
+  window.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button === 0) mouse.down = true; });
+  window.addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.button === 0) mouse.down = false; });
+  window.addEventListener('blur', () => { mouse.down = false; });
   window.addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse') return;
     mouse.moved += Math.hypot(e.clientX - mouse.x, e.clientY - mouse.y);
@@ -213,6 +216,8 @@ const Input = (() => {
       if (g) return { dx: g.x, dy: g.y };
       return mouse.on ? { x: mouse.x, y: mouse.y } : null;
     },
+    // Drží hráč spoušť? (levé tlačítko nebo vychýlená pravá páčka)
+    get firing() { return mouse.down || !!getGamepad().aim; },
     resetAim() { mouse.on = false; mouse.moved = 0; },
 
     // Jen nový stisk — držený mezerník (NOVA) nesmí po smrti hned restartovat

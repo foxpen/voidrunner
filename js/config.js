@@ -77,16 +77,19 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
 
   // Zvláštní kola (sectors.js): v kterých kolech příběhu přijdou, časy v sekundách
   SECTORS: {
-    ROUNDS: [2, 5, 8], TIME: { flight: 90, convoy: 30, beacon: 45, storm: 90 },
+    ROUNDS: [2, 5, 8], TIME: { flight: 90, convoy: 30, beacon: 45, storm: 90, drift: 150 },
     CARGO: 6, CARGO_NEED: 4, CARGO_HP: 64, BEACONS: 3, BEACON_SEC: 5.5, BEACON_R: 150,
     SHELTERS: 5, SHADOW: 520, WAVES: 4, WARN: 170, CALM: 230, WAVE: 19,
     TEXT: {
       flight: ['ASTEROID SWARM', 'Weave between the rocks and fly through the rings'],
       convoy: ['RAID THE CONVOY', 'Chase the freighters and shoot down at least 4'],
       beacon: ['LIGHT THE BEACONS', 'Stay in the ring until the beacon is charged'],
+      drift:  ['ZERO GRAVITY', 'Follow the arrow through 3 gates. Shots push you the other way'],
       storm:  ['SOLAR STORM', 'Hide behind a big rock before each wave'],
     },
   },
+  // Beztíže: GATES bran po DIST, FLIP délka otočky do protisměru ve snímcích, odkop KICK jednou za EVERY snímků, strop rychlosti MAX, SPIN a PITCH otočení vesmíru za snímek (doprava/doleva a přes hlavu)
+  DRIFT: { KICK: 1.9, EVERY: 13, MAX: 9, DRAG: 0.998, SPIN: 0.0022, PITCH: 0.0042, GATES: 3, DIST: 6000, FLIP: 78, GATE: 105, WRECKS: 13, FOES: 6 },
   // Průlet s kamerou za lodí: rozměry v jednotkách prostoru, SPEED za snímek
   FLIGHT: { SPEED: 23, LENGTH: 30000, FAR: 5400, BACK: 300, ABOVE: 105, HORIZON: 0.4, RX: 430, RY: 200, STEER: 1.75, HIT: 22, GAP: 365, GATE: 2700, RING: 105, RING_CRYSTALS: 2, FIRE: 9, BOLT: 95, AIM_Z: 1700,
     // Snímky: loď v dálce po bossovi, počítač hledá bod skoku, odpočet od COUNT (posledních HELM z něj je na pilotovi, před tím za lodí), natažení hvězd, výstup

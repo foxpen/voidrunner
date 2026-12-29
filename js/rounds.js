@@ -32,6 +32,7 @@ const Rounds = (() => {
     frameCount = 0;
     roundFrames = 0;
 
+    if (Sectors.kindFor(1)) return _beginRound();
     countdownTimer = 120; phase = 'COUNTDOWN';   // rovnou do hry, jen chvíle na uchopení ovládání
   }
 

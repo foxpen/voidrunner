@@ -54,6 +54,7 @@ You pilot one small ship on the edge of a black hole. Every round pulls you clos
 | ☄️ **Asteroid Swarm** | The camera drops behind your ship. Dodge the rocks, shoot the brittle ones and fly through the golden rings. |
 | 📦 **Raid the Convoy** | Freighters are running away. Shoot down at least four before they escape. |
 | 📡 **Light the Beacons** | Hold your ground inside the ring until each beacon is charged. |
+| 🌀 **Zero Gravity** | Your engines are dead. Every shot pushes you the other way, and there is no up or down. Reach three gates. |
 | ☀️ **Solar Storm** | Hide behind a big rock before each wave burns across the map. |
 
 ### Weapons and their evolutions

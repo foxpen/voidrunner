@@ -416,8 +416,12 @@ function update() {
 
   // Input → player
   const move = Input.getMove();
-  if (Input.take('dash') && Player.startDash(move)) { _dashHits.clear(); Audio.sfx('dash'); Particles.spawn(Player.x, Player.y, '#9fe6da', 10); }
-  Player.update(W, H, move, activePU, _aimVector());
+  if (Drift.on) { if (Input.take('dash') && Drift.startFlip()) Audio.sfx('dash'); }
+  else if (Input.take('dash') && Player.startDash(move)) { _dashHits.clear(); Audio.sfx('dash'); Particles.spawn(Player.x, Player.y, '#9fe6da', 10); }
+  const aim = _aimVector();
+  if (Drift.on && Rounds.phase !== 'PLAYING' && Rounds.phase !== 'COUNTDOWN') { Drift.end(); }   // vypršel čas
+  Player.update(W, H, Drift.on ? { x: 0, y: 0 } : move, activePU, Drift.on ? Drift.control(move, aim) : aim);
+  Drift.step();
   if (Player.dashing) _dashTouch();
   _followShip();
 
@@ -1179,7 +1183,7 @@ document.addEventListener('keydown', e => {
 // Klik myší = NOVA. Dotyk řeší Input (ťuknutí / druhý prst), jinak by ji
 // odpálilo každé položení prstu na joystick.
 document.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('button') && _canPause() && !paused && !Flight.on && !Arrival.on) _fireNova();
+  if (e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('button') && _canPause() && !paused && !Flight.on && !Arrival.on && !Drift.on) _fireNova();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && _canPause()) setPaused(true);

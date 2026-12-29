@@ -111,11 +111,15 @@ const Player = (() => {
     const maxV = stats.speed * speedMult;
     const desiredVx = moveVec.x * maxV;
     const desiredVy = moveVec.y * maxV;
+    if (Drift.on) {   // bez motorů: jen setrvačnost, rychlost nad strop (úskok) se zklidní
+      const D = CFG.DRIFT, v = Math.hypot(vx, vy), k = v > D.MAX ? (D.MAX + (v - D.MAX) * 0.9) / v : D.DRAG; vx *= k; vy *= k;
+    } else {
     vx += (desiredVx - vx) * p.RESPONSE;
     vy += (desiredVy - vy) * p.RESPONSE;
     // Dorovnání drobných zbytků, ať loď úplně zastaví (ne mikro-drift)
     if (moveVec.x === 0 && Math.abs(vx) < 0.05) vx = 0;
     if (moveVec.y === 0 && Math.abs(vy) < 0.05) vy = 0;
+    }
 
     if (dash.t > 0) {
       dash.t--;
@@ -404,10 +408,22 @@ const Player = (() => {
     ctx.shadowBlur  = 0;
   }
 
+  // Beztíže: strčení do lodi (place = jen posunout) a přetočení spolu se světem
+  function push(dx, dy, place) { if (place) { x += dx; y += dy; } else { vx += dx; vy += dy; } }
+  // Otočka v beztíži stojí jeden úskok; steer pak po snímcích ohýbá let i čumák
+  function startFlip() {
+    if (dash.n < 1) return false; dash.n--; invincible = Math.max(invincible, CFG.DRIFT.FLIP);
+    if (Math.hypot(vx, vy) < 1) { vx = -Math.sin(heading); vy = Math.cos(heading); } return true;
+  }
+  function steer(a) { const c = Math.cos(a), s = Math.sin(a), v = Math.hypot(vx, vy) || 1, k = v < 6.5 ? Math.min(1.05, 6.5 / v) : 1, x0 = vx; vx = (x0 * c - vy * s) * k; vy = (x0 * s + vy * c) * k; heading += a; }
+  function turn(a, pos, vec) {
+    const o = { x, y, vx, vy }; pos(o, 'x', 'y'); vec(o, 'vx', 'vy'); x = o.x; y = o.y; vx = o.vx; vy = o.vy; heading += a;
+    trail.forEach(q => pos(q, 'x', 'y')); ghosts.forEach(q => { pos(q, 'x', 'y'); q.h += a; }); vec(dash, 'x', 'y');
+  }
   function shift(dx, dy) { x -= dx; y -= dy; trail.concat(ghosts).forEach(t => { t.x -= dx; t.y -= dy; }); }
 
   return {
-    shift, get heading() { return heading; }, get aiming() { return aiming; },
+    shift, push, turn, startFlip, steer, get heading() { return heading; }, get aiming() { return aiming; },
     startDash, get dashing() { return dash.t > 0; }, get dashN() { return dash.n; }, get dashMax() { return dashMax(); },
     get dashPct() { return dash.cd / dashCd(); }, get dashCdMult() { return stats.dashCd || 1; }, get dashExtra() { return stats.dashMax || 0; },
     get dashHit() { return stats.dashHit || 0; }, get ghosts() { return ghosts; },

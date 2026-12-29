@@ -169,6 +169,7 @@ const Weapons = (() => {
       fireCooldowns[id] = (fireCooldowns[id] || 0);
       if (fireCooldowns[id] > 0) { fireCooldowns[id] -= slowMult; continue; }
 
+      if (Drift.on && !Drift.firing) continue;   // v beztíži se střílí jen na povel, střela je zároveň motor
       fireCooldowns[id] = _getStat(id, 'fireRate');
 
       _fireWeapon(id, px, py, enemies, W, H);
@@ -736,7 +737,7 @@ const Weapons = (() => {
     getStat: _getStat,
     isEvolved(id)    { return weaponLevels[id] === 4; },
     get orbitBalls() { return orbitBalls; },
-    get projectiles() { return projectiles; },
+    get projectiles() { return projectiles; }, get beams() { return beams; },
     get fireRateMult() { return fireRateMult; },
   };
 })();
