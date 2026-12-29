@@ -184,6 +184,46 @@ function startGame() {
   UI.hideBossBar();
 }
 
+// ─── ŽIVOTY ────────────────────────────────────────────────────────────────
+// Velká srdce v dolní liště: změna poskočí, poslední dva tepou a u posledního tepe i okraj obrazovky.
+const Lives = {
+  seen: -1, was: 0, t: 0,
+  get last() { return Player.lives <= 1 && Player.maxLives > 1; },     // HARDCORE má jeden život pořád, tam nevarovat
+  get low()  { return Player.lives <= 2 && Player.maxLives > 2; },
+  // dva údery srdce a pauza, 0 až 1
+  beat() { const p = (frameCount % 58) / 58, q = x => Math.exp(-Math.pow((p - x) / 0.055, 2)); return Math.min(1, q(0.12) + 0.75 * q(0.34)); },
+  track() {
+    if (this.seen !== Player.lives) { if (this.seen > 0) { this.was = this.seen; this.t = 150; } this.seen = Player.lives; }
+    else if (this.t > 0 && !paused) this.t--;
+  },
+  heart(x, y, s, fill, line) {
+    ctx.beginPath(); ctx.moveTo(x, y + s * 0.5);
+    ctx.bezierCurveTo(x - s * 0.95, y - s * 0.12, x - s * 0.5, y - s * 0.72, x, y - s * 0.24);
+    ctx.bezierCurveTo(x + s * 0.5, y - s * 0.72, x + s * 0.95, y - s * 0.12, x, y + s * 0.5); ctx.closePath();
+    ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(8,10,12,0.9)'; ctx.lineWidth = s * 0.24; ctx.stroke();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (line) { ctx.strokeStyle = line; ctx.lineWidth = Math.max(1, s * 0.07); ctx.stroke(); }
+  },
+  // Řada srdcí se středem v x, vejde se do šířky max
+  row(x, y, s, max) {
+    const n = Player.lives, full = Math.max(Player.maxLives, n), step = Math.min(s * 1.2, max / full), b = this.low ? this.beat() : 0;
+    if (step < 17) {     // hodně životů na úzké obrazovce: jedno velké srdce a číslo
+      const k = Math.max(0, (this.t - 90) / 60) * (this.was ? 1 : 0);
+      this.heart(x - s * 0.75, y, s * (1 + 0.16 * b + 0.25 * k), '#e2694f', '#ffc7ae');
+      ctx.font = `900 ${s * 0.8}px Orbitron, monospace`; ctx.textAlign = 'left'; ctx.fillStyle = this.low ? '#ff9a80' : '#efe6d6';
+      ctx.fillText(n, x + s * 0.05, y + s * 0.3); return;
+    }
+    s = Math.min(s, step * 0.95);
+    for (let i = 0; i < full; i++) {
+      const hx = x + (i - (full - 1) / 2) * step, on = i < n;
+      const lost = !on && i < this.was && this.t > 0, won = on && i >= this.was && this.was && this.t > 0;
+      const k = lost || won ? Math.max(0, (this.t - 90) / 60) : 0;     // čerstvě ztracené nebo získané srdce poskočí
+      if (on) this.heart(hx, y, s * (1 + 0.16 * b + 0.3 * k), '#e2694f', '#ffc7ae');
+      else this.heart(hx, y, s * (1 + 0.3 * k), k ? `rgba(255,244,220,${k})` : 'rgba(46,50,56,0.85)', 'rgba(239,230,214,0.4)');
+    }
+  },
+};
+
 // ─── DIE ───────────────────────────────────────────────────────────────────
 function takeDamage() {
   if (activePU.shield > 0) {
@@ -217,7 +257,7 @@ function takeDamage() {
     Player.invincible = 130;
     shakeTime = 15; shakeIntensity = 8;
     Particles.spawn(Player.x, Player.y, '#e2604c', 20);
-    UI.showNotify(`♥ LIVES: ${Player.lives}`, '#e2604c');
+    UI.showNotify(Player.lives === 1 ? 'LAST LIFE!' : `♥ LIVES: ${Player.lives}`, '#e2604c');
     screenFlash = { a: 0.22, r: 226, g: 96, b: 76 };
     Audio.sfx('hit');
   }
@@ -338,7 +378,8 @@ function update() {
   }
 
   // Music intensity — higher near boss
-  const intensity = Math.min(0.9, (Rounds.current - 1) / 9)   /* 1 = jen boss */;
+  // Od prvního kola hraje i rytmus a melodie, jinak by všechny soundtracky zněly jako jeden tón
+  const intensity = Math.min(0.9, 0.56 + (Rounds.current - 1) * 0.038)   /* 1 = jen boss */;
   if (frameCount % 60 === 0 && !Arrival.on) Audio.setIntensity(Rounds.isBossRound() ? 1 : intensity);
 
   // Power-up timers
@@ -348,7 +389,7 @@ function update() {
 
   // FX decay + auto-tracked aura/tint values
   Fx.decay();
-  if (frameCount % 30 === 0 && Audio.setDanger) Audio.setDanger(Player.lives <= 1);
+  if (frameCount % 30 === 0 && Audio.setDanger) Audio.setDanger(Lives.last);
   Fx.shieldAura  = activePU.shield > 0 ? Math.min(1, activePU.shield / 90) : 0;
   Fx.slowmoTint  = activePU.slow   > 0 ? Math.min(1, activePU.slow   / 90) : 0;
 
@@ -818,6 +859,7 @@ function draw() {
 
   // Player
   if (state === STATE.PLAYING) {
+    Lives.track();
     if (!flying) Player.draw(ctx, frameCount, activePU);
     camOff(); if (flying && Flight.cine) { Flight.drawFlash(ctx); Flight.drawHUD(ctx); return; }   // filmový záběr: žádné ukazatele
     Sectors.drawHUD(ctx, W, H); if (flying) { Flight.drawFlash(ctx); Flight.drawHUD(ctx); }
@@ -919,18 +961,10 @@ function draw() {
     const comboVal = comboCount >= 3 ? `${comboCount} ×${comboMult(comboCount)}` : '—';
     _hudStat('COMBO',  comboVal,       col * 1.5, false);
 
-    // Životy: srdce, při větším počtu číslo
-    const lives = Player.lives, full = Math.max(Player.maxLives, lives), hx = col * 2.5;
-    _hudStat('LIVES', full > 6 ? `♥ ${lives}` : '', hx, lives <= 1);
-    if (full <= 6) {
-      const hs = valueSz * 0.92, step = hs * 1.12;
-      ctx.font = `${hs}px sans-serif`; ctx.textAlign = 'center';
-      for (let i = 0; i < full; i++) {
-        const on = i < lives;
-        ctx.fillStyle = !on ? 'rgba(239,230,214,0.14)' : lives <= 1 ? '#e2604c' : '#efe6d6';
-        ctx.fillText('♥', hx + (i - (full - 1) / 2) * step, valueY);
-      }
-    }
+    // Životy
+    const hx = col * 2.5;
+    _hudStat('LIVES', '', hx);
+    Lives.row(hx, hudY + 34, 25, col * 0.92);
 
     // Pancéřové desky nad životy; ta, co se obnovuje, se plní zleva
     for (let i = 0; i < Player.armorMax; i++) {
@@ -1100,13 +1134,13 @@ function _drawScreenFX() {
     ctx.fillRect(0, 0, W, H);
   }
 
-  // 6. Low-HP danger vignette — pulsing red when ≤1 life
-  if (Player.lives <= 1 && state === STATE.PLAYING) {
-    const pulse = 0.30 + 0.20 * Math.sin(frameCount * 0.15);
-    const lg = ctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.25, W/2, H/2, Math.max(W,H)*0.85);
-    lg.addColorStop(0,   'rgba(0,0,0,0)');
-    lg.addColorStop(0.6, `rgba(150, 50, 36, ${pulse * 0.10})`);
-    lg.addColorStop(1,   `rgba(196, 74, 54, ${pulse * 0.40})`);
+  // 6. Poslední život: okraje tepou v rytmu srdce, střed zůstane čistý
+  if (Lives.last && state === STATE.PLAYING) {
+    const k = 0.42 + 0.58 * Lives.beat();
+    const lg = ctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.40, W/2, H/2, Math.hypot(W,H)*0.52);
+    lg.addColorStop(0,   'rgba(150, 50, 36, 0)');
+    lg.addColorStop(0.5, `rgba(170, 60, 42, ${k * 0.16})`);
+    lg.addColorStop(1,   `rgba(200, 78, 54, ${k * 0.46})`);
     ctx.fillStyle = lg;
     ctx.fillRect(0, 0, W, H);
   }

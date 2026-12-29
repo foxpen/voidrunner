@@ -369,7 +369,8 @@ const Flight = (() => {
     const col = CFG.WEAPONS.basic.color;
     bolts.forEach(b => [-1, 1].forEach(s => {
       const o = s * 24 * Math.max(0, 1 - b.Z / C.AIM_Z), p = project(b.X + o, b.Y, b.Z), q = project(b.X + o - b.dx, b.Y - b.dy, b.Z - C.BOLT);
-      [['rgba(6,16,20,0.6)', 9], [col, 5], ['#eafff9', 2]].forEach(([c, w]) => { ctx.strokeStyle = c; ctx.lineWidth = Math.max(0.6, w * p.k); ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(p.x, p.y); ctx.stroke(); });
+      Glow.draw(ctx, p.x, p.y, Math.max(7, 30 * p.k), col, 0.7);
+      [['rgba(6,16,20,0.75)', 17, 5], [col, 11, 3], ['#eafff9', 5, 1.3]].forEach(([c, w, min]) => { ctx.strokeStyle = c; ctx.lineWidth = Math.max(min, w * p.k); ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(p.x, p.y); ctx.stroke(); });
     }));
     // Zaměřovač v dálce, tenčí čtverec uprostřed dráhy ukazuje, kudy střela letí
     if (live && state === STATE.PLAYING) {

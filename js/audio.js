@@ -59,7 +59,7 @@ const Audio = (() => {
       duck     = _gain(1);
       dangerLP = ctx.createBiquadFilter();
       dangerLP.type = 'lowpass'; dangerLP.Q.value = 0.5;
-      dangerLP.frequency.value = danger ? 480 : 18000;
+      dangerLP.frequency.value = danger ? 1500 : 18000;
       musicIn.connect(duck);
       const mv = ctx.createConvolver(); mv.buffer = ir;
       musicIn.connect(mv); mv.connect(duck);
@@ -683,7 +683,7 @@ const Audio = (() => {
   function _lowpass() {
     if (!ctx) return; const on = danger && warpBack === null;
     dangerLP.frequency.cancelScheduledValues(ctx.currentTime);
-    dangerLP.frequency.setTargetAtTime(on ? 480 : 18000, ctx.currentTime, on ? 0.35 : 0.6);
+    dangerLP.frequency.setTargetAtTime(on ? 1500 : 18000, ctx.currentTime, on ? 0.35 : 0.6);
   }
 
   // Krátké ztlumení hudby pod velkou ránou

@@ -35,6 +35,7 @@ const Glow = (() => {
 // Nepřátelská střela: vždy tmavý obrys, korálový prstenec a světlé jádro,
 // ať se na první pohled pozná, co zraňuje. Obrázky jsou předkreslené.
 const Shot = (() => {
+  const FAT = 1.5;   // obraz je mohutnější než místo, které zraňuje
   const cache = {}, S = 128, U = 17;   // U = poloměr střely v obrázku
   const SHAPE = {
     orb:   (g, r) => { g.arc(0, 0, r, 0, Math.PI * 2); },
@@ -60,7 +61,7 @@ const Shot = (() => {
   }
   return {
     draw(ctx, x, y, r, angle, style) {
-      const img = _sprite(SHAPE[style] ? style : 'orb'), d = S * r / U;
+      const img = _sprite(SHAPE[style] ? style : 'orb'), d = S * r * FAT / U;
       if (!angle) { ctx.drawImage(img, x - d / 2, y - d / 2, d, d); return; }
       const c = Math.cos(angle), s = Math.sin(angle);
       ctx.save(); ctx.transform(c, s, -s, c, x, y);

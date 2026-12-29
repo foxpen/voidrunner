@@ -12,6 +12,7 @@ const Weapons = (() => {
   let aimed = null;        // na koho teď míří čumák
   let dmgDealt = {};       // id → celkové poškození za run (statistika)
   let projectiles = [];
+  const muzzle = { t: 0, a: 0, color: '#ffffff' };   // záblesk výstřelu
   let orbitBalls = [];
   let beams = [];          // krátkodobé paprsky (tesla / railgun), { x1,y1,x2,y2,ttl,maxTtl,color,rail }
   let fireCooldowns = {};
@@ -205,6 +206,7 @@ const Weapons = (() => {
       }
     }
 
+    if (muzzle.t > 0) muzzle.t--;
     // Move projectiles
     projectiles.forEach(proj => {
       if (proj.homing) {
@@ -309,6 +311,7 @@ const Weapons = (() => {
           }
         };
         volley(fwd, n, damage);
+        muzzle.t = 5; muzzle.a = fwd; muzzle.color = wCfg.color;
         if (sideGuns) { volley(fwd - Math.PI / 2, 1, damage * 0.8); volley(fwd + Math.PI / 2, 1, damage * 0.8); }
         if (rearGun) volley(fwd + Math.PI, 1, damage);
         break;
@@ -611,6 +614,13 @@ const Weapons = (() => {
       ctx.shadowBlur = 0; ctx.globalAlpha = 1;
     });
 
+    // Záblesk u hlavně
+    if (muzzle.t > 0) {
+      const k = muzzle.t / 5, mx = Player.x + Math.cos(muzzle.a) * 34, my = Player.y + Math.sin(muzzle.a) * 34;
+      Glow.draw(ctx, mx, my, 30 * k + 8, muzzle.color, 0.7 * k);
+      Glow.draw(ctx, mx, my, 13 * k + 3, '#f4fdff', 0.8 * k);
+    }
+
     // Projectiles — při husté palbě tenčí a slabší, ať nezakryjí cizí střely
     const busy = Utils.clamp((projectiles.length - 14) / 50, 0, 1), thin = 1 - busy * 0.35, dim = 0.92 - busy * 0.34;
     projectiles.forEach(proj => {
@@ -637,47 +647,39 @@ const Weapons = (() => {
           ctx.restore();
         }
       } else {
-        // Elongated laser bolt
+        // Plný náboj: tmavý obrys, barevné tělo, světlé jádro a za ním krátká stopa.
+        // Každá zbraň má kromě barvy i tvar: laser je dlouhý, brok kulatý, raketa šipka s ohonem
         const speed = Math.hypot(proj.vx, proj.vy) || 1;
         const nx    = proj.vx / speed, ny = proj.vy / speed;
-        // Každá zbraň má kromě barvy i tvar: laser je čára, brok kulka, raketa šipka s dlouhou stopou
         const pellet = proj.weaponId === 'spread', rocket = proj.homing;
-        const boltLen = pellet ? proj.size * 3 : proj.size * 5 + speed * (rocket ? 3.4 : 1.8);
+        const w   = (rocket ? 7 : pellet ? 9.5 : 6 + proj.size) * thin;   // tloušťka těla
+        const len = rocket ? 6 : pellet ? 5 : 15 + proj.size * 2;        // délka těla
+        const seg = (from, to, col, lw) => {
+          ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
+          ctx.moveTo(proj.x - nx * from, proj.y - ny * from); ctx.lineTo(proj.x - nx * to, proj.y - ny * to); ctx.stroke();
+        };
 
         // Těsně u lodi jsou vlastní střely slabé, ať nezakryjí její tvar
-        const near = Utils.clamp((Utils.dist(proj.x, proj.y, Player.x, Player.y) - 45) / 90, 0.15, 1);
+        const near = Utils.clamp((Utils.dist(proj.x, proj.y, Player.x, Player.y) - 30) / 60, 0.25, 1);
         ctx.globalAlpha = dim * near;
-        // Dvě vrstvy stopy + záře ze spritu místo gradientu a shadowBlur na střelu
         ctx.lineCap     = 'round';
-        ctx.strokeStyle = proj.color + '44';
-        ctx.lineWidth   = proj.size * 1.7 * thin;
-        ctx.beginPath();
-        ctx.moveTo(proj.x - nx * boltLen, proj.y - ny * boltLen);
-        ctx.lineTo(proj.x, proj.y);
-        ctx.stroke();
-        ctx.strokeStyle = proj.color;
-        ctx.lineWidth   = proj.size * 1.2 * thin;
-        ctx.beginPath();
-        ctx.moveTo(proj.x - nx * boltLen * 0.55, proj.y - ny * boltLen * 0.55);
-        ctx.lineTo(proj.x, proj.y);
-        ctx.stroke();
-        Glow.draw(ctx, proj.x, proj.y, proj.size * 3.6 * thin, proj.color, 0.6 * near);
-
-        // Bright core
+        const tail = len + speed * (rocket ? 3.4 : 1.6);
+        seg(tail, len * 0.5, proj.color + '2e', w * 1.1);
+        seg(len + (tail - len) * 0.5, len * 0.5, proj.color + '5c', w * 0.8);
+        Glow.draw(ctx, proj.x - nx * len * 0.4, proj.y - ny * len * 0.4, w * 3.4, proj.color, 0.75 * near);
         if (rocket) {
-          const L = proj.size * 1.9, B = proj.size * 0.95;
+          const L = 15 * thin, B = 8 * thin;
           ctx.beginPath(); ctx.moveTo(proj.x + nx * L, proj.y + ny * L);
-          ctx.lineTo(proj.x - nx * L * 0.7 - ny * B, proj.y - ny * L * 0.7 + nx * B);
-          ctx.lineTo(proj.x - nx * L * 0.3, proj.y - ny * L * 0.3);
-          ctx.lineTo(proj.x - nx * L * 0.7 + ny * B, proj.y - ny * L * 0.7 - nx * B); ctx.closePath();
-          ctx.fillStyle = proj.color; ctx.fill(); ctx.strokeStyle = 'rgba(240,248,255,0.85)'; ctx.lineWidth = 1.2; ctx.stroke();
+          ctx.lineTo(proj.x - nx * L * 0.8 - ny * B, proj.y - ny * L * 0.8 + nx * B);
+          ctx.lineTo(proj.x - nx * L * 0.35, proj.y - ny * L * 0.35);
+          ctx.lineTo(proj.x - nx * L * 0.8 + ny * B, proj.y - ny * L * 0.8 - nx * B); ctx.closePath();
+          ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(5,12,16,0.85)'; ctx.lineWidth = 5; ctx.stroke();
+          ctx.fillStyle = proj.color; ctx.fill();
+          seg(L * 0.2, -L * 0.45, '#f4fdff', w * 0.4);
         } else {
-          ctx.strokeStyle = '#eafcff';
-          ctx.lineWidth   = proj.size * (pellet ? 0.7 : 0.45) * thin;
-          ctx.beginPath();
-          ctx.moveTo(proj.x - nx * boltLen * (pellet ? 0.1 : 0.4), proj.y - ny * boltLen * (pellet ? 0.1 : 0.4));
-          ctx.lineTo(proj.x, proj.y);
-          ctx.stroke();
+          seg(len, 0, 'rgba(5,12,16,0.8)', w + 4.5);
+          seg(len, 0, proj.color, w);
+          seg(len * 0.55, 0, '#f4fdff', w * 0.5);
         }
 
         ctx.lineCap = 'butt';
