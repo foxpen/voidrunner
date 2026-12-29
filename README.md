@@ -32,8 +32,8 @@ You pilot one small ship on the edge of a black hole. Every round pulls you clos
 | | |
 |:---:|:---:|
 | <img src="docs/screenshots/battle.webp" alt="A battle with a horde in front of the black hole"><br>**The black hole grows every round** | <img src="docs/screenshots/asteroid-swarm.webp" alt="Flying behind the ship through asteroids and a golden ring"><br>**Asteroid swarm, seen from behind the ship** |
-| <img src="docs/screenshots/boss-nemesis.webp" alt="Nemesis aiming a salvo at the player"><br>**Nemesis, the Living Ship** | <img src="docs/screenshots/boss-medusa.webp" alt="Medusa of the Void teleporting"><br>**Medusa of the Void** |
-| <img src="docs/screenshots/boss-leviathan.webp" alt="The leviathan about to breathe fire"><br>**Leviathan of the Horizon** | <img src="docs/screenshots/hyperspace.webp" alt="The ship inside the hyperspace tunnel"><br>**Hyperspace** |
+| <img src="docs/screenshots/boss-nemesis.webp" alt="Nemesis aiming a salvo at the player"><br>**Nemesis, the Living Ship** | <img src="docs/screenshots/boss-medusa.webp" alt="Medusa of the Void closing a ring of shots around the ship"><br>**Medusa of the Void** |
+| <img src="docs/screenshots/boss-leviathan.webp" alt="The leviathan stretching across the screen"><br>**Leviathan of the Horizon** | <img src="docs/screenshots/hyperspace.webp" alt="The ship flying toward a golden ring in the hyperspace tunnel"><br>**Hyperspace** |
 | <img src="docs/screenshots/solar-storm.webp" alt="A solar wave coming, with safe shadows behind big rocks"><br>**Solar storm: hide in the shadows** | <img src="docs/screenshots/hangar.webp" alt="The 3D hangar with the ship and the pilot"><br>**The hangar** |
 
 ## How a run works
