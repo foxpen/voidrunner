@@ -360,7 +360,7 @@ const GFX = (() => {
       if (o.role === 'crystalRock') { const s = o.size * 1.15 * pop; put('crystalRock', o.x, o.y, 0, o.rot, Math.sin(now * 0.6 + m.ax) * 0.4, Math.cos(now * 0.5 + m.ay) * 0.4, s, s, s, hex('#f2d488'), ROCKS[2], { ...base, kind: 1 }); light(o.x, o.y, -20, 120, hex('#f2d488'), 0.7, 2); return; }
       if (o.tier === 1 && !o.minion) { const s = o.size * 1.08 * pop; put('rock' + (m.seed * 3 | 0), o.x, o.y, 0, o.rot, m.ax + o.rot * 0.8, m.ay + o.rot * 0.5, s, s, s, [0, 0, 0], ROCKS[m.seed * 3 | 0], { ...base, kind: 1 }); return; }
 
-      const R = ROLE[o.role] || ROLE.chaser, c = hex(R.c), ang = Math.atan2(o.vy, o.vx) + Math.PI / 2;
+      const R = ROLE[o.role] || ROLE.chaser, c = hex(R.c), ang = o.face ?? Math.atan2(o.vy, o.vx) + Math.PI / 2;
       const s = (o.role === 'elite' ? o.size * 1.2 : Math.max(o.minion ? 15 : 24, o.size * 0.98)) * pop;
       // Náklon do zatáčky podle změny směru
       const turn = Utils.clamp((o.vx - m.vx) * 0.9, -0.8, 0.8); m.vx = o.vx; m.bank += (turn * 3 - m.bank) * Math.min(1, 0.08 * F);

@@ -23,6 +23,7 @@ You pilot one small ship on the edge of a black hole. Every round pulls you clos
 
 - **Every run is a new build.** 8 weapons, 31 upgrade cards and 8 hidden synergies that switch on when your cards fit together.
 - **Weapons evolve.** Max a weapon out, own the right passive, and your shotgun becomes Dragon Breath.
+- **Enemies hunt in squads.** From round three they surround you and strike one by one. Find the gap, flip the ship, or ram a wreck into them.
 - **Rounds break the pattern.** One moment you are clearing a horde, the next you are behind the ship, weaving through an asteroid swarm.
 - **Three giant bosses.** A living ship, a medusa that blinks across the map and a leviathan as long as the screen.
 - **A hangar you can walk around.** Spend crystals on permanent upgrades, change ships and look at your trophies.

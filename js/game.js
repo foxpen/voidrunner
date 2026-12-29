@@ -163,7 +163,7 @@ function startGame() {
   if (typeof Synergies !== 'undefined') Synergies.reset();
   Enemies.clear();
   Particles.clear();
-  Wrecks.reset(); Sectors.reset(); Rounds.reset();
+  Wrecks.reset(); Squad.reset(); Sectors.reset(); Rounds.reset();
   Upgrades.reset();
   Boss.clear();
   BG.clear(); Arrival.reset();
@@ -352,7 +352,7 @@ function update() {
     roundTargetHit  = false;
     hitThisRound    = false;
     eliteSpawned    = false;
-    Horde.newRound();
+    Horde.newRound(); Squad.newRound();
   }
   if (_curPhase === 'BOSS' && lastRoundsPhase !== 'BOSS') _bossDefeatedHandled = false;
   if (_curPhase === 'PLAYING' || _curPhase === 'BOSS') runFrames++;
@@ -475,7 +475,7 @@ function update() {
   // Hazards (planets, pillars, clusters — can't be destroyed)
   if (Rounds.shouldSpawnEnemies() && !Rounds.isBossRound() && !Sectors.kind) Hazards.spawnForRound(Rounds.current, W, H);
   Hazards.update(W, H, activePU.slow > 0);
-  if (!Drift.on && !Rounds.isBossRound()) Wrecks.step(Rounds.shouldSpawnEnemies() && !Sectors.kind && !Horde.phase);
+  if (!Drift.on && !Rounds.isBossRound()) { const free = Rounds.shouldSpawnEnemies() && !Sectors.kind && !Horde.phase; Wrecks.step(free); Squad.step(free, activePU.slow > 0 ? 0.35 : 1); }
   if (Hazards.checkPlayerCollision(activePU)) takeDamage();
 
   // Enemy update
@@ -854,7 +854,7 @@ function draw() {
 
   if (!flying) {
   // Enemies
-  Enemies.draw(ctx);
+  Enemies.draw(ctx); Squad.draw(ctx);
 
   // Boss
   Boss.draw(ctx, frameCount);

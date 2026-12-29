@@ -76,6 +76,9 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
   // Horda: časy ve snímcích, počet = COUNT + kolo × PER_ROUND, od kola TWO_SIDES ze dvou stran
   HORDE: { MIN_ROUND: 3, AT: 420, WARN: 120, RUSH: 260, CALM: 150, COUNT: 28, PER_ROUND: 6, MAX: 85, TWO_SIDES: 5, HP: 0.5, SPEED: 2.6, CAP: 95, CRYSTALS: 5 },
 
+  // Letky: časy ve snímcích. LEAD = o kolik snímků dopředu stíhači odhadují, kam letíš. GAP = mezera v kruhu (rad), EACH = rozestup výpadů, FLY = rychlost obletu, SPEED = výpadu
+  SQUAD: { LEAD: 26, MIN_ROUND: 3, FIRST: 200, EVERY: 420, COUNT: 3, MAX: 7, HP: 2, HP_GROW: 0.35, FASTER: 18, GAP: 1.7, GATHER: 240, WARN: 44, EACH: 13, DASH: 55, FLY: 7.5, SPEED: 9.5, SPEED_GROW: 0.35, BEND: 20 },
+
   // Zvláštní kola (sectors.js): v kterých kolech příběhu přijdou, časy v sekundách
   SECTORS: {
     ROUNDS: [2, 5, 8], TIME: { flight: 90, convoy: 30, beacon: 45, storm: 90, drift: 150 },

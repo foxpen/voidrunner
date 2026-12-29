@@ -241,16 +241,17 @@ const Enemies = (() => {
   }
 
   // Člen hordy: malý, slabý, letí v proudu z jedné strany
-  function spawnMinion(W, H, dir, difficulty, slow) {
+  function spawnMinion(W, H, dir, difficulty, slow, hpBase) {
     const B = CFG.BALANCE, C = CFG.HORDE, r = Rounds.current, nar = Utils.clamp(W / 800, 0.74, 1);
     const size = (12 + Math.random() * 4) * nar, spd = C.SPEED * (0.85 + Math.random() * 0.35) * Math.sqrt(difficulty) * nar;
-    const hp = Math.max(1, Math.round(C.HP * (1 + (r - 1) * B.ENEMY_HP + (r - 1) * (r - 1) * B.ENEMY_HP_SQ)));
+    const hp = Math.max(1, Math.round((hpBase || C.HP) * (1 + (r - 1) * B.ENEMY_HP + (r - 1) * (r - 1) * B.ENEMY_HP_SQ)));
     const a = dir + (Math.random() - 0.5) * 0.75, c = Math.cos(a), s = Math.sin(a), pad = 50 + Math.random() * 120;
     const t = Math.min((W * 0.55 + pad) / (Math.abs(c) || 1e-6), (H * 0.55 + pad) / (Math.abs(s) || 1e-6));
     const e = { x: W / 2 + c * t, y: H / 2 + s * t }, v = _inward(e, spd, 0.5), k = slow ? 0.35 : 1;
     const vertices = []; for (let i = 0; i < 6; i++) { const q = i / 6 * Math.PI * 2, l = size * (0.6 + Math.random() * 0.4); vertices.push({ x: Math.cos(q) * l, y: Math.sin(q) * l }); }
     list.push({ ..._baseLootFields(), x: e.x, y: e.y, vx: v.vx * k, vy: v.vy * k, baseVx: v.vx, baseVy: v.vy, initSpd: spd,
       size, vertices, tier: 1, hue: 12, role: 'chaser', hp, maxHp: hp, _lastHp: hp, minion: true });
+    return list[list.length - 1];
   }
 
   // Spawn a small fragment (used by bomber/splitter death)
@@ -401,7 +402,8 @@ const Enemies = (() => {
       }
 
       // ── Enemy AI per role/tier — scaled by slowMult ──
-      if (o.minion) {
+      if (o.squad) Squad.steer(o, slowMult);
+      else if (o.minion) {
         // Horda: valí se za lodí v houfu, zatáčí pomalu, takže se dá obletět
         const dx = Player.x - o.x, dy = Player.y - o.y, d = Math.hypot(dx, dy) || 1, k = o.initSpd;
         o.sway = (o.sway || Math.random() * 6) + 0.05 * slowMult;
@@ -491,7 +493,9 @@ const Enemies = (() => {
         }
       } else if (o.tier === 2) {
         // Default chaser (tier 2)
-        const dx = Player.x - o.x, dy = Player.y - o.y, dist = Math.hypot(dx, dy) || 1;
+        // Od třetího kola míří tam, kam loď teprve doletí
+        const f = Rounds.current < 3 ? 0 : Math.min(CFG.SQUAD.LEAD, Math.hypot(Player.x - o.x, Player.y - o.y) / 12);
+        const dx = Player.x + Player.vx * f - o.x, dy = Player.y + Player.vy * f - o.y, dist = Math.hypot(dx, dy) || 1;
         o.baseVx += (dx / dist * o.initSpd - o.baseVx) * 0.012 * slowMult;
         o.baseVy += (dy / dist * o.initSpd - o.baseVy) * 0.012 * slowMult;
       } else if (o.tier === 3) {
