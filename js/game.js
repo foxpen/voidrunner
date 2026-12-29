@@ -163,7 +163,7 @@ function startGame() {
   if (typeof Synergies !== 'undefined') Synergies.reset();
   Enemies.clear();
   Particles.clear();
-  Sectors.reset(); Rounds.reset();
+  Wrecks.reset(); Sectors.reset(); Rounds.reset();
   Upgrades.reset();
   Boss.clear();
   BG.clear(); Arrival.reset();
@@ -417,6 +417,10 @@ function update() {
   // Input → player
   const move = Input.getMove();
   if (Drift.on) { if (Input.take('dash') && Drift.startFlip()) Audio.sfx('dash'); }
+  else if (Player.canFlip && Input.take('dash')) {
+    Player.flipDash(); _dashHits.clear(); Audio.sfx('dash'); Particles.spawn(Player.x, Player.y, '#f2d488', 16);
+    Enemies.list.forEach(e => { const dx = e.x - Player.x, dy = e.y - Player.y, d = Math.hypot(dx, dy) || 1; if (e.role !== 'elite' && d < 130) { e.x += dx / d * (130 - d) * 0.6; e.y += dy / d * (130 - d) * 0.6; } });   // přemet odfoukne, co je nalepené
+  }
   else if (Input.take('dash') && Player.startDash(move)) { _dashHits.clear(); Audio.sfx('dash'); Particles.spawn(Player.x, Player.y, '#9fe6da', 10); }
   const aim = _aimVector();
   if (Drift.on && Rounds.phase !== 'PLAYING' && Rounds.phase !== 'COUNTDOWN') { Drift.end(); }   // vypršel čas
@@ -471,6 +475,7 @@ function update() {
   // Hazards (planets, pillars, clusters — can't be destroyed)
   if (Rounds.shouldSpawnEnemies() && !Rounds.isBossRound() && !Sectors.kind) Hazards.spawnForRound(Rounds.current, W, H);
   Hazards.update(W, H, activePU.slow > 0);
+  if (!Drift.on && !Rounds.isBossRound()) Wrecks.step(Rounds.shouldSpawnEnemies() && !Sectors.kind && !Horde.phase);
   if (Hazards.checkPlayerCollision(activePU)) takeDamage();
 
   // Enemy update

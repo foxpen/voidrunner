@@ -94,6 +94,7 @@ On top of that you get one **ultimate** (Nova, Star Beam or Black Hole) and one 
 | Aim | Mouse | Right stick | The way you fly |
 | Ultimate | `Space` or left click | `A` | Tap |
 | Dash | `Shift` or right click | `B` | Button |
+| Flip and fly the other way | Dash twice, fast | `B` twice | Button twice |
 | Active item | `E` | `X` | Button |
 | Pause | `Esc` or `P` | `Start` | Button |
 

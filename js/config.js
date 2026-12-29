@@ -20,6 +20,7 @@ const CFG = {
 
   // Dash: malá loď ho má víckrát, velká míň. cd = snímků na jedno nabití
   DASH: {
+    FLIP: 18, LOOP: 32,      // druhý stisk do FLIP snímků od prvního = přemet do protisměru dlouhý LOOP
     FRAMES: 11, SAFE: 5,     // délka výpadu + kolik snímků ochrany navíc
     scout:   { n: 3, cd: 130, v: 23 },
     fighter: { n: 2, cd: 160, v: 21 },
@@ -88,6 +89,8 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       storm:  ['SOLAR STORM', 'Hide behind a big rock before each wave'],
     },
   },
+  // Vraky v normálních kolech: každých EVERY snímků, nejvýš COUNT; SHOT a DASH jak silně je odpálí střela a loď, od rychlosti CRUSH drtí
+  WRECKS: { FIRST: 240, EVERY: 420, COUNT: 3, SHOT: 2.4, DASH: 15, MAX: 17, DRAG: 0.985, CRUSH: 3.2, HIT: 5, HIT_GROW: 2.2 },
   // Beztíže: GATES bran po DIST, FLIP délka otočky do protisměru ve snímcích, odkop KICK jednou za EVERY snímků, strop rychlosti MAX, SPIN a PITCH otočení vesmíru za snímek (doprava/doleva a přes hlavu)
   DRIFT: { KICK: 1.9, EVERY: 13, MAX: 9, DRAG: 0.998, SPIN: 0.0022, PITCH: 0.0042, GATES: 3, DIST: 6000, FLIP: 78, GATE: 105, WRECKS: 13, FOES: 6 },
   // Průlet s kamerou za lodí: rozměry v jednotkách prostoru, SPEED za snímek

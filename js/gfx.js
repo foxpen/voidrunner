@@ -463,7 +463,7 @@ const GFX = (() => {
 
     // Hráč
     if (state === STATE.PLAYING) {
-      const inv = Player.invincible, vis = true, blink = !film && !Drift.loop && inv > 0 && Math.floor(inv / 4) % 2 ? 0.75 : 0;   // po zásahu bliká, ale nikdy nezmizí
+      const inv = Player.invincible, vis = true, spinning = Drift.loop || Player.loop, blink = !film && !spinning && inv > 0 && Math.floor(inv / 4) % 2 ? 0.75 : 0;   // po zásahu bliká, ale nikdy nezmizí
       // Náklon do zatáčky: jak rychle se čumák otáčí a kolik loď letí bokem
       const back = film && Arrival.back, hd = film ? 0 : Player.heading, hx = Math.sin(hd), hy = -Math.cos(hd), fwd = Player.vx * hx + Player.vy * hy, lat = -Player.vx * hy + Player.vy * hx;
       const dh = Math.atan2(Math.sin(hd - lastHd), Math.cos(hd - lastHd)); lastHd = hd;
@@ -478,10 +478,10 @@ const GFX = (() => {
         // Světlý obrys: silueta posunutá do osmi směrů, loď se kreslí přes ni
         for (let i = 0; i < 8; i++) {
           const ox = Math.cos(i * 0.7854), oy = Math.sin(i * 0.7854);
-          put('halo', x + ox * 1.9, yb + oy * 1.9, 18, hd, pitch + Drift.loop, bank, s, s, s, TRIM, TRIM, { seed: 0.12, flash: 0.7 });
-          put('halo', x + ox * 6, yb + oy * 6, -50, hd, pitch + Drift.loop, bank, s, s, s, [0, 0, 0], [0, 0, 0], { seed: 0.12, far: 1 });   // tmavý okraj ji odřízne od záře za ní
+          put('halo', x + ox * 1.9, yb + oy * 1.9, 18, hd, pitch + spinning, bank, s, s, s, TRIM, TRIM, { seed: 0.12, flash: 0.7 });
+          put('halo', x + ox * 6, yb + oy * 6, -50, hd, pitch + spinning, bank, s, s, s, [0, 0, 0], [0, 0, 0], { seed: 0.12, far: 1 });   // tmavý okraj ji odřízne od záře za ní
         }
-        put('me', x, yb, 18, hd, pitch + Drift.loop, bank, s, s, s, TRIM.map(v => v * 0.6), hullOf(Player.ship), { seed: 0.12, flash: blink });
+        put('me', x, yb, 18, hd, pitch + spinning, bank, s, s, s, TRIM.map(v => v * 0.6), hullOf(Player.ship), { seed: 0.12, flash: blink });
         const thr = Drift.on && !Player.dashing ? 0 : Utils.clamp(0.7 + fwd * 0.1, 0.6, 1.6) * (Player.dashing ? 2.4 : boost ? 1.5 : 1), cb = Math.cos(bank);
         (Player.ship === 'scout' ? [-0.17, 0.17] : Player.ship === 'tank' ? [-0.6, 0, 0.6] : [-0.42, 0, 0.42]).forEach((e, i) => {
           const L = s * (0.52 + 0.06 * Math.sin(now * 50 + i * 2)) * thr;

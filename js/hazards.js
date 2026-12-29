@@ -151,6 +151,7 @@ const Hazards = (() => {
 
   // Velký kámen na úkryt při sluneční bouři: nezraní, jen stíní
   function dropSafe() { list = list.filter(h => !h.safe); }
+  function dropLost() { list = list.filter(h => !h.loose || Math.abs(h.x - W / 2) < W * 1.1 + 200 && Math.abs(h.y - H / 2) < H * 1.1 + 200); }   // vraky, které odletěly
   function addRock(x, y, size) {
     const verts = Array.from({ length: 9 }, (_, j) => { const a = j / 9 * Math.PI * 2, r = size * (0.8 + Math.random() * 0.2); return { x: Math.cos(a) * r, y: Math.sin(a) * r }; });
     const h = { type: 'asteroid', safe: true, x, y, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.5) * 0.3, size, verts, rot: Math.random() * 6, rotSpeed: (Math.random() - 0.5) * 0.004, hue: 200, depth: 1 };
@@ -386,7 +387,7 @@ const Hazards = (() => {
   }
 
   return {
-    shift, clear, addRock, dropSafe, spawnForRound, update, checkPlayerCollision, draw,
+    shift, clear, addRock, dropSafe, dropLost, spawnForRound, update, checkPlayerCollision, draw,
     get list() { return list; },
   };
 })();

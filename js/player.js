@@ -23,7 +23,7 @@ const Player = (() => {
     y = H * 0.5;
     vx = 0; vy = 0; heading = 0;
     invincible = p.INVINCIBLE_START;
-    trail = []; ghosts = [];
+    trail = []; ghosts = []; loopT = 0;
     dash = { t: 0, x: 0, y: 0, n: dashMax(), cd: 0 };
   }
 
@@ -35,9 +35,16 @@ const Player = (() => {
     if (dash.t > 0 || dash.n < 1) return false;
     const m = Math.hypot(move.x, move.y);
     dash.x = m > 0.2 ? move.x / m : Math.sin(heading); dash.y = m > 0.2 ? move.y / m : -Math.cos(heading);
-    dash.n--; dash.t = CFG.DASH.FRAMES;
+    dash.n--; dash.t = CFG.DASH.FRAMES; dash.ago = 0;
     invincible = Math.max(invincible, CFG.DASH.FRAMES + CFG.DASH.SAFE);
     return true;
+  }
+
+  // Druhý rychlý stisk: přemet a výpad do protisměru, nabití už nestojí
+  let loopT = 0;
+  function flipDash() {
+    if (!(dash.ago < CFG.DASH.FLIP)) return false;
+    dash.ago = 99; dash.x = -dash.x; dash.y = -dash.y; dash.t = CFG.DASH.FRAMES + 5; loopT = CFG.DASH.LOOP; invincible = Math.max(invincible, CFG.DASH.LOOP); return true;
   }
 
   // Ship visual config — matches onboarding definitions
@@ -121,6 +128,7 @@ const Player = (() => {
     if (moveVec.y === 0 && Math.abs(vy) < 0.05) vy = 0;
     }
 
+    dash.ago = (dash.ago ?? 99) + 1; if (loopT > 0) loopT--;
     if (dash.t > 0) {
       dash.t--;
       const v = dashCfg().v; vx = dash.x * v; vy = dash.y * v;
@@ -134,7 +142,7 @@ const Player = (() => {
     // Vesmír nemá okraj: loď letí kam chce, svět se pod ní posouvá (viz _followShip v game.js)
     // Čumák: za myší nebo pravou páčkou, jinak po směru letu
     aiming = !!aim;
-    const look = aim || (Math.hypot(moveVec.x, moveVec.y) > 0.2 ? moveVec : null);
+    const look = aim || (loopT > 0 && dash.t > 0 ? dash : null) || (Math.hypot(moveVec.x, moveVec.y) > 0.2 ? moveVec : null);
     if (look) {
       let d = Math.atan2(look.y, look.x) + Math.PI / 2 - heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -424,7 +432,7 @@ const Player = (() => {
 
   return {
     shift, push, turn, startFlip, steer, get heading() { return heading; }, get aiming() { return aiming; },
-    startDash, get dashing() { return dash.t > 0; }, get dashN() { return dash.n; }, get dashMax() { return dashMax(); },
+    startDash, flipDash, get canFlip() { return dash.ago < CFG.DASH.FLIP; }, get loop() { return loopT > 0 ? Math.PI * (1 - Math.cos((1 - loopT / CFG.DASH.LOOP) * Math.PI)) : 0; }, get dashing() { return dash.t > 0; }, get dashN() { return dash.n; }, get dashMax() { return dashMax(); },
     get dashPct() { return dash.cd / dashCd(); }, get dashCdMult() { return stats.dashCd || 1; }, get dashExtra() { return stats.dashMax || 0; },
     get dashHit() { return stats.dashHit || 0; }, get ghosts() { return ghosts; },
     get x() { return x; },
