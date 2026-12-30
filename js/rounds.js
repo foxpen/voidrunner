@@ -32,11 +32,14 @@ const Rounds = (() => {
     frameCount = 0;
     roundFrames = 0;
 
-    if (Sectors.kindFor(1)) return _beginRound();
+    Voyage.reset();
+    if (/[?&]try=voyage\b/.test(location.search)) { Voyage.start(); current = TOTAL + 1; }
+    if (Voyage.on || Sectors.kindFor(1)) return _beginRound();
     countdownTimer = 120; phase = 'COUNTDOWN';   // rovnou do hry, jen chvíle na uchopení ovládání
   }
 
   function getDifficulty() {
+    if (Voyage.on) return Voyage.speed;
     const idx = Math.min(current - 1, CFG.DIFFICULTY.length - 1);
     const d = CFG.DIFFICULTY[idx];
     const over = current > CFG.DIFFICULTY.length ? 1 + (current - CFG.DIFFICULTY.length) * 0.12 : 1;
@@ -59,6 +62,7 @@ const Rounds = (() => {
 
   // Který boss přijde po tomhle kole (null = žádný)
   function _bossAfter() {
+    if (Voyage.on) return Voyage.boss;
     if (gameMode === 'endless') return current % 5 ? null : ['cruiser', 'guardian', 'crystal'][(current / 5 - 1) % 3];
     return { 4: 'cruiser', 7: 'crystal' }[current] || (current >= TOTAL ? 'guardian' : null);
   }
@@ -66,7 +70,8 @@ const Rounds = (() => {
   // Nové kolo: krátký odpočet
   function _beginRound() {
     timer = Sectors.begin(current) || _roundFrames();
-    countdownTimer = Sectors.kind ? 180 : 120; phase = 'COUNTDOWN';   // 2s odpočet — drž tempo; zvláštní kolo má navíc čas na přečtení úkolu
+    if (Voyage.on) Voyage.begin();
+    countdownTimer = Sectors.kind || Voyage.on ? 180 : 120; phase = 'COUNTDOWN';   // 2s odpočet — drž tempo; zvláštní kolo má navíc čas na přečtení úkolu
   }
 
   function _startBoss(W, H, kind) {
@@ -126,10 +131,10 @@ const Rounds = (() => {
     if (phase === 'BOSS_DEAD') {
       intermissionTimer--;
       if (intermissionTimer === INTER - 40) Enemies.endRound();   // kořist doletí k lodi, za skokem už nebude
-      const clip = gameMode !== 'endless' && { 4: 'po-nemesis', 7: 'po-meduze' }[current];   // kousek příběhu před skokem
+      const clip = gameMode !== 'endless' && !Voyage.on && { 4: 'po-nemesis', 7: 'po-meduze' }[current];   // kousek příběhu před skokem
       if (clip && intermissionTimer === INTER - 1) Cinema.preload(clip);
       if (intermissionTimer <= 0) {
-        const go = () => { phase = 'JUMP'; jumped = false; Weapons.clearProjectiles(); Flight.jump(gameMode === 'endless' || current < TOTAL); };
+        const go = () => { phase = 'JUMP'; jumped = false; Weapons.clearProjectiles(); Flight.jump(gameMode === 'endless' || Voyage.on || current < TOTAL); };
         if (clip) Cinema.play(clip, go); else go();
       }
       return;
@@ -137,23 +142,25 @@ const Rounds = (() => {
 
     // Hyperskok: v bílém záblesku se vymění místo i číslo kola, po něm přijde karta
     if (phase === 'JUMP') {
-      const last = gameMode !== 'endless' && current >= TOTAL;
+      const last = gameMode !== 'endless' && !Voyage.on && current >= TOTAL;
       if (!jumped && (Flight.swapped || !Flight.on)) { jumped = true; if (last) Cinema.preload('konec'); if (!last) current++; Boss.clear(); }
       if (jumped && !Flight.on) {
-        if (last) Cinema.play('konec', () => { phase = 'DONE'; });
-        else {
+        const onward = () => {
           // Boss uprostřed cesty — odměna: karta a dva životy zpět, pak se letí dál
           if (Player.lives < Player.maxLives) Player.lives = Math.min(Player.maxLives, Player.lives + 2);
           phase = 'UPGRADE';
           const ult = Ultimate.cards().length > 0;   // za bosse si hráč vybere ultimátku
           Upgrades.showShop(W, H, card => { _applyCard(card); }, _beginRound, ult ? 'CHOOSE YOUR ULTIMATE' : null, { ultimate: ult });
-        }
+        };
+        // Konec příběhu: po závěrečném videu se letí dál, za hranici, už bez kol
+        if (last) { phase = 'BEYOND'; Cinema.play('konec', () => { Voyage.start(); current++; onward(); }); } else onward();
       }
       return;
     }
 
     if (phase === 'PLAYING') {
       roundFrames++;
+      if (Voyage.on) return;   // bez časovače, konec určí hráč branou
       timer--;
       if (timer <= 0) {
         phase = 'INTERMISSION';
@@ -164,6 +171,7 @@ const Rounds = (() => {
     }
   }
 
+  function summon() { if (phase !== 'PLAYING') return; phase = 'INTERMISSION'; intermissionTimer = 75; Enemies.endRound(); Weapons.clearProjectiles(); }   // hráč vletěl do brány
   function finishRound() { if (phase === 'PLAYING') timer = Math.min(timer, 1); }   // zvláštní kolo splněno dřív
   function _applyCard(card) { applyUpgradeCard(card); }
 
@@ -200,7 +208,7 @@ const Rounds = (() => {
   function isCountdown() { return phase === 'COUNTDOWN'; }
 
   return {
-    reset, tick, finishRound, getDifficulty, getSpawnRate, getObstacleCount,
+    reset, tick, finishRound, summon, getDifficulty, getSpawnRate, getObstacleCount,
     shouldSpawnEnemies, isBossRound, isUpgradeScreen, isGameDone, isIntermission, isCountdown,
     progress, timeLeft, getKillGoal, get endless() { return gameMode === 'endless'; },
     get current()        { return current; },

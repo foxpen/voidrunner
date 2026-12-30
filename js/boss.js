@@ -71,7 +71,7 @@ const Boss = (() => {
     // a bossové před kolem 10 slabší, build ještě není hotový
     const rnd  = (typeof Rounds !== 'undefined') ? Rounds.current : 10;
     const loop = rnd >= CFG.ROUNDS.TOTAL ? Math.pow(rnd / CFG.ROUNDS.TOTAL, 1.7) : rnd <= 5 ? 0.36 : 0.7;
-    const scaledHp = Math.round((CFG_B.HP + pickedCards * 60) * loop * KINDS[kind].hp * CFG.BALANCE.BOSS_HP[kind]);
+    const scaledHp = Math.round((CFG_B.HP + pickedCards * 60) * loop * Voyage.bossHp * KINDS[kind].hp * CFG.BALANCE.BOSS_HP[kind]);
 
     delete _target._orbitHitFrame;
     b = {
@@ -526,11 +526,14 @@ const Boss = (() => {
   }
 
   function checkPlayerBulletHit() {
-    if (!active || !entryDone || Player.invincible > 0 || b.dying) return false;
+    // Po zásahu střelou je loď chvíli chráněná. Těžké útoky tou ochranou projdou, jinak by je střely pořád kryly.
+    if (!active || !entryDone || b.dying || Player.invincible > 0 && !Hurt.open) return false;
     const pad = Player.w * 0.35, hit = s => { hitBy = s; return true; };
-    for (const l of beams) if (l.warn <= 0 && l.live > 5 && Math.abs(Player.x - l.x) < l.w * 0.68 + pad) return hit(l.sweep ? 'sweep' : 'beams');
+    for (const l of beams) if (l.warn <= 0 && l.live > 2 && Math.abs(Player.x - l.x) < l.w * 0.68 + pad) return hit(l.sweep ? 'sweep' : 'beams');
     for (const q of blasts) if (q.t > BLAST_T - 9 && Utils.dist(Player.x, Player.y, q.x, q.y) < q.r + pad) return hit('blast');
-    if (_touchesBody(pad)) return hit(dash ? 'dash' : 'body');
+    if (dash && _touchesBody(pad)) return hit('dash');
+    if (Player.invincible > 0) return false;
+    if (_touchesBody(pad)) return hit('body');
     for (const bul of bullets) {
       if (bul.hold > 0 || bul.safe > 0) continue;   // visící střep a letící mina ještě nezraňují
       if (Utils.dist(Player.x, Player.y, bul.x, bul.y) < bul.size + Player.w * 0.5) return hit('bullet');

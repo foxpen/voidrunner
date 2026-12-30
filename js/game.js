@@ -44,8 +44,8 @@ function _xpThreshold(level) {   // na telefonu je méně nepřátel, tedy i mé
 }
 
 function gainXp(n) {
-  xp += n;
-  while (xp >= xpToNext) { xp -= xpToNext; xpLevel++; pendingLevelUps++; xpToNext = _xpThreshold(xpLevel); }
+  xp += Voyage.xp(n * Heat.gain);
+  while (xp >= xpToNext) { xp -= xpToNext; xpLevel++; Voyage.levelled(1); pendingLevelUps++; xpToNext = _xpThreshold(xpLevel); }
 }
 
 // Aplikace karty (Synergie řeší Upgrades._pickCard)
@@ -147,9 +147,9 @@ function startGame() {
   activePU = { shield: 0, slow: 0, speed: 0, magnet: 0, double: 0, emp: 0 };
   empFlash = 0;
   screenFlash = { a: 0, r: 226, g: 96, b: 76 };
-  comboCount = 0; comboTimer = 0;
+  comboCount = 0; comboTimer = 0; Heat.reset();
   roundKillStart = 0; roundTargetHit = false; lastRoundsPhase = '';
-  _bossDefeatedHandled = false;
+  _bossDefeatedHandled = false; Hurt.at = Hurt.heavy = -999;
   pendingChests = 0; hitThisRound = false; eliteSpawned = false; runFrames = 0; deadFrames = 0;
   warpFlash = 0;
   // (no credits to reset)
@@ -165,6 +165,7 @@ function startGame() {
   Particles.clear();
   Wrecks.reset(); Squad.reset(); Sectors.reset(); Rounds.reset();
   Upgrades.reset();
+  if (Voyage.on) { Upgrades.kit(22, applyUpgradeCard); Player.lives = Player.maxLives; crystalsThisRun = 60; }
   Boss.clear();
   BG.clear(); Arrival.reset();
   BG.setRound(1);
@@ -225,7 +226,17 @@ const Lives = {
 };
 
 // ─── DIE ───────────────────────────────────────────────────────────────────
-function takeDamage() {
+// Kdy a čím byla loď naposled zasažená. Střela kryje před další střelou, ale ne před paprskem nebo výbuchem bosse;
+// po těžkém zásahu platí ochrana na všechno. Úskok a přemet chrání vždycky.
+const HEAVY_HITS = new Set(['beams', 'sweep', 'blast', 'dash']);
+const Hurt = {
+  at: -999, heavy: -999,
+  mark(by) { this.at = frameCount; if (HEAVY_HITS.has(by)) this.heavy = frameCount; },
+  get open() { return frameCount - this.at > 24 && frameCount - this.at < 131 && frameCount - this.heavy > 130 && !Player.dashing && !Player.loop; },
+};
+function takeDamage(by) {
+  Hurt.mark(by);
+  const beam = by === 'beams' || by === 'sweep';
   if (activePU.shield > 0) {
     activePU.shield = 0;
     Player.invincible = 60;
@@ -237,18 +248,20 @@ function takeDamage() {
     return;
   }
 
-  if (Player.absorbHit()) {
+  const plate = Player.absorbHit();
+  if (plate && beam) UI.showNotify('BEAM CUT THROUGH THE ARMOR', '#e2604c');   // paprsek desku rozřízne a vezme i život
+  if (plate && !beam) {
     Player.invincible = 90;
     shakeTime = 10; shakeIntensity = 5;
     Particles.spawn(Player.x, Player.y, '#6db7d8', 22);
     UI.showNotify('ARMOR ABSORBED THE HIT', '#6db7d8');
-    Audio.sfx('shieldDown');
+    Audio.sfx('shieldDown'); Weapons.revenge();
     return;
   }
 
-  Player.lives -= 1;
+  Player.lives -= 1; Weapons.revenge();
   hitThisRound = true;
-  comboCount = 0; comboTimer = 0;
+  comboCount = 0; comboTimer = 0; Heat.hit();
   Fx.damagePulse = 1;
 
   if (Player.lives <= 0) {
@@ -257,7 +270,7 @@ function takeDamage() {
     Player.invincible = 130;
     shakeTime = 15; shakeIntensity = 8;
     Particles.spawn(Player.x, Player.y, '#e2604c', 20);
-    UI.showNotify(Player.lives === 1 ? 'LAST LIFE!' : `♥ LIVES: ${Player.lives}`, '#e2604c');
+    if (!(plate && beam) || Player.lives === 1) UI.showNotify(Player.lives === 1 ? 'LAST LIFE!' : `♥ LIVES: ${Player.lives}`, '#e2604c');
     screenFlash = { a: 0.22, r: 226, g: 96, b: 76 };
     Audio.sfx('hit');
   }
@@ -286,7 +299,7 @@ function goToMenu() {
   paused = false;
   document.getElementById('pause-screen').classList.remove('visible');
   Player.reset(W, H);
-  Weapons.reset(); Ultimate.reset(); Abilities.reset(); Horde.reset(); Sectors.reset(); Upgrades.reset(); Synergies.reset();
+  Weapons.reset(); Ultimate.reset(); Abilities.reset(); Horde.reset(); Sectors.reset(); Voyage.reset(); Upgrades.reset(); Synergies.reset();
   Enemies.clear(); Hazards.clear(); Boss.clear(); Particles.clear(); BG.clear(); Arrival.reset();
   activePU = { shield: 0, slow: 0, speed: 0, magnet: 0, double: 0, emp: 0 };
   shakeTime = 0; slowmo = 0; warpFlash = 0; empFlash = 0;
@@ -312,7 +325,7 @@ function _finishRun(won) {
   const isNew = saveRunResults();
   UI.showGameOver({
     score, highScore, isNew, won, crystals: crystalsThisRun, kills: killsThisRun,
-    level: xpLevel, round: Rounds.current, frames: runFrames, damage: Weapons.dmgDealt,
+    level: xpLevel, round: Rounds.current, system: Voyage.on ? Voyage.system : 0, frames: runFrames, damage: Weapons.dmgDealt,
   });
 }
 
@@ -342,7 +355,7 @@ function update() {
   Rounds.tick(W, H);
 
   // Update background — BH proximity based on round
-  BG.setRound(Rounds.current);
+  BG.setRound(Voyage.on ? [3, 8, 1, 6, 10][(Voyage.system + 4) % 5] : Rounds.current);   // za hranicí je každý systém jinak daleko od díry
   BG.update(frameCount, W, H, activePU.slow > 0 ? 0.35 : 1);
 
   // ── Round phase transitions ──
@@ -355,7 +368,7 @@ function update() {
     Horde.newRound(); Squad.newRound();
   }
   if (_curPhase === 'BOSS' && lastRoundsPhase !== 'BOSS') _bossDefeatedHandled = false;
-  if (_curPhase === 'PLAYING' || _curPhase === 'BOSS') runFrames++;
+  if (_curPhase === 'PLAYING' || _curPhase === 'BOSS') { runFrames++; if (Player.repairTick()) UI.showNotify('NANO REPAIR, +1 LIFE', '#7fcf9a'); }
   if (_curPhase === 'INTERMISSION' && lastRoundsPhase === 'PLAYING') {
     warpFlash = 50;
     // Regen synergy: restore 1 HP if survived round without taking damage
@@ -369,7 +382,7 @@ function update() {
   lastRoundsPhase = _curPhase;
 
   // ── Bonusový úkol kola: sestřely → krystaly (kolo běží dál) ──
-  if (_curPhase === 'PLAYING' && !Sectors.kind && !roundTargetHit && killsThisRun - roundKillStart >= Rounds.getKillGoal()) {
+  if (_curPhase === 'PLAYING' && !Sectors.kind && !Voyage.on && !roundTargetHit && killsThisRun - roundKillStart >= Rounds.getKillGoal()) {
     roundTargetHit = true;
     score += 500;
     crystalsThisRun += CFG.BALANCE.GOAL_CRYSTALS;
@@ -379,8 +392,8 @@ function update() {
 
   // Music intensity — higher near boss
   // Od prvního kola hraje i rytmus a melodie, jinak by všechny soundtracky zněly jako jeden tón
-  const intensity = Math.min(0.9, 0.56 + (Rounds.current - 1) * 0.038)   /* 1 = jen boss */;
-  if (frameCount % 60 === 0 && !Arrival.on) Audio.setIntensity(Rounds.isBossRound() ? 1 : intensity);
+  const intensity = Math.min(0.93, (Voyage.on ? Voyage.music : 0.52 + (Rounds.current - 1) * 0.036) + Heat.music)   /* 1 = jen boss */;
+  if (frameCount % 30 === 0 && !Arrival.on) Audio.setIntensity(Rounds.isBossRound() ? 1 : intensity);
 
   // Power-up timers
   for (const key of Object.keys(activePU)) {
@@ -430,7 +443,8 @@ function update() {
   _followShip();
 
   // Spawn enemies — stálé kapání + vlny nájezdů (s FPS stropem)
-  if (Rounds.shouldSpawnEnemies()) {
+  if (Voyage.on) { if (Rounds.shouldSpawnEnemies()) Voyage.update(Utils.clamp(Math.sqrt(W * H / 1024000), 0.68, 1), activePU.slow > 0); }
+  else if (Rounds.shouldSpawnEnemies()) {
     const cap = CFG.MAX_ENEMIES || 70;
     // Menší plocha = řidší vlny, jinak by na telefonu nebylo kam uhnout
     const room = Utils.clamp(Math.sqrt(W * H / 1024000) * (W < 560 ? 0.85 : 1), 0.45, 1);
@@ -473,7 +487,7 @@ function update() {
   }
 
   // Hazards (planets, pillars, clusters — can't be destroyed)
-  if (Rounds.shouldSpawnEnemies() && !Rounds.isBossRound() && !Sectors.kind) Hazards.spawnForRound(Rounds.current, W, H);
+  if (Rounds.shouldSpawnEnemies() && !Rounds.isBossRound() && !Sectors.kind) Hazards.spawnForRound(Voyage.on ? 4 : Rounds.current, W, H);
   Hazards.update(W, H, activePU.slow > 0);
   if (!Drift.on && !Rounds.isBossRound()) { const free = Rounds.shouldSpawnEnemies() && !Sectors.kind && !Horde.phase; Wrecks.step(free); Squad.step(free, activePU.slow > 0 ? 0.35 : 1); }
   if (Hazards.checkPlayerCollision(activePU)) takeDamage();
@@ -485,9 +499,9 @@ function update() {
   if (Enemies.recentKills > 0) {
     killsThisRun += Enemies.recentKills;
     comboCount += Enemies.recentKills;
-    comboTimer  = 140;
+    comboTimer  = 140; Heat.kills(Enemies.recentKills);
     const cMult = comboMult(comboCount);
-    const kMult = (activePU.double > 0 ? 2 : 1) * Player.scoreMult * cMult;
+    const kMult = (activePU.double > 0 ? 2 : 1) * Player.scoreMult * cMult * Heat.gain;
     score += Enemies.recentKillValue * kMult;
     // NOVA charge — comba nabíjejí 1.5×
     if (typeof Ultimate !== 'undefined') {
@@ -534,6 +548,7 @@ function update() {
     const novaTap = Input.takeNovaTap();
     if (Input.isDown('Space') || Input.pad.a || novaTap) _fireNova();
   }
+  Heat.update();
   if (comboTimer > 0) {
     comboTimer--;
     if (comboTimer <= 0) comboCount = 0;
@@ -551,7 +566,7 @@ function update() {
   if (Boss.view) { _bossAt.x = Boss.view.b.x; _bossAt.y = Boss.view.b.y; _bossAt.kind = Boss.view.kind; }
   if (Rounds.isBossRound()) {
     UI.updateBossBar(Boss.hp, Boss.maxHp, Boss.phase);
-    if (Boss.checkPlayerBulletHit()) takeDamage();
+    if (Boss.checkPlayerBulletHit()) takeDamage(Boss.hitBy);
     // Spawn boss crystal reward when defeated
     if (Boss.defeated && !_bossDefeatedHandled) {
       _bossDefeatedHandled = true;
@@ -683,7 +698,7 @@ function _followShip() {
   const dx = f.vx + (Player.x - (W * 0.5 - f.vx * ahead - _look.x)) * 0.06;
   const dy = f.vy + (Player.y - (H * 0.5 - f.vy * ahead - _look.y)) * 0.06;
   if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
-  [Player, Enemies, Hazards, Sectors, BG, Boss, Weapons, Particles, Ultimate, Abilities, GFX].forEach(m => { if (m.shift) m.shift(dx, dy); });
+  [Player, Enemies, Hazards, Sectors, Voyage, BG, Boss, Weapons, Particles, Ultimate, Abilities, GFX].forEach(m => { if (m.shift) m.shift(dx, dy); });
   _bossAt.x -= dx; _bossAt.y -= dy;
 }
 
@@ -708,7 +723,7 @@ function _drawEdgeArrows(cam) {
   Enemies.list.forEach(o => { if (o.role === 'elite') add(o, '#f2c75c', 13); });
   Enemies.chests.forEach(o => add(o, '#f2c75c', 11));
   Enemies.pickups.forEach(o => add(o, '#7fe6a0', 9));
-  Sectors.marks().forEach(m => list.push(m));
+  Sectors.marks().forEach(m => list.push(m)); Voyage.marks().forEach(m => list.push(m));
   const top = 96, bot = H - 140, side = 26;
   list.forEach(([o, c, s]) => {
     const x = o.x * cam.k + cam.x, y = o.y * cam.k + cam.y, m = (o.size || 0) * 0.5;
@@ -850,7 +865,7 @@ function draw() {
   // Hazards (planets, pillars — behind enemies)
   if (flying) Flight.draw(ctx);
   Hazards.draw(ctx, frameCount);
-  if (state === STATE.PLAYING) Sectors.draw(ctx);
+  if (state === STATE.PLAYING) { Sectors.draw(ctx); if (!flying) Voyage.draw(ctx); }
 
   if (!flying) {
   // Enemies
@@ -969,6 +984,7 @@ function draw() {
     // COMBO místo dřívějšího fake SPEED (score*4+400 nic neměřilo)
     const comboVal = comboCount >= 3 ? `${comboCount} ×${comboMult(comboCount)}` : '—';
     _hudStat('COMBO',  comboVal,       col * 1.5, false);
+    Heat.draw(ctx, col * 1.5, hudY - 14);
 
     // Životy
     const hx = col * 2.5;
@@ -988,7 +1004,7 @@ function draw() {
     if (Rounds.phase === 'PLAYING') {
       const target = Rounds.getKillGoal();
       {
-        const pct    = Math.min(1, Sectors.kind ? Sectors.progress : (killsThisRun - roundKillStart) / target);
+        const pct    = Math.min(1, Voyage.on ? Voyage.progress : Sectors.kind ? Sectors.progress : (killsThisRun - roundKillStart) / target);
         const bw     = W * 0.5;
         const bx     = (W - bw) / 2;
         const by     = H - 5;
@@ -1110,6 +1126,7 @@ function _drawScreenFX() {
   }
 
   // 3. Damage chromatic aberration — quick red/cyan ghost on screen edges
+  Heat.glow(ctx);
   if (Fx.damagePulse > 0.04) {
     const a = Fx.damagePulse;
     ctx.save();

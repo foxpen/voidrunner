@@ -68,7 +68,7 @@ const Player = (() => {
     // Base stats
     stats = { speed: p.SPEED, lives: 3, scoreMult: 1, permMagnet: false, dualFire: false, ship: 'fighter',
               scavengerLevel: 0, warheadBonus: 0, critChance: 0.05, pickupRange: CFG.XP.PICKUP_RANGE,
-              armor: 0, armorMax: 0, armorT: 0, dashMax: 0, dashCd: 1, dashHit: 0 };
+              armor: 0, armorMax: 0, armorT: 0, dashMax: 0, dashCd: 1, dashHit: 0, nano: 0, nanoT: 0 };
 
     // Apply ship selection from onboarding
     const vr = Utils.loadJSON('vr_player', {});
@@ -94,6 +94,7 @@ const Player = (() => {
       case 'armor':      stats.armorMax += card.value; stats.armor += card.value; break;
       case 'dashCd':     stats.dashCd *= 1 - card.value; break;
       case 'dashMax':    stats.dashMax += card.value; dash.n += card.value; break;
+      case 'nano':       stats.nano += card.value; break;
       case 'dashHit':    stats.dashHit = card.value; break;
       case 'repair':     stats.lives = Math.max(stats.lives, stats.maxLives); break;
       case 'scoreMult':  stats.scoreMult += card.value; break;
@@ -105,6 +106,13 @@ const Player = (() => {
   }
 
   // Pancéřová deska zachytí zásah místo života; desky se obnovují po jedné
+  // Nanoopravy: jednou za čas život zpět. Vrací true, když právě opravily
+  function repairTick() {
+    if (!stats.nano || stats.lives >= stats.maxLives) return false;
+    if (++stats.nanoT < [0, 75, 55, 40][stats.nano] * 60) return false;
+    stats.nanoT = 0; stats.lives++; return true;
+  }
+
   function absorbHit() {
     if (stats.armor < 1) return false;
     stats.armor -= 1;
@@ -458,6 +466,6 @@ const Player = (() => {
     set invincible(v) { invincible = v; },
     set lives(v) { stats.lives = v; },
 
-    reset, resetStats, applyHangarBonus, applyUpgrade, absorbHit, update, draw, drawLivesHUD,
+    reset, resetStats, applyHangarBonus, applyUpgrade, absorbHit, repairTick, update, draw, drawLivesHUD,
   };
 })();

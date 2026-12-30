@@ -14,7 +14,8 @@ const Upgrades = (() => {
   let pickedTotal = 0;           // všechny vybrané karty včetně opakovaných
   const ownedStats = new Set();  // stat klíče vlastněných modulů (podmínky evolucí)
   // Zapnuto/vypnuto efekty — podruhé by karta nic neudělala
-  const ONE_TIME = new Set(['burnProc', 'explodeProc', 'permMagnet', 'dualFire', 'sideGuns', 'rearGun', 'dashHit']);
+  const ONE_TIME = new Set(['burnProc', 'explodeProc', 'permMagnet', 'dualFire', 'sideGuns', 'rearGun', 'dashHit', 'split', 'seeker', 'retaliate']);
+  const taken = {};              // id → kolikrát si hráč kartu vzal (karty s max)
 
   // ── Rozměry karet ───────────────────────────────────────────────────────────
   // Jediný zdroj geometrie: kreslení i zásah myší jdou přes _cardPos
@@ -110,6 +111,7 @@ const Upgrades = (() => {
       }
       if ((c.minRound || 1) > round) continue;
       if (ONE_TIME.has(c.stat) && ownedStats.has(c.stat)) continue;
+      if (c.max && (taken[c.id] || 0) >= c.max) continue;
       if (c.stat === 'dualFire'   && Weapons.dualFire) continue;
       if (c.stat === 'repair'     && Player.lives >= Player.maxLives) continue;   // není co opravovat
       if (c.stat === 'armor'      && Player.armorMax >= CFG.PLAYER.ARMOR_MAX) continue;
@@ -222,6 +224,14 @@ const Upgrades = (() => {
     if (typeof UI !== 'undefined') UI.setCovered('cards', false);
   }
 
+  // Zkušební let ?try=voyage začíná uprostřed hry, loď proto dostane výbavu, jakou by měla po deseti kolech
+  function kit(n, apply) {
+    for (let i = 0; i < n; i++) {
+      const c = _weightedPick(_buildPool(Math.min(10, 1 + i)), 1)[0]; if (!c) return;
+      pickedTotal++; taken[c.id] = (taken[c.id] || 0) + 1; if (c.stat) ownedStats.add(c.stat); Synergies.addTags(c.tags || []); apply(c);
+    }
+  }
+
   // ── Input handlers ──────────────────────────────────────────────────────────
   let _mouseMove, _mouseClick, _keyHandler;
 
@@ -270,7 +280,7 @@ const Upgrades = (() => {
     picked = true;
     hovered = i;
     const card = cards[i];
-    pickedTotal++;
+    pickedTotal++; taken[card.id] = (taken[card.id] || 0) + 1;
     if (card.stat) ownedStats.add(card.stat);
 
     // Register card tags with the synergy system
@@ -447,10 +457,10 @@ const Upgrades = (() => {
 
   function _tagText(card) { return (card.tags || []).map(t => TAG_NAMES[t] || t.toUpperCase()).join(' + '); }
 
-  function reset() { pickedTotal = 0; ownedStats.clear(); hide(); cards = []; picked = false; }
+  function reset() { pickedTotal = 0; Object.keys(taken).forEach(k => { delete taken[k]; }); ownedStats.clear(); hide(); cards = []; picked = false; }
 
   return {
-    show, showShop, hide, update, draw, reset,
+    show, showShop, hide, update, draw, reset, kit,
     get showing()     { return showing; },
     get pickedCount() { return pickedTotal; },
   };

@@ -85,7 +85,7 @@ On top of that you get one **ultimate** (Nova, Star Beam or Black Hole) and one 
 
 ### Game modes
 
-**Story** has ten rounds and an ending. **Endless** goes on until you break. **Hardcore** gives you a single life.
+**Story** has ten rounds and an ending, and then the void opens up: no more rounds, just a swarm that keeps growing. Hunt for fuel and ship parts, grow stronger, open the jump gate when you feel ready, beat what comes through and jump to a harder system. **Endless** goes on until you break. **Hardcore** gives you a single life.
 
 ## Controls
 

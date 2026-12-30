@@ -377,6 +377,13 @@ const GFX = (() => {
     });
 
     if (Drift.gate) { const g = Drift.gate, c = hex('#f2c75c'); for (let i = 0; i < 8; i++) { const a = now * 0.5 + i * Math.PI / 4; put('gem', g.x + Math.cos(a) * g.size * 1.14, g.y + Math.sin(a) * g.size * 1.14, 20, a, 0.3, now * 2 + i, 11, 16, 11, c, [0.2, 0.2, 0.2], { kind: 4, seed: 0.3, glow: 1.3 }); } fx(0, g.x, g.y, g.size * 1.5, g.size * 1.5, 1, 0, 0, c, 0.3); light(g.x, g.y, 50, g.size * 3, c, 1.4, 9); }
+    Voyage.things.forEach(o => {   // palivo, vrak s díly a truhla na prodej
+      const s = o.seed * 6;
+      if (o.kind === 'cell') { const c = hex('#7fe6a0'); put('fuel', o.x, o.y, 6, Math.sin(now + s) * 0.4, 0.35, now * 1.4 + s, 13, 13, 13, c, [0.10, 0.18, 0.15], { seed: 0.3, glow: 1.3 }); fx(0, o.x, o.y, 46, 46, 1, 0, 0, c, 0.3); }
+      else if (o.kind === 'hulk') { put('cargo', o.x, o.y, -6, s + now * 0.05, 0.25, now * 0.12 + s, 46, 46, 46, hex('#8fd3ea'), HULL_N, { seed: o.seed, heat: 0.15, glow: 0.6 + o.q }); light(o.x, o.y, 40, 190, hex('#8fd3ea'), 0.5 + o.q, 4); }
+      else { put('chest', o.x, o.y, 10, Math.sin(now) * 0.1, 0.25, Math.sin(now * 1.3) * 0.35, 25, 25, 25, hex('#c9a65a'), [0.16, 0.12, 0.08], { seed: 0.3, glow: 0.7 }); light(o.x, o.y, 30, 130, hex('#ffc23d'), 0.4, 3); }
+    });
+    if (Voyage.gate) { const g = Voyage.gate, c = hex('#f2c75c'), v = 0.5 + g.q * 3; for (let i = 0; i < 12; i++) { const a = now * v + i * Math.PI / 6; put('gem', g.x + Math.cos(a) * g.r * 0.8, g.y + Math.sin(a) * g.r * 0.8, 20, a, 0.3, now * 2 + i, 12, 18, 12, c, [0.2, 0.2, 0.2], { kind: 4, seed: 0.3, glow: 1.3 + g.q }); } fx(0, g.x, g.y, g.r * (0.7 + g.q), g.r * (0.7 + g.q), 1, 0, 0, c, 0.25 + g.q * 0.35); light(g.x, g.y, 50, g.r * 2, c, 0.8 + g.q, 9); }
     if (Sectors.beacon) { const b = Sectors.beacon, c = hex(b.in ? '#8fe6b0' : '#f2c75c'); put('gem', b.x, b.y, 30, 0, 0.3, now * (1 + b.q * 5), 24, 30, 24, c, [0.2, 0.2, 0.2], { kind: 4, seed: 0.3, glow: 1.2 + b.q }); fx(0, b.x, b.y, 80 + b.q * 60, 80 + b.q * 60, 1, 0, 0, c, 0.4); light(b.x, b.y, 50, b.r * 1.4, c, 0.8 + b.q, 9); }
 
     // Nepřátelé

@@ -54,12 +54,12 @@ const UI = (() => {
   // r: { score, highScore, isNew, won, crystals, kills, level, round, frames, damage }
   function showGameOver(r) {
     finalScore.textContent = r.score.toLocaleString('en-US');
-    document.getElementById('go-title').textContent = r.won ? 'VICTORY' : 'GAME OVER';
+    document.getElementById('go-title').textContent = r.won ? 'VICTORY' : r.system ? 'LOST BEYOND THE EDGE' : 'GAME OVER';
     gameOverScreen.classList.toggle('won', !!r.won);
     const sec  = Math.floor(r.frames / 60);
     const time = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
     statsRow.innerHTML = [
-      ['Round', r.round], ['Time', time], ['Kills', r.kills], ['Level', r.level], ['Crystals', `+${r.crystals}`],
+      r.system ? ['System', r.system] : ['Round', r.round], ['Time', time], ['Kills', r.kills], ['Level', r.level], ['Crystals', `+${r.crystals}`],
     ].map(([k, v]) => `<span><b>${v}</b>${k}</span>`).join('');
 
     // Poškození po zbraních — ukáže, co v buildu opravdu táhlo
@@ -99,7 +99,11 @@ const UI = (() => {
     // Voláno každý frame — do DOM sahat jen při změně
     const inf  = Rounds.endless;
     const time = phase === 'PLAYING' ? (Sectors.kind ? Sectors.hud(timeLeft) : `${timeLeft}s`) : '';
-    const html = phase === 'BOSS'
+    const V = Voyage.on && Voyage, N = V && V.need;
+    const html = V && phase === 'PLAYING'
+      ? `<span class="label">SYSTEM ${V.system}</span><span class="value">${V.clock}</span><span class="load">${V.gate ? '<b class="go">GATE OPEN</b>' : `<b class="fuel">FUEL ${V.fuel}/${N.fuel}</b> <b class="part">PARTS ${V.parts}/${N.parts}</b>`}</span>`
+      : V ? `<span class="label">SYSTEM ${V.system}</span><span class="value boss">${phase === 'BOSS' ? 'BOSS' : ''}</span>`
+      : phase === 'BOSS'
       ? `<span class="label">ROUND ${round}</span><span class="value boss">BOSS</span>`
       : `<span class="label">ROUND</span><span class="value">${round}<span class="of"> / ${inf ? '∞' : total}</span></span><span id="round-timer">${time}</span>`;
     if (html !== _roundHtml) { _roundHtml = html; roundDisp.innerHTML = html; }
@@ -199,7 +203,7 @@ const UI = (() => {
   // ── Celoplošné překryvy (mezikolí, odpočet) ───────────────────────────────
   function drawIntermissionOverlay(ctx, W, H, round, totalRounds, frameCount) {
     const I = Utils.INK;
-    const isBoss   = round >= totalRounds;
+    const isBoss   = round >= totalRounds || Voyage.on;
     const mainText = isBoss ? 'THE BOSS AWAKENS' : `ROUND ${round} COMPLETE`;
     const msg      = isBoss ? '' : (ROUND_MSGS[round] || '');
 
@@ -223,7 +227,7 @@ const UI = (() => {
     }
     ctx.font = `700 16px ${Utils.WORD}`;
     ctx.fillStyle = I.dim;
-    ctx.fillText('CHOOSE AN UPGRADE', W / 2, py + ph + 36);
+    if (!isBoss) ctx.fillText('CHOOSE AN UPGRADE', W / 2, py + ph + 36);
     ctx.restore();
   }
 

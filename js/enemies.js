@@ -160,13 +160,13 @@ const Enemies = (() => {
     list.forEach(o => { if (o.aimX !== undefined) { o.aimX -= dx; o.aimY -= dy; } });
   }
 
-  function spawnObstacle(W, H, difficulty, slowActive) {
+  function spawnObstacle(W, H, difficulty, slowActive, want) {
     let x, y, vx, vy;
     const slowMult = slowActive ? 0.35 : 1;
     const round = (typeof Rounds !== 'undefined') ? Rounds.current : 1;
 
     // ── 3 typy: malý asteroid, střední, velký ──
-    const roll = Math.random();
+    const roll = want ? 1 : Voyage.on ? 0.5 + Math.random() * 0.5 : Math.random();   // za hranicí kameny neletí, jen lodě
     let tier, size, hp, hue, spd;
     if (roll < 0.50) {
       tier = 1; size = 10 + Math.random() * 10; hp = 1;   hue = 195 + Math.random() * 30;
@@ -180,7 +180,7 @@ const Enemies = (() => {
     }
 
     // ── Assign role for tier 2/3 ──
-    const role = _pickRole(tier, round);
+    const role = want || (Voyage.on ? Voyage.role() : _pickRole(tier, round));
 
     // Role stat modifiers
     if (role === 'tank') {
@@ -205,7 +205,7 @@ const Enemies = (() => {
 
     // Výdrž roste s kolem, aby vylepšená loď pořád měla s čím bojovat
     const BL = CFG.BALANCE;
-    hp = Math.max(1, Math.round(hp * (nar < 0.8 ? 0.7 : 1) * (1 + (round - 1) * BL.ENEMY_HP + (round - 1) * (round - 1) * BL.ENEMY_HP_SQ + Math.pow(Math.max(0, round - 10), 2) * BL.ENEMY_HP_LATE)));
+    hp = Math.max(1, Math.round(hp * Voyage.hp * (nar < 0.8 ? 0.7 : 1) * (1 + (round - 1) * BL.ENEMY_HP + (round - 1) * (round - 1) * BL.ENEMY_HP_SQ + Math.pow(Math.max(0, round - 10), 2) * BL.ENEMY_HP_LATE)));
 
     const e = edge(W, H), v = _inward(e, spd, 0.9);
     x = e.x; y = e.y; vx = v.vx; vy = v.vy;
@@ -244,7 +244,7 @@ const Enemies = (() => {
   function spawnMinion(W, H, dir, difficulty, slow, hpBase) {
     const B = CFG.BALANCE, C = CFG.HORDE, r = Rounds.current, nar = Utils.clamp(W / 800, 0.74, 1);
     const size = (12 + Math.random() * 4) * nar, spd = C.SPEED * (0.85 + Math.random() * 0.35) * Math.sqrt(difficulty) * nar;
-    const hp = Math.max(1, Math.round((hpBase || C.HP) * (1 + (r - 1) * B.ENEMY_HP + (r - 1) * (r - 1) * B.ENEMY_HP_SQ)));
+    const hp = Math.max(1, Math.round((hpBase || C.HP) * Voyage.hp * (1 + (r - 1) * B.ENEMY_HP + (r - 1) * (r - 1) * B.ENEMY_HP_SQ)));
     const a = dir + (Math.random() - 0.5) * 0.75, c = Math.cos(a), s = Math.sin(a), pad = 50 + Math.random() * 120;
     const t = Math.min((W * 0.55 + pad) / (Math.abs(c) || 1e-6), (H * 0.55 + pad) / (Math.abs(s) || 1e-6));
     const e = { x: W / 2 + c * t, y: H / 2 + s * t }, v = _inward(e, spd, 0.5), k = slow ? 0.35 : 1;
@@ -370,10 +370,11 @@ const Enemies = (() => {
   function _spawnCrystals(o) {
     const c = CFG.CRYSTALS;
     const chance = c.DROP_CHANCE[o.tier - 1] || 0;
-    if (Math.random() > chance) return;
+    if (Math.random() > chance * (Voyage.on ? CFG.VOYAGE.CRYSTALS : 1)) return;   // v nekonečném davu by jinak zaplavily hangár
     const [mn, mx] = c.DROP_COUNT[o.tier - 1] || [0, 1];
     const count = mn + Math.floor(Math.random() * (mx - mn + 1));
     if (count <= 0) return;
+    if (Voyage.on && crystals.length >= CFG.VOYAGE.MAX_CRYSTALS) { Utils.randFrom(crystals).value += count; return; }
     crystals.push({
       x: o.x + (Math.random() - 0.5) * 20,
       y: o.y + (Math.random() - 0.5) * 20,
@@ -561,7 +562,7 @@ const Enemies = (() => {
     // Remove dead enemies — spawn crystals, handle special death effects
     const dying = list.filter(o => o.hp <= 0);
     dying.forEach(o => {
-      recentKillValue += _killValue(o); GFX.shatter(o);
+      recentKillValue += _killValue(o); GFX.shatter(o); Voyage.killed(o);
       if (o.role === 'elite') slowmo = Math.max(slowmo, 10);   // krátké zaseknutí, ať má rána váhu
       _spawnCrystals(o);
       _dropGem(o.x, o.y, _xpValue(o));

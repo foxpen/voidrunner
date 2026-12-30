@@ -196,7 +196,7 @@ const Sectors = (() => {
   return {
     reset, begin, update, shift, draw, drawHUD, marks, goal, hud, kindFor, sheltered,
     get kind() { return kind; }, get won() { return won; }, get beacon() { return beacon; }, get wave() { return wave; },
-    get info() { return kind ? C.TEXT[kind] : null; },
+    get info() { return Voyage.on ? Voyage.info : kind ? C.TEXT[kind] : null; },
     get quiet() { return kind === 'storm' || kind === 'flight' || kind === 'drift'; },
     get progress() { return kind === 'flight' ? Flight.progress : kind === 'drift' ? Drift.progress : kind === 'convoy' ? Math.min(1, shot / C.CARGO_NEED) : kind === 'beacon' ? (lit + (beacon ? beacon.q : 0)) / C.BEACONS : waves / C.WAVES; },
     set debugOrder(v) { order = v; },

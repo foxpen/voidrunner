@@ -27,6 +27,7 @@ const Weapons = (() => {
   let burnProcEnabled = false; // incendiary card: shots apply burn DoT
   let chainProcChance = 0;     // chain_module card: 0–1 chance to chain on hit
   let explodeProcRadius = 0;   // volatile card: AoE radius on hit (0 = disabled)
+  let multi = 0, bounces = 0, split = false, seeker = false, retaliate = false, sizeMult = 1, sizeDmg = 1;   // karty na střely
 
   function reset() {
     // Hráč začíná se základním laserem — shooter loop (miř→střílej→zabij→sbírej)
@@ -47,6 +48,7 @@ const Weapons = (() => {
     burnProcEnabled = false;
     chainProcChance = 0;
     explodeProcRadius = 0;
+    multi = bounces = 0; split = seeker = retaliate = false; sizeMult = sizeDmg = 1;
     _rebuildOrbits();
   }
 
@@ -114,6 +116,12 @@ const Weapons = (() => {
       case 'explodeProc':
         explodeProcRadius = Math.max(explodeProcRadius, card.value);
         break;
+      case 'multishot': multi += card.value; _rebuildOrbits(); break;
+      case 'ricochet':  bounces += card.value; break;
+      case 'split':     split = true; break;
+      case 'seeker':    seeker = true; break;
+      case 'retaliate': retaliate = true; break;
+      case 'shotSize':  sizeMult += card.value; sizeDmg += 0.25; _rebuildOrbits(); break;
       case 'overdrive':
         dmgMult *= 1.5;
         _rebuildOrbits();
@@ -127,11 +135,12 @@ const Weapons = (() => {
     if (key === 'damage') {
       const warhead = (typeof Player !== 'undefined') ? Player.warheadBonus : 0;
       const flat    = base + dmgBonus + warhead + (lv >= 2 ? 2 : 0);
-      return Math.round(flat * dmgMult * (_evo(id)?.dmgMult || 1) * 10) / 10;
+      return Math.round(flat * dmgMult * sizeDmg * (_evo(id)?.dmgMult || 1) * 10) / 10;
     }
     if (key === 'fireRate') {
-      return Math.max(3, Math.round(base * (lv >= 3 ? 0.65 : 1) * fireRateMult));
+      return Math.max(3, Math.round(base * (lv >= 3 ? 0.65 : 1) * fireRateMult * Heat.rate));
     }
+    if (key === 'size') return base * sizeMult;
     if (key === 'range') return _evo(id)?.range || base;
     return base;
   }
@@ -142,9 +151,10 @@ const Weapons = (() => {
     const evo = _evo('orbit');
     const rings = evo ? [{ r: 52, dir: 1 }, { r: 98, dir: -1 }] : [{ r: 50, dir: 1 }];
     for (const ring of rings) {
-      for (let i = 0; i < orbitCount; i++) {
+      const N = orbitCount + multi;
+      for (let i = 0; i < N; i++) {
         orbitBalls.push({
-          angle: (i / orbitCount) * Math.PI * 2,
+          angle: (i / N) * Math.PI * 2,
           radius: ring.r,
           speed: 0.04 * (evo ? 2 : 1) * ring.dir,
           size: _getStat('orbit', 'size'),
@@ -218,6 +228,12 @@ const Weapons = (() => {
           proj.vy = Utils.moveToward(proj.vy, Math.sin(angle) * proj.speed, 0.4);
         }
       }
+      if (proj.seek) {   // střela se stáčí k nejbližšímu před sebou, rychlost drží
+        const v = Math.hypot(proj.vx, proj.vy), a = Math.atan2(proj.vy, proj.vx); let best = null, bd = 300;
+        for (const e of enemies) { if (e.hp <= 0 || proj.hitSet?.has(e)) continue; const d = Math.hypot(e.x - proj.x, e.y - proj.y); if (d < bd && Math.abs(_turn(Math.atan2(e.y - proj.y, e.x - proj.x) - a)) < 0.9) { bd = d; best = e; } }
+        if (best) { const q = a + Utils.clamp(_turn(Math.atan2(best.y - proj.y, best.x - proj.x) - a), -0.075, 0.075) * slowMult; proj.vx = Math.cos(q) * v; proj.vy = Math.sin(q) * v; }
+      }
+      if (proj.ttl !== undefined && (proj.ttl -= slowMult) <= 0) proj.dead = true;
       proj.x += proj.vx * slowMult;
       proj.y += proj.vy * slowMult;
     });
@@ -270,6 +286,8 @@ const Weapons = (() => {
               proj.pierceLeft--;
               proj.hitSet = proj.hitSet || new Set();
               proj.hitSet.add(e);
+            } else if (proj.bounces > 0 && _bounce(proj, e, enemies)) {
+              break;
             } else {
               proj.dead = true;
               break;
@@ -287,6 +305,31 @@ const Weapons = (() => {
     beams = beams.filter(b => b.ttl > 0);
   }
 
+  const _turn = a => Math.atan2(Math.sin(a), Math.cos(a));
+  // Odraz: střela změní směr k dalšímu nepříteli, kterého ještě netrefila
+  function _bounce(proj, from, enemies) {
+    proj.hitSet = proj.hitSet || new Set(); proj.hitSet.add(from);
+    let best = null, bd = 380;
+    for (const e of enemies) { if (e.hp <= 0 || proj.hitSet.has(e)) continue; const d = Math.hypot(e.x - proj.x, e.y - proj.y); if (d < bd) { bd = d; best = e; } }
+    if (!best) return false;
+    const v = Math.max(9, Math.hypot(proj.vx, proj.vy)), t = bd / v, a = Math.atan2(best.y + (best.vy || 0) * t - proj.y, best.x + (best.vx || 0) * t - proj.x);
+    proj.vx = Math.cos(a) * v; proj.vy = Math.sin(a) * v; proj.homing = false; proj.bounces--; proj.damage = Math.max(1, proj.damage * 0.85);
+    beams.push({ x1: from.x, y1: from.y, x2: proj.x + Math.cos(a) * 34, y2: proj.y + Math.sin(a) * 34, ttl: 6, maxTtl: 6, color: proj.color, rail: false });
+    return true;
+  }
+  // Rozštěpení: dva střípky pokračují do vějíře, dál už se neštěpí
+  function _split(proj, e) {
+    if (projectiles.length > 240) return;
+    const v = Math.max(8, Math.hypot(proj.vx, proj.vy) * 0.85), a = Math.atan2(proj.vy, proj.vx);
+    [-0.55, 0.55].forEach(q => projectiles.push({ x: proj.x, y: proj.y, vx: Math.cos(a + q) * v, vy: Math.sin(a + q) * v, damage: Math.max(1, proj.damage * 0.45), size: Math.max(2, proj.size * 0.7), color: proj.color, weaponId: proj.weaponId, dead: false, shard: true, ttl: 34, hitSet: new Set([e]), pierceLeft: 0, burnProc: proj.burnProc, chainProc: 0, explodeProc: 0 }));
+  }
+  // Odveta: po zásahu vyletí z lodi kruh střel
+  function revenge() {
+    if (!retaliate) return;
+    const dmg = _getStat('basic', 'damage') * 2, N = 24;
+    for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2, p = _addProj(Player.x + Math.cos(a) * 26, Player.y + Math.sin(a) * 26, Math.cos(a) * 11, Math.sin(a) * 11, dmg, 5 * sizeMult, '#f0953c', 'basic'); p.pierceLeft += 2; }
+  }
+
   function _fireWeapon(id, px, py, enemies, W, H) {
     if (typeof Audio !== 'undefined') Audio.sfx('shoot');
     const wCfg = CFG.WEAPONS[id];
@@ -299,29 +342,29 @@ const Weapons = (() => {
     switch (wCfg.pattern) {
       case 'single': {
         // Laser jde tam, kam míří čumák. Do boků a dozadu až s kartou.
-        const fwd = Player.heading - Math.PI / 2, n = (evo ? evo.bolts : 1) + (isDual ? 1 : 0);
+        const fwd = Player.heading - Math.PI / 2, n = (evo ? evo.bolts : 1) + (isDual ? 1 : 0) + multi;
         const volley = (dir, count, dmg) => {
           const { angle } = _aim(px, py, dir, enemies, speed);
           // Loď letí skoro jako střela, proto si střela bere její rychlost ve směru výstřelu
           const v = speed + Math.max(0, Player.vx * Math.cos(angle) + Player.vy * Math.sin(angle));
           const sx = -Math.sin(angle), sy = Math.cos(angle);
           for (let i = 0; i < count; i++) {
-            const off  = (i - (count - 1) / 2) * 11;
-            const proj = _addProj(px + sx * off + Math.cos(angle) * 24, py + sy * off + Math.sin(angle) * 24, Math.cos(angle) * v, Math.sin(angle) * v, dmg, size, wCfg.color, id);
+            const m = i - (count - 1) / 2, off = m * 11, fan = angle + (count > 2 ? m * 0.055 : 0);   // víc střel se lehce rozevře
+            const proj = _addProj(px + sx * off + Math.cos(angle) * 24, py + sy * off + Math.sin(angle) * 24, Math.cos(fan) * v, Math.sin(fan) * v, dmg, size, wCfg.color, id);
             if (evo) proj.pierceLeft += evo.pierce;
           }
         };
         volley(fwd, n, damage);
         muzzle.t = 5; muzzle.a = fwd; muzzle.color = wCfg.color;
-        if (sideGuns) { volley(fwd - Math.PI / 2, 1, damage * 0.8); volley(fwd + Math.PI / 2, 1, damage * 0.8); }
-        if (rearGun) volley(fwd + Math.PI, 1, damage);
+        if (sideGuns) { volley(fwd - Math.PI / 2, 1 + (multi >> 1), damage * 0.8); volley(fwd + Math.PI / 2, 1 + (multi >> 1), damage * 0.8); }
+        if (rearGun) volley(fwd + Math.PI, 1 + (multi >> 1), damage);
         break;
       }
       case 'spread': {
         // SHOTGUN — 5 pellets in randomized cone, varied speed for stagger
         const base = _aim(px, py, Player.heading - Math.PI / 2, enemies, speed, 420).angle;
         const carry = Math.max(0, Player.vx * Math.cos(base) + Player.vy * Math.sin(base));
-        const PELLETS    = evo ? evo.pellets : 5;
+        const PELLETS    = (evo ? evo.pellets : 5) + multi * 2;
         const CONE_HALF  = evo ? 0.55 : 0.32;   // ~37° / ~63°
         for (let i = 0; i < PELLETS; i++) {
           // Spread pellets: 2 outer + 3 inner with jitter
@@ -337,7 +380,7 @@ const Weapons = (() => {
       case 'homing': {
         const target = _findNearest(px, py, enemies);
         if (!target) return;
-        const n = evo ? evo.missiles : 1;
+        const n = (evo ? evo.missiles : 1) + multi;
         for (let i = 0; i < n; i++) {
           const angle = Utils.angleTo(px, py, target.x, target.y) + (i - (n - 1) / 2) * 0.6;
           const proj = _addProj(px, py, Math.cos(angle)*speed, Math.sin(angle)*speed, damage, size, wCfg.color, id);
@@ -349,7 +392,7 @@ const Weapons = (() => {
       }
       case 'salvo': {
         // Dávka 4 mini-raket ve vějíři, všechny navádějí
-        const N = evo ? evo.count : 4;
+        const N = (evo ? evo.count : 4) + multi;
         for (let i = 0; i < N; i++) {
           const a = Player.heading - Math.PI / 2 + (i - (N - 1) / 2) * (evo ? 0.30 : 0.38);
           const proj = _addProj(px, py, Math.cos(a) * speed, Math.sin(a) * speed, damage, size, wCfg.color, id);
@@ -364,7 +407,7 @@ const Weapons = (() => {
         const hits  = enemies
           .filter(e => e.hp > 0 && Utils.dist(px, py, e.x, e.y) <= range)
           .sort((a, b) => Utils.dist(px, py, a.x, a.y) - Utils.dist(px, py, b.x, b.y))
-          .slice(0, evo ? evo.targets : 1);
+          .slice(0, (evo ? evo.targets : 1) + multi);
         for (const target of hits) {
           _applyHit({ damage, color: wCfg.color, weaponId: id, dead: false, ..._procFields() }, target, enemies);
           beams.push({ x1: px, y1: py, x2: target.x, y2: target.y, ttl: 10, maxTtl: 10, color: wCfg.color, rail: false });
@@ -375,7 +418,7 @@ const Weapons = (() => {
         // Průrazný paprsek přes celou obrazovku — zasáhne vše na přímce
         const { angle } = _aim(px, py, Player.heading - Math.PI / 2, enemies, 0, 1400);
         const len = Math.max(W, H) * 1.5;
-        const n   = evo ? evo.beams : 1;
+        const n   = (evo ? evo.beams : 1) + multi;
         for (let i = 0; i < n; i++) {
           const a   = angle + (i - (n - 1) / 2) * 0.35;
           const nx2 = Math.cos(a), ny2 = Math.sin(a);
@@ -395,7 +438,7 @@ const Weapons = (() => {
       }
       case 'ring': {
         // Ring: short charge-up at player position, then explosive expand
-        const n = evo ? evo.waves : 1;
+        const n = (evo ? evo.waves : 1) + (multi + 1 >> 1);
         for (let i = 0; i < n; i++) {
           const proj = _addProj(px, py, 0, 0, damage, size, wCfg.color, id);
           proj.ring         = true;
@@ -430,7 +473,7 @@ const Weapons = (() => {
   function _addProj(x, y, vx, vy, damage, size, color, weaponId) {
     const proj = {
       x, y, vx, vy, damage, size, color, weaponId, dead: false,
-      ..._procFields(),
+      ..._procFields(), bounces, seek: seeker && (weaponId === 'basic' || weaponId === 'spread'),
     };
     projectiles.push(proj);
     return proj;
@@ -447,6 +490,7 @@ const Weapons = (() => {
 
     if (proj.vx || proj.vy) { target.hx = proj.vx; target.hy = proj.vy; }   // odkud přišla rána, tam se rozletí
     _hurt(target, finalDmg, proj.weaponId);
+    if (split && !proj.shard && !proj.ring && (proj.vx || proj.vy)) _split(proj, target);
 
     // ── Audio + FX feedback ──
     const isBoss = target.isBoss === true;
@@ -654,7 +698,7 @@ const Weapons = (() => {
         const speed = Math.hypot(proj.vx, proj.vy) || 1;
         const nx    = proj.vx / speed, ny = proj.vy / speed;
         const pellet = proj.weaponId === 'spread', rocket = proj.homing;
-        const w   = (rocket ? 7 : pellet ? 9.5 : 6 + proj.size) * thin;   // tloušťka těla
+        const w   = (rocket ? 7 : pellet ? 6.5 + proj.size : 6 + proj.size) * thin;   // tloušťka těla
         const len = rocket ? 6 : pellet ? 5 : 15 + proj.size * 2;        // délka těla
         const seg = (from, to, col, lw) => {
           ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
@@ -701,7 +745,7 @@ const Weapons = (() => {
     const barW = 86, barH = 5, gap = 10;
     const totalW = heavies.length * barW + (heavies.length - 1) * gap;
     let x = W / 2 - totalW / 2;
-    const y = H - 70;
+    const y = H - 104;   // pod lištou je ukazatel žáru
 
     heavies.forEach(id => {
       const baseRate = _getStat(id, 'fireRate');
@@ -729,7 +773,7 @@ const Weapons = (() => {
   function clearProjectiles() { projectiles = []; }
 
   return {
-    reset, unlockWeapon, applyUpgrade, update, draw, drawMagHUD, clearProjectiles,
+    reset, unlockWeapon, applyUpgrade, update, draw, drawMagHUD, clearProjectiles, revenge,
     shift, get aimed() { return aimed; },
     get equipped()   { return equipped; },
     get levels()     { return weaponLevels; },

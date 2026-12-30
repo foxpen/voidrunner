@@ -1,0 +1,172 @@
+// ─── VOID RUNNER — LET ZA HRANICÍ ───────────────────────────────────────────
+// Navazuje na konec příběhu. Žádná kola: nepřátel pořád přibývá a mění se jejich složení,
+// hráč mezitím sílí a hledá palivo a díly. S plným nákladem se otevře brána. Kdy do ní
+// vletí a přivolá bosse, je na něm. Za bossem je skok do dalšího, těžšího systému.
+
+const Voyage = (() => {
+  const C = CFG.VOYAGE, GOOD = '#7fe6a0', PART = '#8fd3ea', GOLD = '#f2c75c', INK = 'rgba(6,16,20,0.8)';
+  let on = false, n = 0, t = 0, late = 0, fuel = 0, parts = 0, levels = 0, bought = 0, things = [], gate = null, called = false;
+  let elite = 0, event = 0, titan = 0, crate = 0, rush = null, hinted = {};
+
+  function reset() { on = false; n = 0; levels = bought = 0; hinted = {}; _clear(); }
+  function _clear() { t = late = fuel = parts = 0; things = []; gate = null; rush = null; called = false; elite = C.ELITE_FIRST; event = C.EVENT_FIRST; titan = C.TITAN_FIRST; crate = C.CRATE_FIRST; }
+  function start() { on = true; }
+  function begin() { n++; _clear(); }
+
+  const min = () => t / 3600;
+  const need = { get fuel() { return Math.min(C.FUEL_MAX, C.FUEL + (n - 1) * C.FUEL_GROW); }, get parts() { return Math.min(C.PARTS_MAX, C.PARTS + (n >> 1)); } };
+  const small = () => W < 560 ? 0.8 : 1;
+
+  // Místo pro věc: mimo obraz, ale v doletu, a ne na sobě
+  function _spot(near, far) {
+    let best = null, bd = -1;
+    for (let i = 0; i < 6; i++) {
+      const a = Math.random() * Math.PI * 2, d = near + Math.random() * (far - near), p = { x: Player.x + Math.cos(a) * d, y: Player.y + Math.sin(a) * d };
+      const q = Math.min(9999, ...things.map(o => Math.hypot(o.x - p.x, o.y - p.y))); if (q > bd) { bd = q; best = p; }
+    }
+    return best;
+  }
+  function _add(kind, near, far, more) { const p = _spot(near * small(), far * small()); things.push({ kind, x: p.x, y: p.y, q: 0, age: 0, seed: Math.random(), ...more }); }
+  const _count = k => things.filter(o => o.kind === k).length;
+  function _hint(k, s, c) { if (hinted[k]) return; hinted[k] = 1; UI.showNotify(s, c); }
+
+  function _stock() {
+    if (fuel + _count('cell') < need.fuel + 1 && _count('cell') < 2) _add('cell', 1200, 2000);
+    if (parts < need.parts && _count('hulk') < 1) _add('hulk', 900, 1500, { r: 135 * small(), sec: C.HULK_SEC });
+    if (--crate <= 0 && !_count('crate')) { crate = C.CRATE_EVERY; _add('crate', 700, 1300, { r: 85 * small(), sec: C.CRATE_SEC }); }
+    things.forEach(o => {   // co zůstalo daleko vzadu, objeví se zase v doletu
+      if (Math.hypot(o.x - Player.x, o.y - Player.y) > C.LOST) { const p = _spot(800 * small(), 1300 * small()); o.x = p.x; o.y = p.y; o.q = 0; }
+    });
+  }
+  const price = () => C.PRICE + bought * C.PRICE_GROW;
+
+  function _got(what) {
+    if (what === 'fuel') { fuel = Math.min(need.fuel, fuel + 1); score += 40; Audio.sfx('pickup'); }
+    else { parts = Math.min(need.parts, parts + 1); score += 300; Audio.sfx('emp'); UI.showNotify(`SHIP PART ${parts} OF ${need.parts}`, PART); }
+    if (!gate && fuel >= need.fuel && parts >= need.parts) {
+      const p = _spot(700 * small(), 900 * small()); gate = { kind: 'gate', x: p.x, y: p.y, q: 0, r: 130 * small(), sec: C.GATE_SEC, seed: 0.5 };
+      things = things.filter(o => o.kind === 'crate');
+      UI.showNotify('GATE OPEN. STAY FOR DOUBLE XP, OR LEAVE', GOLD); Audio.sfx('legendary');
+    }
+  }
+
+  function _loot(k) {
+    things = things.filter(o => {
+      o.age++;
+      const dx = Player.x - o.x, dy = Player.y - o.y, d = Math.hypot(dx, dy) || 1;
+      if (o.kind === 'cell') {
+        if (o.pull || d < Player.pickupRange * 1.3) { o.pull = Math.min(22, (o.pull || 3) + 0.5); const s = Math.min(d, o.pull); o.x += dx / d * s; o.y += dy / d * s; }
+        if (d > Player.w + 14) return true;
+        Particles.spawn(o.x, o.y, GOOD, 12); _got('fuel'); return false;
+      }
+      const poor = o.kind === 'crate' && crystalsThisRun < price();
+      o.in = d < o.r; o.q = Utils.clamp(o.q + (o.in && !poor ? 1 : -0.4) * k / (o.sec * 60), 0, 1);
+      if (o.in && poor && o.age % 100 === 0) UI.showNotify(`YOU NEED ${price()} CRYSTALS`, GOLD);
+      if (o.kind === 'hulk' && o.in && !o.guard) { o.guard = true; _ring(C.GUARD + n * 2); _hint('hulk', 'HOLD THE RING TO SALVAGE PARTS', PART); }
+      if (o.q < 1) return true;
+      if (o.kind === 'hulk') { Particles.spawnExplosion(o.x, o.y, 110); _got('part'); }
+      else { crystalsThisRun -= price(); bought++; pendingChests++; Particles.spawn(o.x, o.y, GOLD, 30); }
+      return false;
+    });
+    if (!gate) return;
+    if (Math.hypot(gate.x - Player.x, gate.y - Player.y) > C.LOST) { const p = _spot(800, 1100); gate.x = p.x; gate.y = p.y; }
+    gate.in = Math.hypot(gate.x - Player.x, gate.y - Player.y) < gate.r;
+    gate.q = Utils.clamp(gate.q + (gate.in ? 1 : -0.5) / (gate.sec * 60), 0, 1);
+    if (gate.q >= 1 && !called) { called = true; Audio.sfx('horde'); shakeTime = 14; shakeIntensity = 5; things = []; Rounds.summon(); }
+  }
+
+  // ── Nepřátelé ──
+  const LINEUP = [['chaser', 'chaser', 'shooter'], ['bomber', 'chaser', 'bomber'], ['tank', 'shooter', 'chaser'], ['splitter', 'chaser', 'splitter'], ['tank', 'bomber', 'splitter', 'shooter']];
+  function role() { return Utils.randFrom(LINEUP[(Math.floor(t / C.SHIFT) + n - 1) % LINEUP.length]); }
+  function _minion(dir, slow) { if (Enemies.list.length < C.CAP) Enemies.spawnMinion(W, H, dir, Rounds.getDifficulty(), slow); }
+  function _ring(count) { const gap = Math.random() * Math.PI * 2; for (let i = 0; i < count; i++) _minion(gap + 0.7 + i / count * (Math.PI * 2 - 1.4), false); }
+
+  function _event(room) {
+    const a = Math.random() * Math.PI * 2, size = Math.round(Math.min(60, C.RUSH + min() * 6 + n * 3) * room), r = Math.random();
+    if (r < 0.34) { _ring(Math.round(size * 0.7)); UI.showNotify('⚠ THEY ARE CLOSING IN', '#f0953c'); }
+    else { rush = { left: size, dirs: r < 0.7 ? [a] : [a, a + Math.PI] }; UI.showNotify(r < 0.7 ? '⚠ SWARM INCOMING' : '⚠ SWARM FROM BOTH SIDES', '#f0953c'); }
+    Audio.sfx('horde');
+  }
+
+  function update(room, slow) {
+    const k = slow ? 0.35 : 1, m = min(); t++;
+    _stock(); _loot(1);
+    if (called) return;
+    if (t === 60) _hint('fuel', 'FOLLOW THE GREEN ARROWS TO FUEL', GOOD);
+
+    if (gate) late++;   // po otevření brány vlna sílí každou vteřinou: zůstat se vyplatí, ale čím dál hůř
+    // Počet na scéně roste s časem; co padne, to se doplní
+    const want = Math.min(C.CAP - 12, (C.START + m * C.PER_MIN + (n - 1) * C.PER_SYSTEM + late / 3600 * C.SURGE * 2) * room * Heat.crowd), gapT = Math.max(3, Math.round((C.PACE - m * 1.3 - n - Heat.level * 0.6 - late / 1200) / room / k));
+    if (t % gapT === 0 && Enemies.list.length < want) {
+      // Čím víc jich hráč postřílí, tím rychleji přiletí další: klid si nevystřílí
+      for (let i = Math.ceil((want - Enemies.list.length) / C.REFILL * (1 + (n - 1) * 0.25)); i > 0; i--) if (Math.random() < C.SMALL) _minion(Math.random() * Math.PI * 2, slow); else Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), slow);
+    }
+    if (rush && t % 5 === 0) { _minion(rush.dirs[rush.left % rush.dirs.length], slow); if (--rush.left <= 0) rush = null; }
+    if (--event <= 0) { event = Math.max(C.EVENT_MIN, C.EVENT - m * 90 - n * 60); _event(room); }
+    if (--titan <= 0) {
+      titan = Math.max(900, C.TITAN - m * 100); Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), slow, 'tank');
+      const o = Enemies.list[Enemies.list.length - 1]; if (o) { o.titan = true; o.size *= 1.7; o.hp = o.maxHp = o._lastHp = Math.round(o.hp * 4); }
+    }
+    if (--elite <= 0) { elite = C.ELITE; Enemies.spawnElite(W, H, Rounds.current, Upgrades.pickedCount); UI.showNotify('★ ELITE CARRIES A CHEST AND A PART', GOLD); Audio.sfx('round'); }
+
+    if (t % Math.floor(CFG.BALANCE.PICKUP_FRAMES * (1 - Player.scavengerLevel * 0.175)) === 0) Enemies.spawnPickupItem(W, H);
+    if (t % 540 === 270) Enemies.spawnCrystalRock(W, H);
+    if (t % 1200 === 600) Enemies.spawnCargoDrone(W, H);
+    if (t % 780 === 150) Enemies.spawnFuelTank(W, H);
+  }
+
+  // Kořist padlého: cisterna a obr palivo, elita díl
+  function killed(o) {
+    if (!on || gate || called || Rounds.phase !== 'PLAYING') return;
+    const drop = c => { for (let i = 0; i < c; i++) things.push({ kind: 'cell', x: o.x + (Math.random() - 0.5) * 50, y: o.y + (Math.random() - 0.5) * 50, q: 0, age: 0, seed: Math.random() }); };
+    if (o.role === 'fuel') drop(1); else if (o.titan) drop(2); else if (o.role === 'elite' && parts < need.parts) _got('part');
+  }
+
+  function shift(dx, dy) { things.forEach(o => { o.x -= dx; o.y -= dy; }); if (gate) { gate.x -= dx; gate.y -= dy; } }
+  const live = () => on && (Rounds.phase === 'PLAYING' || Rounds.phase === 'INTERMISSION');
+
+  // Do světa: kruhy, ve kterých se čeká, a cedulky
+  function draw(ctx) {
+    if (!live()) return;
+    ctx.save(); ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+    (gate ? [...things, gate] : things).forEach(o => {
+      const c = o.kind === 'cell' ? GOOD : o.kind === 'hulk' ? PART : GOLD, p = 0.5 + 0.5 * Math.sin(frameCount * 0.08 + o.seed * 6);
+      if (o.kind === 'cell') {
+        [[INK, 6], [c, 2.5]].forEach(([s, w]) => { ctx.strokeStyle = s; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(o.x, o.y, 21 + p * 3, 0, Math.PI * 2); ctx.stroke(); });
+        if (!GFX.on) { ctx.fillStyle = c; ctx.fillRect(o.x - 6, o.y - 10, 12, 20); }
+        return;
+      }
+      ctx.globalAlpha = o.in ? 0.14 : 0.07; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = o.in ? 1 : 0.55 + 0.35 * p; ctx.setLineDash([14, 12]); ctx.lineDashOffset = -frameCount * 0.4;
+      [[INK, 7], [c, 3]].forEach(([s, w]) => { ctx.strokeStyle = s; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2); ctx.stroke(); });
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+      if (o.q > 0) [[INK, 13, 1], [c, 7, o.q]].forEach(([s, w, q]) => { ctx.strokeStyle = s; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(o.x, o.y, o.r - 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * q); ctx.stroke(); });
+      const s = o.kind === 'hulk' ? 'SHIP PART' : o.kind === 'gate' ? 'JUMP GATE' : `CHEST: ${price()} CRYSTALS`;
+      ctx.font = `700 17px ${Utils.WORD}`; ctx.lineWidth = 5; ctx.strokeStyle = INK; ctx.strokeText(s, o.x, o.y - o.r - 12); ctx.fillStyle = o.kind === 'crate' && crystalsThisRun < price() ? '#b9ab8c' : c; ctx.fillText(s, o.x, o.y - o.r - 12);
+    });
+    ctx.restore();
+  }
+
+  // Šipky na okraji obrazu
+  function marks() {
+    if (!live()) return [];
+    const list = things.map(o => [{ x: o.x, y: o.y, size: (o.r || 16) * 1.4 }, o.kind === 'cell' ? GOOD : o.kind === 'hulk' ? PART : '#c9a65a', o.kind === 'hulk' ? 14 : 11]);
+    if (gate) list.push([{ x: gate.x, y: gate.y, size: gate.r }, GOLD, 19]);
+    return list;
+  }
+
+  return {
+    reset, start, begin, update, killed, shift, draw, marks, role,
+    get on() { return on; }, get system() { return n; }, get things() { return live() ? things : []; }, get gate() { return live() ? gate : null; },
+    get fuel() { return fuel; }, get parts() { return parts; }, get need() { return need; }, get minutes() { return min(); },
+    get hp() { return on ? (C.HP + min() * C.HP_MIN) * Math.pow(C.HP_SYSTEM, n - 1) : 1; }, get bossHp() { return on ? C.BOSS_HP * Math.pow(C.BOSS_SYSTEM, n - 1) : 1; }, get speed() { return Math.min(3, C.SPEED + n * 0.12 + min() * 0.04); },
+    get boss() { return ['crystal', 'cruiser', 'guardian'][(n - 1) % 3]; },
+    // Zkušenosti: v dlouhém letu přichází karta zhruba po stejném počtu sestřelů, jen zvolna řidčeji
+    xp(v) { return on ? v * (gate ? 2 : 1) * xpToNext / (C.LEVEL + levels * C.LEVEL_GROW) : v; }, levelled(k) { if (on) levels += k; },
+    gift(k) { for (let i = 0; i < k; i++) if (!gate) _got('fuel'); }, get wantsFuel() { return on && !gate && fuel < need.fuel; },
+    get music() { return 0.5 + Math.min(0.16, min() * 0.05) + Math.min(0.06, (n - 1) * 0.02) + (gate ? 0.06 : 0); },
+    get progress() { return (Math.min(1, fuel / need.fuel) + Math.min(1, parts / need.parts)) / 2; },
+    get info() { return [n === 1 ? 'BEYOND THE EDGE' : `SYSTEM ${n}`, n === 1 ? 'Find fuel and ship parts to open the jump gate' : 'Refuel, grow stronger, open the next gate']; },
+    get clock() { const s = Math.floor(t / 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; },
+  };
+})();
