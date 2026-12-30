@@ -152,6 +152,7 @@ const Particles = (() => {
   let explosions = [];
 
   function spawn(x, y, color, count = 40) {
+    if (GFX.on && color[0] === '#') { GFX.sparks(x, y, color, count, 330); return; }   // ve 3D je počítá grafická karta
     // Blízko stropu ubírej — v masakru jednotlivé jiskry stejně nejsou vidět
     const room = MAX_PARTICLES - list.length;
     if (count > room * 0.5) count = Math.ceil(room * 0.5);
@@ -179,6 +180,7 @@ const Particles = (() => {
     // Shockwave ring
     explosions.push({ x, y, radius: r * 0.1, maxR: r * 3.4, life: 1, type: 'ring' });
 
+    if (GFX.on) { GFX.sparks(x, y, '#ff9933', 10 + r * 0.7, 200 + r * 7); GFX.sparks(x, y, '#ffe0a0', 5 + r * 0.25, 340 + r * 9); return; }
     // Ember particles
     const emberCount = Math.min(8 + Math.floor(r * 0.6), MAX_PARTICLES - list.length);
     for (let i = 0; i < emberCount; i++) {
@@ -533,7 +535,7 @@ const Particles = (() => {
     ctx.globalAlpha = 1;
   }
 
-  function clear() { list = []; empWaves = []; debrisList = []; explosions = []; damageNumbers = []; words = []; }
+  function clear() { Burst.clear(); list = []; empWaves = []; debrisList = []; explosions = []; damageNumbers = []; words = []; }
 
   return { shift, calm, initStars, initSpeedLines, spawn, spawnEmpWave, spawnDebris, spawnExplosion, spawnDamageNumber, update, drawStars, drawSpeedLines, drawEmpWaves, drawParticles, drawDebris, drawExplosions, drawDamageNumbers, spawnWord, drawWords, clear,
     get lists() { return [list, debrisList, explosions, damageNumbers, words, empWaves]; }, get debris() { return debrisList; }, get explosions() { return explosions; } };

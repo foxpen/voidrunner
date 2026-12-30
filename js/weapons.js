@@ -445,6 +445,7 @@ const Weapons = (() => {
     const isCrit     = Math.random() < critChance;
     const finalDmg   = isCrit ? Math.round(proj.damage * critMult) : proj.damage;
 
+    if (proj.vx || proj.vy) { target.hx = proj.vx; target.hy = proj.vy; }   // odkud přišla rána, tam se rozletí
     _hurt(target, finalDmg, proj.weaponId);
 
     // ── Audio + FX feedback ──

@@ -105,6 +105,7 @@ Your weapons fire on their own. You steer, aim and survive.
 
 - Written in plain JavaScript, with no game engine and no framework.
 - A custom WebGL2 renderer draws the ray-marched black hole, volumetric fog, normal-mapped ships and the hyperspace tunnel.
+- Enemies and bosses break into glowing pieces, and thousands of sparks run entirely on the GPU.
 - The music and sound effects are synthesised live in the browser. There are five soundtracks to choose from.
 - Graphics quality adapts to your device, and there is a simple 2D fallback when WebGL2 is missing.
 

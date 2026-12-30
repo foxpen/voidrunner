@@ -316,7 +316,7 @@ void main(){ vec3 c=texture(uS,uv).rgb*4.; for(int i=0;i<4;i++){ vec2 d=vec2(i&1
 
   // ── Závěr: kontury, mlha, záře, tisk, barvy ───────────────────────────────
   const OUT_FS = HEAD + `
-in vec2 uv; out vec4 o; uniform sampler2D uS,uF,uB; uniform sampler2DArray uT; uniform vec2 uRes,uPx; uniform float uTime,uKick,uInk,uDim,uDof; uniform vec4 uHit;
+in vec2 uv; out vec4 o; uniform sampler2D uS,uF,uB; uniform sampler2DArray uT; uniform vec2 uRes,uPx; uniform float uTime,uKick,uInk,uDim,uDof; uniform vec4 uHit,uMb;
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 void main(){
   vec2 px=vec2(uv.x,1.-uv.y)*uRes; float hd=length(px-uHit.xy)/max(uHit.z,1.); float act=uHit.w*smoothstep(1.,.25,hd);
@@ -327,10 +327,12 @@ void main(){
     for(int i=0;i<12;i++){ float fi=float(i)+.5, an=fi*2.39996, rr=sqrt(fi/12.)*uDof; vec4 t=texture(uS,uv+vec2(cos(an),sin(an))*rr*uPx);
       float far=step(.06,t.a)*step(t.a,.2), wt=max(far,self*step(t.a,.2)); acc+=t.rgb*wt; ws+=wt; }
     col=mix(col,acc/ws,min(1.,(ws-1.)*.25)); }
+  float mb=0.; if(dot(uMb.xy,uMb.xy)>0.){ mb=smoothstep(60.,200.,distance(px,uMb.zw)); float j=fract(sin(dot(px,vec2(12.98,78.23)))*43758.5)-.5; vec3 acc=col;
+    for(int i=0;i<8;i++) acc+=texture(uS,uv+uMb.xy*((float(i)+j+.5)/8.-.5)*mb).rgb; col=mix(col,acc/9.,mb); }
   // Kontura z masky objektů, tloušťku mění tah štětce
   float jit=.75+texture(uT,vec3(px/260.,2.)).b*.8; vec2 e=uPx*uInk*jit; float mn=c.a,mx=c.a;
   for(int i=0;i<4;i++){ vec2 d=i==0?vec2(1,0):i==1?vec2(-1,0):i==2?vec2(0,1):vec2(0,-1); float a=texture(uS,uv+d*e).a; mn=min(mn,a); mx=max(mx,a); }
-  float ink=smoothstep(.1,.3,mx-mn)*step(.2,mx); col=mix(col,vec3(.012,.018,.026),ink*.88);
+  float ink=smoothstep(.1,.3,mx-mn)*step(.2,mx); col=mix(col,vec3(.012,.018,.026),ink*.88*(1.-mb*.7));
   vec4 f=texture(uF,uv); col=col*(1.-f.a)+f.rgb; col+=texture(uB,uv).rgb*.34;
   // Rastr v polostínech kolem zásahu
   if(act>.02){ vec2 g=mat2(.866,-.5,.5,.866)*px/5.; float l=dot(col,vec3(.3,.6,.1)); float dt=length(fract(g)-.5); float rad=.5*sqrt(clamp(1.-l*1.3,0.,1.));

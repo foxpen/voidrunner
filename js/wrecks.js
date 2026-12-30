@@ -49,7 +49,7 @@ const Wrecks = (() => {
       if (frameCount % 2 === 0) Particles.spawn(h.x - h.vx / v * h.size * 0.8 + (Math.random() - 0.5) * h.size, h.y - h.vy / v * h.size * 0.8 + (Math.random() - 0.5) * h.size, Math.random() < 0.5 ? '#f0953c' : '#f2d488', 2);   // ohnivá stopa: teď je to zbraň
       Enemies.list.forEach(o => {
         if (o.hp <= 0 || Math.hypot(o.x - h.x, o.y - h.y) > h.size * 0.85 + o.size * 0.5 || frameCount - (h.hits.get(o) || -99) < 25) return;
-        h.hits.set(o, frameCount); o.hp -= (C.HIT + Rounds.current * C.HIT_GROW) * v / 8; h.vx *= 0.93; h.vy *= 0.93; crushed++;
+        h.hits.set(o, frameCount); o.hx = h.vx; o.hy = h.vy; o.hp -= (C.HIT + Rounds.current * C.HIT_GROW) * v / 8; h.vx *= 0.93; h.vy *= 0.93; crushed++;
         Particles.spawn(o.x, o.y, '#f0953c', 8); Audio.sfx('hit', { x: o.x });
         if (o.hp <= 0) Particles.spawnExplosion(o.x, o.y, o.size); else if (o.role !== 'elite') { o.x += h.vx * 2; o.y += h.vy * 2; }
       });

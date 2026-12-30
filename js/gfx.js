@@ -127,8 +127,8 @@ const GFX = (() => {
   }
 
   function makeMeshes() {
-    Object.entries(Models.build).forEach(([name, f]) => {
-      const data = f(), m = { n: data.length / 7, vao: gl.createVertexArray(), ib: gl.createBuffer(), cap: 0 };
+    const add = (name, data) => {
+      const m = { n: data.length / 7, vao: gl.createVertexArray(), ib: gl.createBuffer(), cap: 0 };
       gl.bindVertexArray(m.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
       [[0, 3, 0], [1, 3, 12], [2, 1, 24]].forEach(([l, n, o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 28, o); });
@@ -137,7 +137,12 @@ const GFX = (() => {
         gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, STRIDE * 4, o); gl.vertexAttribDivisor(l, 1);
       });
       meshes[name] = m; batches[name] = { d: new Float32Array(STRIDE * 16), n: 0 };
+    };
+    Object.entries(Models.build).forEach(([name, f]) => {
+      const data = f(); add(name, data);
+      if (Burst.PLAN[name]) Burst.parts[name] = Burst.cut(data, Burst.PLAN[name]).map((p, i) => { add(name + '#' + i, p.v); return { mesh: name + '#' + i, c: p.c }; });
     });
+    Burst.init(gl, program);
     batches.me = { d: new Float32Array(STRIDE * 4), n: 0 }; batches.halo = { d: new Float32Array(STRIDE * 16), n: 0 };   // síť se doplní podle zvolené lodi
     fxVao = gl.createVertexArray(); fxBuf = gl.createBuffer(); gl.bindVertexArray(fxVao); gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf);
     gl.bufferData(gl.ARRAY_BUFFER, fxData.byteLength, gl.DYNAMIC_DRAW);
@@ -158,10 +163,14 @@ const GFX = (() => {
 
   // ── Skládání scény ────────────────────────────────────────────────────────
   // Rotace Rz(az)·Rx(ax)·Ry(ay); sx,sy,sz měřítka os modelu
-  function put(name, x, y, z, az, ax, ay, sx, sy, sz, acc, base, o) {
+  let rec = null;   // komu se zapisuje poslední poloha modelu, ať se má z čeho rozpadnout
+  function raw(name) {
     const b = batches[name];
     if (b.n * STRIDE >= b.d.length) { const d = new Float32Array(b.d.length * 2); d.set(b.d); b.d = d; }
-    const d = b.d, i = b.n++ * STRIDE;
+    return { d: b.d, i: b.n++ * STRIDE };
+  }
+  function put(name, x, y, z, az, ax, ay, sx, sy, sz, acc, base, o) {
+    const { d, i } = raw(name);
     const ca = Math.cos(az), sa = Math.sin(az), cp = Math.cos(ax), sp = Math.sin(ax), cr = Math.cos(ay), sr = Math.sin(ay);
     d[i]     = (ca * cr - sa * sp * sr) * sx; d[i + 1] = (sa * cr + ca * sp * sr) * sx; d[i + 2] = -cp * sr * sx;
     d[i + 3] = -sa * cp * sy;                 d[i + 4] = ca * cp * sy;                  d[i + 5] = sp * sy;
@@ -170,6 +179,7 @@ const GFX = (() => {
     d[i + 12] = acc[0]; d[i + 13] = acc[1]; d[i + 14] = acc[2]; d[i + 15] = o.flash || 0;
     d[i + 16] = base[0]; d[i + 17] = base[1]; d[i + 18] = base[2]; d[i + 19] = o.seed || 0;
     d[i + 20] = o.kind || 0; d[i + 21] = o.heat || 0; d[i + 22] = o.far || 0; d[i + 23] = o.glow === undefined ? 1 : o.glow;
+    if (rec) { rec.mesh = name; (rec.mat || (rec.mat = new Float32Array(STRIDE))).set(d.subarray(i, i + STRIDE)); }
   }
   // Efekt: 0 záře, 1 oheň, 2 vlna, 3 plamen, 4 štít
   function fx(kind, x, y, rx, ry, life, seed, rot, c, a) {
@@ -204,7 +214,7 @@ const GFX = (() => {
   // Kam loď doletěla od začátku; pozadí se podle toho posouvá v různých hloubkách
   const off = { x: 0, y: 0 };
   function shift(dx, dy) {
-    off.x += dx; off.y += dy; hit.x -= dx; hit.y -= dy;
+    off.x += dx; off.y += dy; Burst.shift(dx, dy); hit.x -= dx; hit.y -= dy;
     if (lev && lev.p) lev.p.forEach(q => { q.x -= dx; q.y -= dy; });
   }
   let showroom = null;   // [{ id, x, y, s, hover }] při výběru lodi
@@ -304,6 +314,7 @@ const GFX = (() => {
     for (let j = from.l; j < lights.length; j++) { const l = lights[j], p = spot(l.x, l.y, l.z); l.x = p[0]; l.y = p[1]; l.z = p[2] * k; l.r *= p[3]; l.i *= 0.45; }
   }
 
+  let simDt = 0, corpse = null, blurX = 0, blurY = 0;
   let jets = [];   // trysky při průletu se kreslí až přes loď
 
   function gather(playing) {
@@ -311,7 +322,7 @@ const GFX = (() => {
     Object.values(batches).forEach(b => { b.n = 0; }); fxN = 0; lights.length = 0;
     const F = playing ? Math.min(3, dt * 60) : 0;
 
-    if (Flight.on && !cine && state !== STATE.MENU) { flightScene(); boom(); return; }
+    if (Flight.on && !cine && state !== STATE.MENU) { Burst.clear(); flightScene(); boom(); return; }
 
     const film = Arrival.on && !cine && state === STATE.PLAYING;   // příchod bosse: na scéně je jen on
     world: { if (film) break world;
@@ -349,7 +360,7 @@ const GFX = (() => {
 
     // Nepřátelé
     Enemies.list.forEach(o => {
-      const m = info(o);
+      const m = info(o); rec = m;
       if (o.hp < m.hp) m.flash = 1;
       m.hp = o.hp; m.flash *= Math.pow(0.78, F);
       const dmg = o.maxHp > 1 ? 1 - o.hp / o.maxHp : 0, heat = Math.min(1, dmg * 0.8 + (o.burnTimer > 0 ? 0.5 : 0));
@@ -371,6 +382,7 @@ const GFX = (() => {
       if (o.role === 'elite') light(o.x, o.y + s * 0.8, -20, 200, c, 0.7, 5);
       else if (o.role === 'bomber') { const p = 0.5 + 0.5 * Math.sin(now * 8); light(o.x, o.y, 30, 100, c, 0.6 * p, 2); }
     });
+    rec = null; Burst.draw(simDt, raw);
 
     // Loot
     Enemies.gems.forEach(g => { const c = g.value >= 10 ? '#ffd257' : g.value >= 3 ? '#d3e06a' : g.value === 2 ? '#a9e07a' : '#7fd98c', s = (g.value >= 10 ? 9.5 : g.value >= 3 ? 8 : 6.5), m = info(g);
@@ -383,7 +395,9 @@ const GFX = (() => {
     }
 
     // Boss
-    const B = film && !Arrival.boss ? null : Boss.view, mark = film && B ? stageFrom() : null;
+    const B = film && !Arrival.boss ? null : Boss.view, dead = B && B.b.dying, mark = B && (film || dead) ? stageFrom() : null;
+    if (!B && corpse) { Burst.corpse(corpse.items, corpse.x, corpse.y); impact(corpse.x, corpse.y, 700, 1); [[1, 0.62, 0.25], [1, 0.88, 0.6]].forEach((c, i) => Burst.spark(corpse.x + off.x, corpse.y + off.y, c, 700, 900 - i * 420, 1.5)); }
+    if (!dead) corpse = null;
     if (B) {
       const m = info(B.b), r = B.b.size, p2 = B.phase === 2, wk = B.charge * B.charge * (3 - 2 * B.charge), rc = B.recoil, pu = (0.7 + 0.3 * Math.sin(now * (p2 ? 8 : 3.6))) * (1 + wk * 0.9 + rc * 0.5);
       // Nápřah: tělo se stáhne (wk), při výstřelu vyrazí (rc). Loď zpětný ráz odhodí, leviathan vystřelí hlavou.
@@ -452,6 +466,10 @@ const GFX = (() => {
       B.bullets.forEach(b => { if (Math.random() < 0.6) light(b.x, b.y, 24, 90, hex(b.halo && b.halo.length === 7 ? b.halo : '#ff8a2a'), 1, 3); });
       if (die && Math.random() < 0.3 * F) Particles.spawnExplosion(x + (Math.random() - 0.5) * r * 2, y + (Math.random() - 0.5) * r * 2, 18 + Math.random() * 20);
       if (die) impact(x, y, r * 7, 0.7);
+      if (dead) {   // zapamatovat tělo, až zmizí, rozletí se na kusy
+        corpse = { x, y, items: [] };
+        Object.entries(batches).forEach(([k, b]) => { for (let j = mark[k]; j < b.n; j++) if (k !== 'mine' && k !== 'ring' && !k.includes('#')) corpse.items.push({ name: k, M: b.d.slice(j * STRIDE, (j + 1) * STRIDE) }); });
+      }
     }
     if (film) {
       if (mark) stage(mark, Arrival.view);
@@ -568,6 +586,7 @@ const GFX = (() => {
     const idx = cine ? cine.pal || 0 : !inGame ? 0 : Rounds.isBossRound() ? 4 : Math.min(3, Math.floor(((Rounds.current - 1) % 10) / 2.6));
     pal.forEach((c, i) => c.forEach((_, k) => { c[k] += (PAL[idx][i][k] - c[k]) * (Flight.white > 0.9 ? 1 : Math.min(1, dt * 0.9)); }));
 
+    simDt = inGame && paused ? 0 : Math.min(0.05, dt) * (inGame ? slow * (slowmo > 0 ? 0.5 : 1) : 1);
     gather(playing);
     lights.sort((a, b) => b.pri - a.pri);
     const n = Math.min(q.lights, lights.length);
@@ -641,6 +660,7 @@ const GFX = (() => {
       gl.bindVertexArray(fxVao); gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, fxData.subarray(0, fxN * 12)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, fxN);
       gl.disable(gl.BLEND);
     }
+    if (!film) Burst.drawSparks(gl, simDt, w, h, cam, off);
     if (batches.me.n) {   // loď hráče až nakonec, žádný výbuch ji nepřekryje
       gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
       bind(P.mesh, main); sampler(P.mesh.u.uT, 0, tex, true); gl.uniform1f(P.mesh.u.uDeep, 1); gl.uniform1f(P.mesh.u.uLens, 0);
@@ -674,6 +694,11 @@ const GFX = (() => {
 
     u = bind(P.out, null, bw, bh); sampler(u.uT, 0, tex, true); sampler(u.uS, 1, T.scene.tex); sampler(u.uF, 2, T.fog.tex); sampler(u.uB, 3, T.bloom[0].tex);
     gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uPx, 1 / bw, 1 / bh); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uKick, kick); gl.uniform1f(u.uInk, 1.25 * bw / w); gl.uniform1f(u.uDim, 1); gl.uniform1f(u.uDof, tier > 1 ? 4.5 * bw / w : 0);
+    {   // rozmazání pohybem: jen při úskoku a otočce, loď zůstává ostrá
+      const go = inGame && !film && !reduced && !_calmCamera && !Flight.on && tier > 1 && Player.dashing ? 1.25 * cam.k : 0, k = Math.min(1, dt * 22);
+      blurX += ((go && Player.vx * go) - blurX) * k; blurY += ((go && Player.vy * go) - blurY) * k;
+      gl.uniform4f(u.uMb, Math.abs(blurX) + Math.abs(blurY) > 1 ? blurX / w : 0, Math.abs(blurX) + Math.abs(blurY) > 1 ? -blurY / h : 0, Player.x * cam.k + cam.x, Player.y * cam.k + cam.y);
+    }
     gl.uniform4f(u.uHit, hit.x * cam.k + cam.x, hit.y * cam.k + cam.y, hit.r, hit.a > 0.03 ? hit.a : 0); quad();
     gl.bindVertexArray(null);
     if (camera && camera.still) prev = performance.now() - 1e4; else watch();   // hangár kreslí okno jen občas, to není sekání
@@ -714,6 +739,15 @@ const GFX = (() => {
   init();
   return {
     render: safeRender, shift,
+    // Sestřelený nepřítel se rozletí na kusy ve směru zásahu
+    shatter(o) {
+      if (!on || Flight.on) return; const m = mem.get(o); if (!m || !m.mat) return;
+      const hx = o.hx ?? o.x - Player.x, hy = o.hy ?? o.y - Player.y, l = Math.hypot(hx, hy) || 1; m.mat[9] = o.x; m.mat[10] = o.y; Burst.cap = [0, 60, 130, 220][tier];
+      Burst.shatter(m.mesh, m.mat, [hx / l, hy / l], [o.vx || 0, o.vy || 0]);
+      Burst.spark(o.x + off.x, o.y + off.y, [1, 0.62, 0.24], Math.round((24 + o.size) * [0, 0.4, 0.8, 1.3][tier]), 260 + o.size * 6, 1.5 * Particles.calm(o.x, o.y, 0), [hx / l, hy / l]);
+    },
+    sparks(x, y, color, n, power) { Burst.spark(x + off.x, y + off.y, hex(color), Math.round(n * [0, 0.7, 1.6, 2.6][tier]), power, 1.25 * Particles.calm(x, y, 0)); },
+    get pieces() { return Burst.count; },
     // Ruční volba v nastavení platí — hlídač ji pak nepřebíjí
     setTier(n) { watching = false; setTier(n); }, impact,
     set showroom(v) { showroom = v; },

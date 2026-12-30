@@ -561,7 +561,8 @@ const Enemies = (() => {
     // Remove dead enemies — spawn crystals, handle special death effects
     const dying = list.filter(o => o.hp <= 0);
     dying.forEach(o => {
-      recentKillValue += _killValue(o);
+      recentKillValue += _killValue(o); GFX.shatter(o);
+      if (o.role === 'elite') slowmo = Math.max(slowmo, 10);   // krátké zaseknutí, ať má rána váhu
       _spawnCrystals(o);
       _dropGem(o.x, o.y, _xpValue(o));
       if (o.role === 'elite') {
