@@ -8,11 +8,11 @@ const Voyage = (() => {
   let on = false, n = 0, t = 0, late = 0, fuel = 0, parts = 0, levels = 0, bought = 0, things = [], gate = null, called = false;
   let elite = 0, event = 0, titan = 0, crate = 0, rush = null, hinted = {}, fresh = false, total = 0, risk = 0, flare = 0;
 
-  function reset() { on = fresh = false; n = total = 0; levels = bought = 0; hinted = {}; _clear(); }
+  function reset() { on = fresh = false; n = total = 0; levels = bought = 0; hinted = {}; Realms.reset(); _clear(); }
   function _clear() { t = late = fuel = parts = risk = 0; flare = C.RISK.FIRST; things = []; gate = null; rush = null; called = false; elite = C.ELITE_FIRST; event = C.EVENT_FIRST; titan = C.TITAN_FIRST; crate = C.CRATE_FIRST; }
   function start(zero) { on = true; fresh = !!zero; }
   // Nový systém. Za poraženého bosse čekají truhly.
-  function begin() { n++; _clear(); if (n > 1) { pendingChests += C.BOSS_CHESTS; UI.showNotify(`BOSS REWARD: ${C.BOSS_CHESTS} CHESTS`, GOLD); } }
+  function begin() { n++; _clear(); Realms.enter(n, fresh); if (n > 1) { pendingChests += C.BOSS_CHESTS; UI.showNotify(`BOSS REWARD: ${C.BOSS_CHESTS} CHESTS`, GOLD); } }
 
   const min = () => t / 3600;
   // Endless: ramp 0–1 jak daleko je let od slabého začátku k plné síle, sys systém bez náskoku, který hráči po příběhu chybí
@@ -97,7 +97,7 @@ const Voyage = (() => {
 
   function update(room, slow) {
     const k = slow ? 0.35 : 1, m = min(); t++; total++;
-    _stock(); _loot(1);
+    _stock(); _loot(1); Realms.step(k);
     if (called) return;
     if (t === 60) _hint('fuel', 'FOLLOW THE GREEN ARROWS TO FUEL', GOOD);
 
@@ -170,13 +170,14 @@ const Voyage = (() => {
     get hp() { return C.HP * (W < 560 ? C.HP_PHONE : 1) * Power.grow * Math.pow(C.HP_SYSTEM, n - 1 + (fresh ? 0 : C.AHEAD)) * (1 + risk * C.RISK.HP); }, get eliteHp() { return Math.round(this.hp * C.ELITE_HP); }, get bossHp() { return Math.round(Math.max(60, Power.single * C.BOSS_SEC * this.ease * (1 + (n - 1) * C.BOSS_GROW))); },
     get speed() { return Math.min(3, C.SPEED + n * 0.12 + min() * 0.04) * from(F.SLOW) * (1 + risk * C.RISK.RUN); }, get risk() { return risk; }, get ease() { return fresh && n === 1 ? F.BOSS : 1; },   // první boss v Endless je kratší
     get fresh() { return fresh; }, get rank() { return Math.floor(rank()); },
-    get boss() { return ['crystal', 'cruiser', 'guardian'][(n - 1) % 3]; },
+    // Ten čtvrtý v příběhu není: po něm přijde hned jako první, v letu od nuly až po třech známých
+    get boss() { return ['crystal', 'cruiser', 'guardian', 'nautilus'][(n + (fresh ? 3 : 2)) % 4]; },
     // Zkušenosti: v dlouhém letu přichází karta zhruba po stejném počtu sestřelů, jen zvolna řidčeji
     xp(v) { return on ? v * (gate ? 2 : 1) * (1 + risk * C.RISK.XP) * xpToNext / cost() : v; }, worth(o) { return C.WORTH[o.titan ? 'titan' : o.minion ? 'minion' : o.role] || 1; }, levelled(k) { if (on) levels += k; },
     gift(k) { for (let i = 0; i < k; i++) if (!gate) _got('fuel'); }, get wantsFuel() { return on && !gate && fuel < need.fuel; },
     get music() { return 0.5 + Math.min(0.16, min() * 0.05) + Math.min(0.06, (n - 1) * 0.02) + (gate ? 0.06 : 0); },
     get progress() { return (Math.min(1, fuel / need.fuel) + Math.min(1, parts / need.parts)) / 2; },
-    get info() { return [n === 1 && !fresh ? 'BEYOND THE EDGE' : `SYSTEM ${n}`, n === 1 ? 'Find fuel and ship parts to open the jump gate' : 'Refuel, grow stronger, open the next gate']; },
+    get info() { return [Realms.name || (n === 1 && !fresh ? 'BEYOND THE EDGE' : `SYSTEM ${n}`), n === 1 ? 'Find fuel and ship parts to open the jump gate' : 'Refuel, grow stronger, open the next gate']; },
     get clock() { const s = Math.floor(t / 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; },
   };
 })();

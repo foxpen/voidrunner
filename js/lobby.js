@@ -455,6 +455,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
     { id: 'cruiser', name: 'Nemesis, the Living Ship', where: 'Waits after round 4' },
     { id: 'crystal', name: 'Medusa of the Void', where: 'Waits after round 7' },
     { id: 'guardian', name: 'Leviathan of the Horizon', where: 'Waits at the end of the story' },
+    { id: 'nautilus', name: 'Nautilus, the Star Eater', where: 'Waits beyond the story and in Endless' },
   ];
   // Dřív se výhry neukládaly; kdo se dostal aspoň do 6. kola, první boss mu padnout musel
   function wins() { const w = Utils.loadJSON('vr_bosses', {}); if (!w.cruiser && Utils.loadJSON('vr_scores', []).some(s => s.round >= 6 && !s.system)) w.cruiser = 1; return w; }
@@ -477,7 +478,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   function drawPanel() {
     const el = ui.querySelector('.lb-panel'), w = wins(); el.className = 'lb-panel on ' + panel;
     el.innerHTML = panel === 'pick' ? '<h2>Choose ship</h2><div class="lb-cards">' + SHIPS.map(s => `<button data-ship="${s.id}" class="lb-card${s.id === shipId ? ' sel' : ''}" aria-pressed="${s.id === shipId}"><b>${s.name}</b><span>${s.text}</span><i>Speed<u><s style="width:${Math.round(s.speed / 1.35 * 100)}%"></s></u></i><i>Lives<em>${'♥'.repeat(s.lives)}</em></i><i>Dash<em>${s.dash}×</em></i></button>`).join('') + '</div><button class="lb-ok">Done</button>'
-      : '<h2>Trophies</h2><div class="lb-cards">' + BOSSES.map(b => `<div class="lb-card${w[b.id] ? ' won' : ''}"><b>${w[b.id] ? b.name : 'Unknown boss'}</b><span>${w[b.id] ? `Defeated ${w[b.id]}×` : b.where}</span></div>`).join('') + '</div><button class="lb-ok">Done</button>';
+      : '<h2>Trophies</h2><div class="lb-cards four">' + BOSSES.map(b => `<div class="lb-card${w[b.id] ? ' won' : ''}"><b>${w[b.id] ? b.name : 'Unknown boss'}</b><span>${w[b.id] ? `Defeated ${w[b.id]}×` : b.where}</span></div>`).join('') + '</div><button class="lb-ok">Done</button>';
     el.querySelectorAll('[data-ship]').forEach(c => c.addEventListener('click', () => pickShip(c.dataset.ship))); el.querySelector('.lb-ok').addEventListener('click', closePanel);
   }
   function panelKey(dir) { if (panel === 'pick' && dir) { const i = SHIPS.findIndex(s => s.id === shipId); pickShip(SHIPS[(i + dir + SHIPS.length) % SHIPS.length].id); } }

@@ -84,7 +84,7 @@ const LobbyModels = (() => {
     lamp: [5.5, 2.6, 0.85], cyan: [0.14, 0.8, 1.0], red: [3, 0.35, 0.15], screen: [0.15, 1.0, 1.1], white: [0.8, 0.8, 0.78],
   };
 
-  const TROPHY = [[-10.9, 0.75], [-10.9, 2.45], [-10.9, 4.15]];   // nemesis, medúza, leviathan
+  const TROPHY = [[-10.9, 0.12], [-10.9, 1.65], [-10.9, 3.18], [-10.9, 4.71]];   // nemesis, medúza, leviathan, loděnka
   const ROOM = { x0: -12, x1: 12, y0: -9, y1: 9, h: 7.4 };
   // Svítidla: poloha, barva, dosah. První dvě patří jeřábu nad lodí.
   const LIGHTS = [
@@ -94,7 +94,7 @@ const LobbyModels = (() => {
     { p: [-3.2, 2.9, 2.1], c: [7, 3.6, 1.4], r: 7 }, { p: [-10.6, -2.6, 1.8], c: [0.7, 3.4, 3.8], r: 6 }, { p: [-8.7, 1.0, 3.4], c: [15, 10, 6], r: 7.5 },
   ];
   // Překážky pro chůzi: kruh [x, y, r] nebo obdélník [x0, y0, x1, y1]. Loď má vlastní otisk (footprint).
-  const BLOCK = [[-12, 0.0, -9.95, 4.95], [9.75, 6.1, 0.3], [-9.35, -1.75, 0.3], [6.6, 6.2, 12, 9], [-12, 5.4, -8.4, 9], [9.9, -8.2, 12, -3.4], [-12, -4.4, -10.0, -0.9], [-7.6, 7.4, -5.9, 9], [5.0, 0.2, 6.6, 1.5], [-3.6, 3.3, 0.45], [10.8, 4.4, 12, 6.4], [-2.9, -0.2, 0.3], [-6.3, -6.9, -4.3, -5.3]];
+  const BLOCK = [[-12, -0.65, -9.95, 5.4], [9.75, 6.1, 0.3], [-9.35, -1.75, 0.3], [6.6, 6.2, 12, 9], [-12, 5.4, -8.4, 9], [9.9, -8.2, 12, -3.4], [-12, -4.4, -10.0, -0.9], [-7.6, 7.4, -5.9, 9], [5.0, 0.2, 6.6, 1.5], [-3.6, 3.3, 0.45], [10.8, 4.4, 12, 6.4], [-2.9, -0.2, 0.3], [-6.3, -6.9, -4.3, -5.3]];
 
   function room() {
     const b = mesh(), R = ROOM;
@@ -320,14 +320,17 @@ const LobbyModels = (() => {
 
   // Trofej: boss z herních dílů, postavený na výšku a zmenšený na metr a půl. Neporažený je jen černá silueta.
   function trophy(kind, won) {
-    const v = [], skin = [0.05, 0.12, 0.14], pal = { cruiser: [0.95, 0.42, 0.08], crystal: [0.15, 0.75, 0.65], guardian: [1.1, 0.34, 0.08] }[kind];
+    const v = [], skin = [0.05, 0.12, 0.14], pal = { cruiser: [0.95, 0.42, 0.08], crystal: [0.15, 0.75, 0.65], guardian: [1.1, 0.34, 0.08], nautilus: [1.0, 0.55, 0.16] }[kind];
+    // Ulita loděnky: stejná spirála jako ve hře, v komorách světlo, mezi nimi rezavé plameny
+    const shell = (x, y, up) => { const r = max(hypot(x, y), 0.012), a = Math.atan2(y, x) - 3.665, T = (Math.log(r) / 0.13933 - a) / 6.28318, j = Math.ceil(T - 0.012), f = j - T, q = a + 6.28318 * j, c = q * 2.07 + (f - 0.5) ** 2 * 1.5, id = Math.floor(c), cu = c - id - 0.5;
+      if (up && q < -2.1 && abs(cu) < 0.27 && abs(f - 0.44) < 0.26) return [id % 3 ? [2.0, 1.15, 0.42] : [0.55, 1.1, 1.5], LM.GLOW]; return [sin(q * 9 + f * 2.4) > 0.25 && f < 0.7 ? [0.26, 0.085, 0.03] : [0.62, 0.5, 0.34], LM.PAINT]; };
     const col = !won ? {} : { [MAT.HULL]: [skin, LM.METAL], [MAT.DARK]: [C.cream, LM.PAINT], [MAT.ACCENT]: [pal.map(k => k * 0.5), LM.PAINT], [MAT.GLASS]: [[0.03, 0.07, 0.09], LM.GLASS], [MAT.GLOW]: [pal.map(k => k * 1.7), LM.GLOW], [MAT.HOT]: [[2.6, 0.9, 0.2], LM.GLOW] };
     const put = (name, x, y, z, az, ax, ay, sx, sy, sz) => {   // stejné otočení jako ve hře
       const src = Models.build[name](), ca = cos(az), sa = sin(az), cp = cos(ax), sp = sin(ax), cr = cos(ay), sr = sin(ay);
       const M = [[ca * cr - sa * sp * sr, sa * cr + ca * sp * sr, -cp * sr], [-sa * cp, ca * cp, sp], [ca * sr + sa * sp * cr, sa * sr - ca * sp * cr, cp * cr]], S = [sx, sy, sz];
       for (let i = 0; i < src.length; i += 7) {
         const p = [x, y, z], n = [0, 0, 0]; for (let a = 0; a < 3; a++) for (let k = 0; k < 3; k++) { p[k] += M[a][k] * src[i + a] * S[a]; n[k] += M[a][k] * src[i + 3 + a] / S[a]; }
-        const l = hypot(...n) || 1, [c, m] = col[src[i + 6]] || [[0.006, 0.009, 0.011], LM.PAINT]; v.push(p[0], -p[2], -p[1], n[0] / l, -n[2] / l, -n[1] / l, c[0], c[1], c[2], m);
+        const l = hypot(...n) || 1, [c, m] = won && name === 'nautShell' ? shell(src[i], src[i + 1], src[i + 5] > 0.3) : col[src[i + 6]] || [[0.006, 0.009, 0.011], LM.PAINT]; v.push(p[0], -p[2], -p[1], n[0] / l, -n[2] / l, -n[1] / l, c[0], c[1], c[2], m);
       }
     };
     const eye = (x, y, z, s) => put('bossEye', x, y, z, 0, 0, 0, s, s, s);
@@ -336,6 +339,11 @@ const LobbyModels = (() => {
       for (let i = 0; i < 9; i++) { const e = i / 8 * 2 - 1; put('tentacle', e * 0.85, 0.08, -0.35 * cos(i * 2.1), -e * 0.22, 0, i, 0.75, 1.35 + 0.4 * sin(i * 2.4), 0.75); }
       for (let i = 0; i < 4; i++) { const e = i / 3 * 2 - 1; put('frill', e * 0.3, 0.05, 0.1 * i, -e * 0.16, 0, i * 0.7, 1.1, 1.1 + 0.2 * (i % 2), 1); }
       put('bossBell', 0, 0, 0, 0, 0.32, 0, 1, 1, 1); [[0, -0.36, 0.2], [-0.42, -0.3, 0.12], [0.42, -0.3, 0.12]].forEach(e => eye(e[0], e[1], 0.98 - abs(e[0]) * 0.55, e[2]));
+    } else if (kind === 'nautilus') {
+      if (won) { col[MAT.HULL] = [[0.34, 0.2, 0.12], LM.PAINT]; col[MAT.ACCENT] = [[0.42, 0.24, 0.13], LM.PAINT]; col[MAT.DARK] = [[0.05, 0.05, 0.05], LM.METAL]; }
+      const h = (px, py) => [0.546 - px * 0.868 + py * 0.497, 0.315 - px * 0.497 - py * 0.868];   // stojí hlavou dolů, chapadla visí
+      for (let i = 0; i < 12; i++) { const e = (i % 6) / 5 * 2 - 1, p = h(e * 0.17, -0.4); put('tentacle', p[0], p[1], i > 5 ? 0.16 : -0.12, 0.52 + e * 0.6, 0, i, 0.62, 0.85 + 0.2 * sin(i * 2.3), 0.62); }
+      put('nautHead', 0.546, 0.315, 0, 0.52 + PI, 0, 0, 1, 1, 1); put('nautShell', 0, 0, 0, PI, 0, 0, 1, 1, 1); { const p = h(-0.09, -0.1); eye(p[0], p[1], 0.42, 0.17); }
     } else {
       [1, 2].forEach(i => put('levSeg', 0, 0.75 + i * 0.62, -0.1 - i * 0.18, 0, 0, 0, 0.95 - i * 0.14, 0.95, 0.9 - i * 0.1)); [-1, 1].forEach(q => put('levJaw', q * 0.4, -0.62, 0.16, q * 0.45, 0, 0, q, 1, 1));
       put('levHead', 0, 0, 0, 0, -0.1, 0, 1, 1, 1); [[0.42, -0.3, 0.15], [0.6, 0.02, 0.1], [0.27, -0.44, 0.07]].forEach(e => [-1, 1].forEach(q => eye(q * e[0], e[1], 0.52, e[2])));

@@ -70,7 +70,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
     SPAWN: 1.0, SPAWN_GROW: 0.15,                          // násobek hustoty a jeho růst za kolo
     KILL_GOAL: 14, KILL_GOAL_GROW: 6, GOAL_CRYSTALS: 6,    // bonusový úkol kola
     PICKUP_FRAMES: 420,                                    // bonus zhruba každých 7 s
-    BOSS_HP: { cruiser: 1.0, crystal: 1.8, guardian: 2.3 },
+    BOSS_HP: { cruiser: 1.0, crystal: 1.8, guardian: 2.3, nautilus: 2 },
   },
 
   // Horda: časy ve snímcích, počet = COUNT + kolo × PER_ROUND, od kola TWO_SIDES ze dvou stran

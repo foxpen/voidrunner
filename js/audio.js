@@ -979,6 +979,8 @@ const Audio = (() => {
     inSlash:    { fn: _sfxSlash,      gap: 0.5,   max: 1, pri: 3 },
     inTear:     { fn: _sfxTear,       gap: 0.5,   max: 1, pri: 3 },
     inSlam:     { fn: _sfxSlam,       gap: 0.5,   max: 1, pri: 3 },
+    inSwallow:  { fn: _sfxSwallow,    gap: 0.5,   max: 1, pri: 3 },
+    inChime:    { fn: _sfxChime,      gap: 0.5,   max: 1, pri: 3 },
     bossPhase:  { fn: _sfxBossPhase,  gap: 0.3,   max: 1, pri: 3 },
     bossDeath:  { fn: _sfxBossDeath,  gap: 0.5,   max: 1, pri: 3 },
     death:      { fn: _sfxDeath,      gap: 0.3,   max: 1, pri: 3 },
@@ -1267,6 +1269,17 @@ const Audio = (() => {
     _burst(v, 'crackle', t, 1.25, 0.5, 0.2, { type: 'bandpass', f0: 700, f1: 2600, q: 0.7 });
     _burst(v, 'brown', t, 1.4, 0.8, 0.3, { f0: 260, f1: 1100 });
     _tone(v, 'sawtooth', 46, 88, t, 1.2, 0.4, 0.3, { f0: 180, f1: 800 });
+  }
+  function _sfxSwallow(v, t) {   // vír vtahuje světlo: šum i tón padají dolů a sílí
+    _verb(v, 0.45);
+    const n = ctx.createBufferSource(); n.buffer = noise.white; _swell(v, n, t, 2.0, 2.25, 0.2, { type: 'bandpass', f0: 2600, f1: 190, q: 1.5 });
+    [[640, 52, 0.12], [430, 38, 0.2]].forEach(([a, z, p]) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(z, t + 2.1); _swell(v, o, t, 1.95, 2.25, p, { f0: 1500, f1: 160 }); });
+    _tone(v, 'sine', 90, 26, t + 1.6, 0.9, 0.6, 0.3);
+  }
+  function _sfxChime(v, t) {   // komory se rozsvěcují: skleněné tóny stoupají a zrychlují
+    _verb(v, 0.7);
+    [220, 261.6, 329.6, 392, 440, 523.3, 659.3, 784, 880, 1046.5].forEach((f, i) => { const d = 1.6 * Math.pow(i / 9, 0.75); _tone(v, 'sine', f, f * 0.997, t + d, 1.2, 0.075, 0.006); _tone(v, 'triangle', f * 2.01, f * 2, t + d, 0.5, 0.022, 0.004); });
+    _tone(v, 'sine', 55, 62, t, 2, 0.35, 0.9);
   }
   function _sfxSlam(v, t) {   // úder při zastavení obrazu se jménem
     _verb(v, 0.55);

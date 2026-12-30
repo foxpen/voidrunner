@@ -37,7 +37,7 @@ const Burst = (() => {
     return out;
   }
   // Co se řeže a na kolik dílů
-  const PLAN = { chaser: 7, shooter: 7, heavy: 8, bomber: 7, splitter: 6, elite: 10, cargo: 7, fuel: 6, crystalRock: 6, rock0: 5, rock1: 5, rock2: 5, bossManta: 12, bossBell: 10, levHead: 10 };
+  const PLAN = { chaser: 7, shooter: 7, heavy: 8, bomber: 7, splitter: 6, elite: 10, cargo: 7, fuel: 6, crystalRock: 6, rock0: 5, rock1: 5, rock2: 5, bossManta: 12, bossBell: 10, levHead: 10, nautShell: 14, nautHead: 5 };
 
   // ── Kusy ──
   let list = [], CAP = 200;

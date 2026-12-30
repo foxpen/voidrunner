@@ -1,6 +1,6 @@
 // ─── VOID RUNNER — OBLOHA PŘI PŘÍCHODU BOSSE ────────────────────────────────
 // Stejné hvězdy a mlhovina jako jinde, jen se prostor pod nimi ohýbá.
-// uMode 1 = rozříznutý vesmír, 2 = stažený pytlík, 3 = balonek, 4 = prasknutí.
+// uMode 1 = rozříznutý vesmír, 2 = stažený pytlík, 3 = balonek, 4 = prasknutí, 5 = vír, který spolkne světlo, a ve tmě se rozsvítí komory ulity.
 
 Shaders.RIFT_FS = Shaders.SKY_FS
   .replace('void main(){', `
@@ -33,6 +33,14 @@ void main(){
         add+=vec3(.12,.46,.46)*fr*1.25+vec3(.95,1.,.98)*(pow(max(dot(N,normalize(vec3(-.5,-.6,.62))),0.),70.)*.9+pow(max(dot(N,normalize(vec3(.55,.6,.45))),0.),14.)*.07);
         float c1=tn(q*.62+.2).r,c2=tn(q*1.5+.6).g; add+=vec3(.9,1.5,1.35)*smoothstep(.028,.0,abs(c1-.5+(c2-.5)*.25))*smoothstep(.55,1.,te)*(.4+.6*fr); }
       else { float e=r-Rb; px-=q/r*S*Rb*.55*exp(-e*6.); sh=1.-.6*exp(-e*16.); } }
+    else if(uMode>4.5){                                     // vír: uE = síla, otočení, kolik komor už svítí, tma
+      n=textureLod(uT,vec3(a/3.14159,r*.12,2.),2.).r-.5; float k=uE.x,b=a+k*(2.9*exp(-r*2.1)+.35)+uE.y*exp(-r*1.5),rr=r*(1.+k*.75*exp(-r*1.3))+k*.10*n; px=uL.xy+vec2(cos(b),sin(b))*rr*S;
+      float arm=pow(.5+.5*cos(a*2.+log(r+.03)*5.2+uE.y*2.6+n*3.),5.),dk=smoothstep(.07*k,.07*k+.20,r+n*.06);
+      sh=mix(1.,dk,k)*(1.-uE.w*.93); add+=(vec3(.95,.60,.28)*arm*smoothstep(.75,.12,r)*smoothstep(.05,.17,r)*.62+vec3(1.2,.86,.52)*exp(-abs(r-.13-.02*n)*34.)*.55)*k*(1.-uE.w);
+      if(uE.z>0.){ float Ro=.36,rq=max(r/Ro,.012),an=a-2.6,T=(log(rq)/.13933-an)/6.28318,j=ceil(T),f=j-T,q=an+6.28318*j;
+        if(q<=0.){ float c=q*2.07+(f-.5)*(f-.5)*1.5,id=floor(c),cu=c-id-.5,lit=smoothstep(0.,1.,uE.z*38.+id),fresh=exp(-max(0.,uE.z*38.+id)*.55),wall=max(abs(cu)*1.02-.36,abs(f-.44)-.31),in1=smoothstep(.05,-.03,wall); vec2 e=vec2(cu*1.2,f-.44); float hh=h1(vec2(id,3.7));
+          vec3 sc=mix(vec3(1.,.70,.36),vec3(.60,.86,1.),step(.62,hh)); add+=sc*lit*in1*(1.9*exp(-dot(e,e)*36.)+.20*exp(-dot(e,e)*6.)+.10+1.3*fresh)+vec3(.62,.46,.28)*lit*(1.-in1)*(.13+.5*fresh)*smoothstep(1.,.8,f); } }
+    }
     else {                                                  // prasknutí: rázová vlna a cáry blány
       float t=uE.x,j=(tn(vec2(a*.75,.2)).r-.5)*.55+(tn(vec2(a*2.6,.6)).g-.5)*.2,e=r-mix(.42,2.6,t); px-=q/max(r,.01)*S*.2*(1.-t)*exp(-e*e*30.);
       // Prostor se rozletí na ostré střepy

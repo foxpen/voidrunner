@@ -700,7 +700,7 @@ function _followShip() {
   const dx = f.vx + (Player.x - (W * 0.5 - f.vx * ahead - _look.x)) * 0.06;
   const dy = f.vy + (Player.y - (H * 0.5 - f.vy * ahead - _look.y)) * 0.06;
   if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
-  [Player, Enemies, Hazards, Sectors, Voyage, BG, Boss, Weapons, Particles, Ultimate, Abilities, GFX].forEach(m => { if (m.shift) m.shift(dx, dy); });
+  [Player, Enemies, Hazards, Sectors, Voyage, Realms, BG, Boss, Weapons, Particles, Ultimate, Abilities, GFX].forEach(m => { if (m.shift) m.shift(dx, dy); });
   _bossAt.x -= dx; _bossAt.y -= dy;
 }
 

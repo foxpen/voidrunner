@@ -25,11 +25,11 @@ const Hazards = (() => {
     const baseRate = Math.max(200, 500 - round * 30);
     spawnTimer = baseRate + Math.floor(Math.random() * baseRate * 0.5);
 
-    const roll = Math.random(), from = list.length;
+    const roll = Math.random(), from = list.length, mix = Realms.now ? Realms.now.mix : [0.35, 0.65];   // za hranicí má každé místo svoje: vrakoviště trosky, prstence kamení
 
-    if (round >= 1 && roll < 0.35) {
+    if (round >= 1 && roll < mix[0]) {
       _spawnPlanet(W, H, round);
-    } else if (round >= 3 && roll < 0.65) {
+    } else if (round >= 3 && roll < mix[1]) {
       _spawnPillarPair(W, H, round);
     } else if (round >= 2) {
       _spawnAsteroidCluster(W, H, round);

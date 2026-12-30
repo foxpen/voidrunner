@@ -383,6 +383,24 @@ const Models = (() => {
       b.body([{ y: -0.62, w: 0.5 }, { y: 0, w: 0.34 }, { y: 0.8, w: 0.12 }, { y: 1.3, w: 0.01 }], M.HULL, { n: 16 });
       b.both(s => b.surf((u, w) => [s * u * 1.15, 0.35 + u * u * 1.5 + w * (0.75 - 0.65 * u) + 0.04 * Math.cos(w * 20) * u, 0.02 * Math.cos(w * 20)], 9, 10, M.ACCENT));
     }),
+    // Loděnka: ulita je trubka stočená do rostoucí spirály, ústí se dívá na -y a kousek doprava.
+    // Stejná čísla (2.4× na závit, konec v úhlu 3.665) zná shader, který do ní kreslí komory.
+    nautShell: () => make(b => {
+      const B = Math.log(2.4) / (Math.PI * 2), at = u => { const q = (u - 1) * 2.75 * Math.PI * 2; return [3.665 + q, Math.exp(B * q), q]; };
+      b.surf((u, w) => {
+        const [th, ro, q] = at(u), a = w * Math.PI * 2, lip = Math.pow(Math.max(0, (u - 0.965) / 0.035), 2), rib = 1 + 0.028 * Math.sin(q * 15) * Math.max(0, Math.cos(a)), r = 0.37 * ro * (rib + lip * 0.16), R = 0.63 * ro + Math.cos(a) * r;
+        return [Math.cos(th) * R, Math.sin(th) * R, Math.sin(a) * r * 1.12];
+      }, 132, 20, M.HULL, u => { const [th, ro] = at(u); return [Math.cos(th) * 0.63 * ro, Math.sin(th) * 0.63 * ro, 0]; });
+    }),
+    // Hlava loděnky: počátek v ústí ulity, dopředu je -y; koženou kapucí ústí zavře
+    nautHead: () => make(b => {
+      b.body([{ y: 0.42, w: 0.14 }, { y: 0.22, w: 0.31, t: 0.33, b: 0.33 }, { y: 0, w: 0.34, t: 0.37, b: 0.36 }, { y: -0.2, w: 0.3, t: 0.33, b: 0.32 }, { y: -0.38, w: 0.2, t: 0.22, b: 0.22 }, { y: -0.47, w: 0.1 }], M.ACCENT,
+        { seg: 5, n: 28, shape: (u, a) => 1 + 0.05 * Math.sin(u * 34) * Math.max(0, Math.sin(a)) });
+      // Kapuce přes temeno a pancéřový lem kolem oka
+      b.surf((u, w) => { const a = -0.25 + w * 1.75, r = 0.36 + 0.05 * Math.sin(u * Math.PI) + 0.02 * Math.cos(w * 40) * u; return [Math.cos(a) * r, 0.3 - u * 0.74 + 0.1 * Math.cos(w * 3.1) * u, Math.sin(a) * r * 1.04]; }, 12, 22, M.ACCENT);
+      for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; b.spike([Math.cos(a) * 0.15 - 0.09, Math.sin(a) * 0.15 - 0.1, 0.33], [Math.cos(a), Math.sin(a), 0.5], 0.09, 0.036, M.DARK, 5); }
+      b.spike([0, -0.42, 0.04], [0.05, -1, 0.1], 0.24, 0.1, M.DARK, 7);
+    }),
     mine: () => make(b => {
       b.v.push(...blob(2, () => 0.62, M.HULL));
       [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, -0.7, 0], [-0.7, -0.7, 0]].forEach(d => b.spike(d.map(k => k * 0.5), d, 0.55, 0.13, M.HOT, 4));

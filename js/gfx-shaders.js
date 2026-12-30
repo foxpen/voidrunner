@@ -124,7 +124,7 @@ void main(){
 
   // Zvětšené pozadí + ostré hvězdy do hlavní scény
   const SKY_FS = HEAD + `
-in vec2 uv; out vec4 o; uniform sampler2D uBG; uniform vec2 uRes; uniform float uScroll,uTime,uWarp,uMute,uSph; uniform mat3 uO; uniform vec2 uOff;
+in vec2 uv; out vec4 o; uniform sampler2D uBG; uniform vec2 uRes; uniform float uScroll,uTime,uWarp,uMute,uSph,uGloom; uniform mat3 uO; uniform vec2 uOff; uniform vec4 uTone;
 // Beztíže: směr pohledu do hvězdné koule a jeho stěna krychle
 vec3 ray(vec2 px){ return uO*normalize(vec3((px-uRes*.5)/(uRes.y*.9),1.)); }
 float h1(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -139,7 +139,7 @@ void main(){
       vec2 d=(c-(vec2(h1(id+5.3),h1(id+8.9))-.5)*.7)*g; float sz=.6+r*r*1.3, i=smoothstep(sz+.8,sz-.4,length(d))*step(.5,r)*(.6+.4*sin(uTime*2.+r*90.)); z+=mix(vec3(.62,.82,1.),vec3(1.,.8,.58),h1(id+2.2))*i*(.3+r*.8); }
     s=mix(s,z,uSph); }
   // V boji pozadí ustoupí: tmavší, chladnější a méně sytá, ať vyniknou lodě a střely
-  float l=dot(b.rgb,vec3(.35,.5,.15)); vec3 bg=mix(b.rgb,l*vec3(.62,1.,1.12),uMute*.85)*(1.-uMute*.6);
+  float l=dot(b.rgb,vec3(.35,.5,.15)); vec3 bg=mix(b.rgb,l*uTone.rgb,uMute*uTone.a)*(1.-uMute*uGloom);
   o=vec4(bg+s*b.a*b.a*(1.-uMute*.3),0.);
 }`;
 
@@ -155,7 +155,7 @@ void main(){
   if(kd>6.5&&kd<7.5){ float ax=abs(P.x), w=uTime*2.3-ax*1.7+ph, a=.24*pow(ax,1.5), dz=a*cos(w); P.z+=a*sin(w); P.x*=1.-.07*ax*abs(cos(w)); Nn=normalize(vec3(Nn.x-sign(P.x)*(.36*sqrt(ax)*sin(w)-1.7*dz)*Nn.z,Nn.yz));
     P.x+=sin(P.y*3.2-uTime*3.)*.14*smoothstep(.8,2.2,P.y); }
   else if(kd>7.5&&kd<8.5){ float a=.2*P.y; P.x+=sin(P.y*6.-uTime*2.7+ph)*a; P.z+=cos(P.y*5.-uTime*2.1+ph)*a*.8; }
-  else if(kd>8.5){ float k=sin(uTime*2.4)*smoothstep(-1.,.2,P.y); P.xz*=1.-.09*k; P.y+=.07*k; }
+  else if(kd>8.5&&kd<9.5){ float k=sin(uTime*2.4)*smoothstep(-1.,.2,P.y); P.xz*=1.-.09*k; P.y+=.07*k; }
   vec3 l=iX*P.x+iY*P.y+iZ*P.z; vW=iT+l; vO=aP; vN=Nn; fX=normalize(iX); fY=normalize(iY); fZ=normalize(iZ);
   fA=iA; fB=iB; fC=iC; fM=aM;
   // Lehká perspektiva: vyšší části se od středu obrazovky vyklánějí ven
@@ -222,6 +222,16 @@ void main(){
     else if(m==1){ alb=vec3(.050,.062,.075)*(.5+hgt*.9); metal=.3; rough=.55+hgt*.25; }   // obsidián
     else if(m==2){ float rib=smoothstep(.55,1.,abs(sin((abs(vO.x)*1.3+vO.y)*13.))); alb=mix(fA.rgb*.10,fB.rgb*.8,rib*.75)*(.6+soft*.7); emi=pow(1.-rib,3.)*(.05+run*.22)*fC.w; rough=.6; cos1=.8; }
     else if(m==4){ emi=(.35+run*1.5)*fC.w; } }
+  float win=0.;
+  if(kind==10){ // loděnka: perleťová ulita s rezavými plameny, v komorách svítí spolykané hvězdy
+    float n1=texture(uT,vec3(vO.xy*.9+fB.w,2.)).r, n2=texture(uT,vec3(vO.yx*2.3+vO.z*.7,2.)).g; metal=.05; rough=mix(.45,.8,hgt);
+    if(m==0){ float r=max(length(vO.xy),.012), a=atan(vO.y,vO.x)-3.665, T=(log(r)/.13933-a)/6.28318, j=ceil(T-.012), f=clamp(j-T,0.,1.), q=a+6.28318*j;
+      float c=q*2.07+(f-.5)*(f-.5)*1.5, id=floor(c), cu=c-id-.5, wall=max(abs(cu)*1.02-.36,abs(f-.44)-.31); win=smoothstep(.055,-.02,wall)*smoothstep(-1.9,-2.3,q)*smoothstep(.12,.5,vN.z);
+      float fl=smoothstep(-.15,.55,sin(q*9.+(n1-.5)*7.+f*2.4)+.25*sin(q*4.+1.))*smoothstep(1.,.35,f); alb=mix(fB.rgb*(.75+n2*.5),vec3(.24,.085,.030)*(.7+n1),fl*.88);
+      alb*=(.80+.20*sin(q*64.+n1*4.))*(.42+.58*smoothstep(.0,.09,f))*(.35+.65*smoothstep(1.02,.86,f))*(.62+hgt*.6); alb*=mix(1.,.45,smoothstep(.10,.0,abs(wall))*step(q,-2.));
+      float h=hs(vec2(id,3.7)); vec2 e=vec2(cu*1.2,f-.44); float star=exp(-dot(e,e)*(34.+h*40.)), on=.30+.70*pow(.5+.5*sin(id*.85+uTime*2.1),3.);
+      ec=mix(fA.rgb,vec3(.62,.90,1.),step(.62,h)); alb=mix(alb,vec3(.006,.010,.016),win); emi=win*(star*2.1+.16*exp(-dot(e,e)*7.)+.22*smoothstep(-.10,.0,wall))*on*fC.w; cos1=win; rough=mix(rough,.95,win); }
+    else if(m==2){ float sp=smoothstep(.46,.62,n1*.6+n2*.4); alb=mix(vec3(.17,.078,.040),vec3(.50,.36,.24),sp)*(.6+hgt*.7); emi=0.; cos1=0.; rough=.7; } }
   if(kind==0){ // odřené hrany a zatekliny v drážkách
     alb*=mix(.3,1.,smoothstep(.2,.5,hgt)); alb*=.72+smoothstep(.42,.68,hgt)*.34; alb*=.8+soft*.4; }
 
@@ -251,7 +261,7 @@ void main(){
   // Prosvítání (SSS): krystal vede světlo skrz, tenké hrany žhnou
   if(kind==4){ float th=pow(clamp(1.-abs(N.z),0.,1.),1.5); float back=pow(clamp(dot(normalize(-L+N*.45),vec3(0.,0.,1.))*.5+.5,0.,1.),2.);
     if(m==4){ emi=.42*fC.w; col+=fA.rgb*(back*.9*(.4+att)+th*.75); } }
-  if(live&&(m==0||m==2)){ float th=pow(clamp(1.-abs(N.z),0.,1.),1.6); col+=fA.rgb*th*(m==2?.55:.5)*(.45+att*.5); }   // tenká kůže prosvítá
+  if(live&&(m==0||m==2)){ float th=pow(clamp(1.-abs(N.z),0.,1.),1.6); col+=fA.rgb*th*(kind==10?.16:m==2?.55:.5)*(.45+att*.5); }   // tenká kůže prosvítá
   if(cos1>0.) col=col*.75+cosmos(N.xy,fA.rgb)*cos1*(.25+.75*smoothstep(.1,.6,N.z));
   // Žár v prasklinách — poškozené kameny a boss
   if(fC.y>.01){ vec3 cq=vO*(kind==3?.55:.4)+fB.w*5.; float c1=texture(uT,vec3(cq.xy+cq.z*.37,2.)).r, c2=texture(uT,vec3(cq.yx*1.7+cq.z*.61+.3,2.)).g;

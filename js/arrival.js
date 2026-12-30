@@ -2,7 +2,8 @@
 // Filmový nástup před bojem: klid → předzvěst → pilotova helma, ve které se boss
 // odráží → prolnutí do jeho oka → plynulý odjezd na celé tělo a jméno.
 //   Nemesis přeletí nad lodí a zakryje hvězdy, Medusa se vyklube z nafouknutého
-//   vesmíru, Leviathan ho rozřízne a roztáhne chapadly. Celý je boss vidět až na konci.
+//   vesmíru, Leviathan ho rozřízne a roztáhne chapadly, loděnka vtáhne hvězdy do víru
+//   a pak se jí ve tmě rozsvítí komory. Celý je boss vidět až na konci.
 // Tady je jen scénář a kamera, obraz kreslí gfx.js (Arrival.view, sky, helm, mix).
 
 const Arrival = (() => {
@@ -11,6 +12,7 @@ const Arrival = (() => {
     cruiser:  { name: 'NEMESIS',   sub: 'The Living Ship', col: '#f0953c', R: 1.2,  eye: [0, -0.74, 0.17] },
     crystal:  { name: 'MEDUSA',    sub: 'Of the Void',     col: '#6fdccb', R: 1.15, eye: [0, -0.36, 1.0] },
     guardian: { name: 'LEVIATHAN', sub: 'Of the Horizon',  col: '#ff9a3c', R: 1.12, eye: [0, -0.7, 0.36] },
+    nautilus: { name: 'NAUTILUS',  sub: 'The Star Eater',  col: '#ffc873', R: 1.15, eye: [-0.57, -0.445, 0.42] },
   };
   const { min, max, sin, cos, PI, exp, log } = Math, clamp = Utils.clamp;
   const ease = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); }, out = k => 1 - (1 - clamp(k, 0, 1)) ** 3, ramp = (n, a, b) => clamp((n - a) / (b - a), 0, 1);
@@ -25,12 +27,12 @@ const Arrival = (() => {
   const blink = (a, c) => { flash = _calmCamera ? a * 0.4 : a; flashCol = c || '255,248,232'; };
 
   function script(k) {
-    const tall = W < H, w = WHO[k], C = [0.5, 0.5], hero = tall ? [0.5, 0.4] : [0.7, 0.44], big = (tall ? 0.36 : 0.4) * ({ crystal: 0.74, cruiser: 1, guardian: 1.2 }[k]);
-    const front = k === 'crystal' ? { ax: 0.12, ay: 0.3 } : k === 'cruiser' ? { ax: 1.1, ay: 0.36 } : { ax: 0.98, ay: 0.42 };
+    const tall = W < H, w = WHO[k], C = [0.5, 0.5], hero = tall ? [0.5, 0.4] : [0.7, 0.44], big = (tall ? 0.36 : 0.4) * ({ crystal: 0.74, cruiser: 1, guardian: 1.2, nautilus: 0.86 }[k]);
+    const front = k === 'crystal' ? { ax: 0.12, ay: 0.3 } : k === 'cruiser' ? { ax: 1.1, ay: 0.36 } : k === 'nautilus' ? { ax: 0.3, ay: 0.5 } : { ax: 0.98, ay: 0.42 };
     const calm = d => ({ d, ship: t => ({ k: 1.25 + 0.3 * ease(t), x: 0.5, y: 0.52 }), bh: [0.24, 0.26, 0.7], on: { 0: () => { Audio.duck(true); Audio.setIntensity(0); } } });
     const helm = { d: 100, helm: true, boss: true, from: P(big * 0.95, front.ax, front.ay * 0.4, 0, [0, 0, 0], C), to: P(big * 1.3, front.ax, -front.ay * 0.4, 0, [0, 0, 0], C), on: { 4: () => Audio.sfx('inBreath'), 58: () => shake(18, 5) } };
     // Oko → odjezd rovnou do představení, bez střihu; prvních 44 snímků se prolíná s helmou. Celý boss je vidět až tady
-    const whole = P(big * (k === 'guardian' ? 0.92 : 1.08), front.ax, front.ay, -0.06, [0, 0, 0], hero);
+    const whole = P(big * (k === 'guardian' ? 0.92 : k === 'nautilus' ? 0.98 : 1.08), front.ax, front.ay, -0.06, k === 'nautilus' ? [-0.2, -0.3, 0] : [0, 0, 0], hero);
     const eye = { d: 128, boss: true, mix: 44, bh: [0.12, 0.2, 0.9], hold: 50, from: P(k === 'cruiser' ? 2.4 : 1.15, front.ax, 0.05, 0, w.eye, C), to: whole, on: { 84: roar } };
     const card = { d: 130, boss: true, card: true, bh: [0.12, 0.2, 0.9], from: whole, to: whole, freeze: 15,
       on: { 0: () => { Audio.duck(false); Audio.setIntensity(1); Audio.sfx('dash'); }, 14: () => { Audio.sfx('inSlam'); shake(18, 11); blink(0.5); } } };
@@ -40,6 +42,13 @@ const Arrival = (() => {
       { d: 210, boss: true, bh: [0.5, 0.2, 0.7], ship: () => ({ k: 0.5, x: 0.5, y: 0.78 }), line: true, from: P(0.95, 0.5, PI, 0.07, [0.15, -2.1, 0], [0.5, 0.5]), to: P(0.95, 0.25, PI, -0.05, [-0.1, 1.3, 0], [0.5, 0.5]),
         on: { 0: () => Audio.sfx('inRumble') }, each: () => { if (n % 8 === 0) shake(12, 2 + 6 * ease(n / 150)); } },
       helm, eye, card];
+
+    if (k === 'nautilus') { const at = [0.5, 0.48], eat = t => [ease(t * 1.15), n * 0.045 * (0.35 + t), 0, 0]; return [calm(80),
+      // Hvězdy se roztočí a mizí v temném středu…
+      { d: 135, bh: [0.3, 0.34, 0.7], sky: t => ({ mode: 5, L: at, E: eat(t) }), on: { 0: () => { Audio.sfx('inSwallow'); Audio.sfx('inRumble'); } }, each: () => { if (n > 60 && n % 8 === 0) shake(9, 2 + 4 * n / 135); } },
+      // …zhasne všechno a ve tmě se od středu ven rozsvěcuje jedna komora za druhou
+      { d: 130, bh: [0.3, 0.34, 0.7], sky: t => ({ mode: 5, L: at, E: [1, 135 * 0.045 * 1.35 + n * 0.02, ease(ramp(n, 22, 118)) * 1.02, ease(ramp(n, 0, 20))] }), on: { 0: () => Audio.hush && Audio.hush(), 20: () => Audio.sfx('inChime'), 118: () => shake(12, 6) } },
+      helm, eye, card]; }
 
     // Medusa: kamera je nejdřív těsně za lodí a couvá, až se vejde celá obryně a z lodi je jen tečka
     const giant = P(tall ? 0.42 : 0.272, -0.34, 0.02, -0.02, [0, 0.36, 0], [tall ? 0.5 : 0.64, tall ? 0.42 : 0.49]), sx = tall ? 0.5 : 0.64, sy = tall ? 0.8 : 0.86;
