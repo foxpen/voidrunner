@@ -164,12 +164,23 @@ void main(){
   gl_Position=vec4(s.x/uV.x*2.-1.,1.-s.y/uV.y*2.,-vW.z/(1400.*uDeep),1.);
 }`;
 
+  // Stíny od bosse: stejná (i vlnící se) těla viděná od světla, ukládá se jen hloubka
+  const SHADOW_VS = MESH_VS.replace('uniform float uTime;', 'uniform float uTime; uniform mat4 uSM;').replace(/gl_Position=.*\n/, 'gl_Position=uSM*vec4(vW,1.);\n');
+  const SHADOW_FS = HEAD + `void main(){}`;
+
   const mesh = LN => HEAD + `
+uniform highp sampler2DShadow uSh; uniform mat4 uSM; uniform float uSun;
 #define LN ${LN}
 in vec3 vW,vO,vN; flat in vec3 fX,fY,fZ; flat in vec4 fA,fB,fC; flat in float fM; out vec4 o;
 uniform sampler2DArray uT; uniform vec4 uKey; uniform vec3 uKeyC,uShC,uRimC,uFogC; uniform float uTime; uniform vec2 uRes;
 uniform vec4 uLP[LN]; uniform vec3 uLC[LN]; uniform int uLN; uniform float uPix;
 float hs(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+// 1 = na světle, 0 = ve stínu. drop: boss se vznáší nad ostatními, jeho stín na ně padá z výšky
+float shade(vec3 p,float drop,float wide){
+  vec3 c=(uSM*vec4(p-vec3(0.,0.,drop),1.)).xyz*.5+.5; if(any(greaterThan(abs(c-.5),vec3(.495)))) return 1.;
+  float a=6.283*fract(sin(dot(gl_FragCoord.xy,vec2(12.98,78.23)))*43758.5), s=0.; vec2 r=vec2(cos(a),sin(a));
+  for(int i=0;i<8;i++){ s+=texture(uSh,vec3(c.xy+r*sqrt((float(i)+.5)/8.)*wide,c.z)); r=mat2(-.7374,.6755,-.6755,-.7374)*r; }
+  return s*.125; }
 // Tělo bosse je okno do vesmíru: mlhovina, drobné hvězdy a sem tam planetka. Obraz uvnitř stojí, i když se tělo hýbe
 vec3 cosmos(vec2 n,vec3 tint){
   vec2 q=gl_FragCoord.xy/uPix+n*.10; float a=textureLod(uT,vec3(q*.55+uTime*.003,2.),1.).r,b=textureLod(uT,vec3(q*1.3-a*.3,2.),1.).g,u=textureLod(uT,vec3(q*.37+.4,2.),2.).b;
@@ -217,8 +228,9 @@ void main(){
   // Hlavní světlo = disk černé díry; tři malované tóny s okrajem tahaným štětcem
   vec3 Ld=uKey.xyz-vW; float dist=length(Ld); vec3 L=Ld/dist; float att=1./(1.+dist*dist/(uKey.w*uKey.w));
   float nl=dot(N,L), d=nl*.5+.5+br*.2;
+  float sh=1.; if(uSun>.01&&kind!=2&&kind!=4&&kind!=5&&kind!=6&&fC.z<.5) sh=1.-(1.-(live?shade(vW+normalize(fX*vN.x+fY*vN.y+fZ*vN.z)*4.,0.,.0022):shade(vW,120.,.005)))*uSun*(live?.9:.8);
   float t1=smoothstep(.4,.56,d), t2=smoothstep(.7,.84,d);
-  vec3 lit=mix(uShC,uKeyC*.5*(.4+att),t1); lit=mix(lit,uKeyC*1.15*(.35+att),t2);
+  vec3 lit=mix(uShC,uKeyC*.5*(.4+att),t1); lit=mix(lit,uKeyC*1.15*(.35+att),t2); lit=mix(uShC*.8,lit,sh);
   vec3 col=alb*lit;
   // Lesk podle mapy drsnosti + odraz disku (vodorovný žhavý pruh v odraženém směru)
   vec3 H=normalize(L+vec3(0.,0.,1.)); float gl=1.-rough;
@@ -226,7 +238,7 @@ void main(){
   vec3 R=reflect(vec3(0.,0.,-1.),N); vec2 toB=normalize(Ld.xy+.001);
   float al=dot(R.xy,toB), side=dot(R.xy,vec2(-toB.y,toB.x));
   float refl=smoothstep(.25,.75,al)*exp(-pow((R.z-.25)*3.2,2.))*exp(-side*side*1.6)*metal*gl;
-  col+=uKeyC*(sp+refl*1.5*(.3+att))*mix(vec3(1.),alb*2.,.35);
+  col+=sh*uKeyC*(sp+refl*1.5*(.3+att))*mix(vec3(1.),alb*2.,.35);
   // Studená obrysová záře z odvrácené strany
   float fr=pow(1.-clamp(N.z,0.,1.),2.6);
   col+=uRimC*fr*(.35+.65*clamp(-dot(N.xy,toB),0.,1.))*(kind==2?1.6:.85);
@@ -235,6 +247,7 @@ void main(){
     k*=inversesqrt(r2); float nd=dot(N,k); vec3 h=normalize(k+vec3(0.,0.,1.));
     col+=uLC[i]*a*(alb*smoothstep(-.15,.75,nd+br*.2)*1.6+pow(max(dot(N,h),0.),mix(8.,60.,gl))*gl*.8);
     if(kind==4) col+=uLC[i]*a*fA.rgb*.5; }
+  if(!live) col*=mix(.32,1.,sh);
   // Prosvítání (SSS): krystal vede světlo skrz, tenké hrany žhnou
   if(kind==4){ float th=pow(clamp(1.-abs(N.z),0.,1.),1.5); float back=pow(clamp(dot(normalize(-L+N*.45),vec3(0.,0.,1.))*.5+.5,0.,1.),2.);
     if(m==4){ emi=.42*fC.w; col+=fA.rgb*(back*.9*(.4+att)+th*.75); } }
@@ -287,6 +300,8 @@ void main(){
   // ── Volumetrická mlha a paprsky (čtvrtinové rozlišení) ────────────────────
   const FOG_FS = LN => HEAD + `
 #define LN ${LN}
+uniform highp sampler2DShadow uSh; uniform mat4 uSM; uniform float uSun;
+uniform vec3 uCam,uFoc;
 in vec2 uv; out vec4 o; uniform sampler2D uS; uniform sampler2DArray uT; uniform vec2 uRes; uniform vec4 uBH; uniform vec3 uKeyC,uFogC;
 uniform float uTime,uScroll,uRays,uDens,uBoss; uniform vec2 uOff; uniform vec4 uLP[LN]; uniform vec3 uLC[LN]; uniform int uLN;
 float h1(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -303,7 +318,12 @@ void main(){
   vec3 L=uKeyC*vec3(1.,.72,.5)*(fall*.13*open*open)+ray*.42*uKeyC;
   vec3 s=L*(.12+D*1.2)*uBH.w+uFogC*D*.24;
   for(int i=0;i<LN;i++){ if(i>=uLN) break; float r=length(uLP[i].xy-px)/(uLP[i].w*.8); s+=uLC[i]*exp(-r*r*5.)*(.01+D*.1); }
-  o=vec4(s*uDens,D*.2*uDens);
+  // Stín bosse v mlze: pruh, který se od něj táhne pryč od světla
+  float dark=0.; if(uSun>.01){ float lit=0.; for(int i=0;i<20;i++){ float z=-40.-560.*(float(i)+j)/20.; vec3 c=(uSM*vec4((px-uCam.xy)/uCam.z,z,1.)).xyz*.5+.5;
+      lit+=any(greaterThan(abs(c-.5),vec3(.495)))?1.:texture(uSh,c); } lit/=20.; dark=(1.-lit)*uSun;
+    s*=1.-dark*.85; float q=length(px-uFoc.xy)/uFoc.z; s+=uKeyC*vec3(1.,.74,.5)*uSun*(.034+D*.30)*exp(-q*q*.055)*lit*lit;
+    dark*=1.-smoothstep(.05,.2,texture(uS,uv).a); }
+  o=vec4(s*uDens,D*.2*uDens+dark*.7);
 }`;
 
   const DOWN_FS = HEAD + `
@@ -343,5 +363,5 @@ void main(){
   o=vec4(col*uDim,1.);
 }`;
 
-  return { QUAD_VS, TEX_FS, BG_FS, SKY_FS, MESH_VS, mesh, FX_VS, FX_FS, FOG_FS, DOWN_FS, UP_FS, OUT_FS };
+  return { SHADOW_VS, SHADOW_FS, QUAD_VS, TEX_FS, BG_FS, SKY_FS, MESH_VS, mesh, FX_VS, FX_FS, FOG_FS, DOWN_FS, UP_FS, OUT_FS };
 })();

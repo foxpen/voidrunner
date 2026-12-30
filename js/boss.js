@@ -41,12 +41,15 @@ const Boss = (() => {
   let beams = [];        // { x, w, warn, warnMax, live, vx } svislé paprsky křižníku přes celou výšku
   let blink = null;      // { t } medúza se po skoku zhmotňuje
   let clock = 0;
+  let blasts = [];       // { x, y, r, t } tlaková vlna: zraní každého, kdo stojí ve vyznačeném kruhu
+  let hitBy = '';        // čím boss naposled zasáhl (pro ladění obtížnosti)
+  const BLAST_T = 16, mineR = () => b.size * 1.2;
   // Kam hráč poslední chvíli letí. Úkrok to skoro nezmění, dlouhý útěk ano: podle toho
   // boss předsazuje útoky, jinak by loď rychlejší než střely všemu prostě ulétla
   let run = { x: 0, y: 0 };
 
   // Zruší rozdělané útoky
-  function _calm() { wind = breath = echo = dash = blink = null; recoil = 0; }
+  function _calm() { blasts = []; wind = breath = echo = dash = blink = null; recoil = 0; }
 
   function spawn(W, H, k) {
     kind      = KINDS[k] ? k : 'guardian';
@@ -175,6 +178,7 @@ const Boss = (() => {
       else { l.live -= slowMult; l.x += (l.vx || 0) * slowMult; }
     });
     beams = beams.filter(l => l.warn > 0 || l.live > 0);
+    blasts.forEach(q => { q.t -= slowMult; }); blasts = blasts.filter(q => q.t > 0);
 
     b.rot        += b.rotSpeed * slowMult;
     b.orbitAngle += 0.028 * (p2 ? 1.8 : 1) * slowMult;
@@ -204,7 +208,7 @@ const Boss = (() => {
       wind.t -= slowMult;
       _follow(slowMult);
       // první půlku nápřahu ještě míří za hráčem, pak směr zamkne
-      if (wind.track && wind.t > wind.max * 0.5) wind.a = Utils.angleTo(b.x, b.y, Player.x, Player.y);
+      if (wind.track && wind.t > wind.max * 0.5) wind.a = wind.kind === 'dash' ? _aimDash() : Utils.angleTo(b.x, b.y, Player.x, Player.y);
       if (wind.kind === 'blink') b.fade = Utils.clamp(wind.t / 26, 0.02, 1);
       if (wind.t <= 0) {
         const w = wind; wind = null; recoil = 1;
@@ -239,7 +243,7 @@ const Boss = (() => {
             const a = bul.seed + i / 6 * Math.PI * 2;
             born.push({ x: bul.x, y: bul.y, vx: Math.cos(a) * 3.4, vy: Math.sin(a) * 3.4, size: 5, halo: HALO, style: 'bolt', speed: 3.4 });
           }
-          Particles.spawnExplosion(bul.x, bul.y, 16);
+          _blast(bul.x, bul.y, mineR());
           if (typeof Audio !== 'undefined') Audio.sfx('explode', { x: bul.x, size: 16 });
           bul.x = -999;
         }
@@ -343,6 +347,10 @@ const Boss = (() => {
   }
   function _dashLen() { return Utils.clamp(Utils.dist(b.x, b.y, Player.x, Player.y) + 240 + Math.hypot(run.x, run.y) * 30, 380, 860); }
   function _ring(x, y, n, off, spd) { for (let i = 0; i < n; i++) _shot(x, y, off + i / n * TAU, spd, 6, 'orb'); }
+  function _blast(x, y, r) { blasts.push({ x, y, r, t: BLAST_T }); Particles.spawnExplosion(x, y, r * 0.45); }
+  const roarR = () => b.size * 2.7, blinkR = () => b.size * 2.4;
+  // Výpad míří tam, kam hráč letí
+  function _aimDash() { const t = Utils.dist(b.x, b.y, Player.x, Player.y) / 15 + wind.t * 0.6; return Utils.angleTo(b.x, b.y, Player.x + run.x * t, Player.y + run.y * t); }
   function _breathAngle() { return breath.a + breath.dir * breath.half * (1 - 2 * breath.t / breath.max); }
   // Ústí boční salvy: po stranách trupu, natočené s lodí
   function _muzzle(side, a) {
@@ -366,18 +374,19 @@ const Boss = (() => {
         _windUp('salvo', 'SALVO', T, { a, track: true, shots, half: (n - 1) * 0.12 + 0.08 });
       } else if (pat === 1) {        // paprsky přes celou výšku
         const t = p2 ? 56 : 66, w = Math.min(46, W * 0.09), n = Math.max(2, Math.round(W / (p2 ? 300 : 420)));
-        beams.push({ x: Player.x, w, warn: t, warnMax: t, live: 22 });
+        beams.push({ x: Player.x, w, warn: t, warnMax: t, live: 30 });
         // utíkáš do strany? jeden paprsek čeká tam, kam doletíš
-        const to = Player.x + run.x * t; if (Math.abs(to - Player.x) > w * 2.2) beams.push({ x: to, w, warn: t, warnMax: t, live: 22 });
+        const to = Player.x + run.x * t; if (Math.abs(to - Player.x) > w * 2.2) beams.push({ x: to, w, warn: t, warnMax: t, live: 30 });
         for (let i = 0; i < n; i++) {
           const x = (i + 0.2 + Math.random() * 0.6) / n * W;
-          if (beams.every(l => Math.abs(l.x - x) > w * 2.2)) beams.push({ x, w, warn: t + i * 6, warnMax: t + i * 6, live: 22 });
+          if (beams.every(l => Math.abs(l.x - x) > w * 2.2)) beams.push({ x, w, warn: t + i * 6, warnMax: t + i * 6, live: 30 });
         }
         _windUp('beams', 'BEAMS', t);
       } else if (pat === 2) {        // miny: místa dopadu jsou vidět předem
         const spots = [], n = p2 ? 6 : 4, r0 = Math.random() * TAU;
         for (let i = 0; i < n; i++) {
           const q = r0 + i / n * TAU + (Math.random() - 0.5) * 0.5, d = Math.min(W, H) * (0.2 + Math.random() * 0.2);
+          if (!i) spots.push({ x: Player.x, y: Player.y, fuse: 80, seed: r0 });   // jedna vždy tam, kde zrovna jsi
           spots.push({ x: Player.x + Math.cos(q) * d, y: Player.y + Math.sin(q) * d, fuse: 92 + i * 12, seed: Math.random() * TAU });
         }
         _windUp('mines', 'MINES', T, { spots });
@@ -402,10 +411,12 @@ const Boss = (() => {
         _windUp('spiral', 'SPIRAL', T, { base: Math.random() * TAU, arms: p2 ? 5 : 3 });
       } else {                       // skok: cíl i směry výbuchu jsou vidět, nikdy ne na hráči
         let x, y, tries = 0;
-        do { x = Utils.rand(b.size + 30, W - b.size - 30); y = Utils.rand(H * 0.25, H * 0.68); }
-        while (Utils.dist(x, y, Player.x, Player.y) < Math.min(270, H * 0.33) && ++tries < 20);
+        do {                         // vedle hráče: výbuch příchodu ho zastihne, když neuhne
+          const q = Math.random() * TAU, d = b.size * (1.7 + Math.random() * 0.9);
+          x = Utils.clamp(Player.x + run.x * 30 + Math.cos(q) * d, b.size + 30, W - b.size - 30); y = Utils.clamp(Player.y + run.y * 30 + Math.sin(q) * d, H * 0.22, H * 0.68);
+        } while (Utils.dist(x, y, Player.x, Player.y) < b.size * 1.5 && ++tries < 20);
         const n = p2 ? 14 : 10;
-        _windUp('blink', 'BLINK', 40, { x, y, n, off: Math.random() * TAU });
+        _windUp('blink', 'BLINK', 48, { x, y, n, off: Math.random() * TAU });
       }
 
     } else {
@@ -438,10 +449,10 @@ const Boss = (() => {
       case 'blink':
         b.x = w.x; b.y = w.y; blink = { t: 22 };
         Particles.spawn(b.x, b.y, '#6fdccb', 24);
-        _ring(b.x, b.y, w.n, w.off, p2 ? 3.8 : 3);
+        _blast(b.x, b.y, blinkR()); _ring(b.x, b.y, w.n, w.off, p2 ? 3.8 : 3);
         break;
       case 'roar':
-        _ring(b.x, b.y, w.n, w.off, p2 ? 4.4 : 3.4);
+        _blast(b.x, b.y, roarR()); _ring(b.x, b.y, w.n, w.off, p2 ? 4.4 : 3.4);
         echo = { t: 24, off: w.off + Math.PI / w.n, n: w.n, spd: p2 ? 4.4 : 3.4 };
         break;
       case 'breath':
@@ -456,7 +467,7 @@ const Boss = (() => {
         for (let i = 0; i < w.n; i++) { const q = _swarmSpot(w, i); _shot(q.x, q.y, q.a, Player.topSpeed * (0.85 + Math.random() * 0.2), 7, 'orb', { homing: true, homingDelay: 24, life: 240 }); }
         break;
       case 'curtain':
-        for (let row = 0; row < 3; row++) w.lanes.forEach(x => _shot(x, -16 - row * 44, Math.PI / 2, 3.6 * H / 800, 6, 'fire'));
+        for (let row = 0; row < 5; row++) w.lanes.forEach(x => _shot(x, -16 - row * 32, Math.PI / 2, 3.6 * H / 800, 6, 'fire'));
         break;
     }
     if (kind === 'guardian' && w.kind !== 'dash' && w.kind !== 'breath' && moveState === 'DRIFT') _dodge(70);
@@ -472,7 +483,7 @@ const Boss = (() => {
     const mv = o => { o.x -= dx; o.y -= dy; };
     mv(b);
     bullets.forEach(q => { mv(q); if (q.tx !== undefined) { q.tx -= dx; q.ty -= dy; } });
-    beams.forEach(l => { l.x -= dx; });
+    beams.forEach(l => { l.x -= dx; }); blasts.forEach(mv);
     if (wind) {
       if (wind.x !== undefined) mv(wind);
       if (wind.spots) wind.spots.forEach(mv);
@@ -504,15 +515,25 @@ const Boss = (() => {
     }
   }
 
+  // Tělo: tvar odpovídá tomu, co je vidět
+  function _touchesBody(pad) {
+    if (b.fade < 0.6) return false;
+    const R = b.size * 1.15, a = kind === 'crystal' ? 0 : b.face + Math.PI / 2, dx = Player.x - b.x, dy = Player.y - b.y, p = pad / R;
+    const px = Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) / R, py = (dy * Math.cos(a) - dx * Math.sin(a)) / R;
+    if (kind === 'cruiser') return Math.hypot(px / (0.34 + p), py / (0.9 + p)) < 1 || (px < 1.2 && Math.abs(py) < 0.4 * (1 - px / 1.3) + p);   // trup, křídla
+    if (kind === 'crystal') return Math.hypot(px, py + 0.3) < 0.8 + p || (px < 0.6 + p && py > 0 && py < 1.05 + p);   // zvon, žahavá chapadla
+    return Math.hypot(px, py) < (dash ? 0.9 : 0.72) + p || (GFX.leviathan || []).some((q, i) => i && i < 7 && Utils.dist(Player.x, Player.y, q.x, q.y) < R * 0.5 + pad);
+  }
+
   function checkPlayerBulletHit() {
     if (!active || !entryDone || Player.invincible > 0 || b.dying) return false;
-    for (const l of beams) {
-      if (l.warn <= 0 && Math.abs(Player.x - l.x) < l.w * 0.5 + Player.w * 0.35) return true;
-    }
-    if (dash && Utils.dist(Player.x, Player.y, b.x, b.y) < b.size * 0.8 + Player.w * 0.4) return true;   // tělo zraňuje jen při výpadu
+    const pad = Player.w * 0.35, hit = s => { hitBy = s; return true; };
+    for (const l of beams) if (l.warn <= 0 && l.live > 5 && Math.abs(Player.x - l.x) < l.w * 0.68 + pad) return hit(l.sweep ? 'sweep' : 'beams');
+    for (const q of blasts) if (q.t > BLAST_T - 9 && Utils.dist(Player.x, Player.y, q.x, q.y) < q.r + pad) return hit('blast');
+    if (_touchesBody(pad)) return hit(dash ? 'dash' : 'body');
     for (const bul of bullets) {
       if (bul.hold > 0 || bul.safe > 0) continue;   // visící střep a letící mina ještě nezraňují
-      if (Utils.dist(Player.x, Player.y, bul.x, bul.y) < bul.size + Player.w * 0.5) return true;
+      if (Utils.dist(Player.x, Player.y, bul.x, bul.y) < bul.size + Player.w * 0.5) return hit('bullet');
     }
     return false;
   }
@@ -572,6 +593,20 @@ const Boss = (() => {
     ctx.beginPath(); ctx.arc(x, y, r * (1.15 + (1 - k) * 2), 0, TAU); ctx.stroke();
   }
 
+  // Kruh, ve kterém výbuch zraní: vyplňuje se od středu, plný = teď
+  function _zone(ctx, x, y, r, k) {
+    ctx.save(); ctx.setLineDash([]); ctx.fillStyle = WARN(0.10); ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = WARN(0.10 + k * 0.12); ctx.beginPath(); ctx.arc(x, y, r * k, 0, TAU); ctx.fill();
+    ctx.strokeStyle = EDGE(0.4 + k * 0.45); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); ctx.restore();
+  }
+  function _drawBlasts(ctx) {
+    blasts.forEach(q => {
+      const k = 1 - q.t / BLAST_T, a = 1 - k, r = q.r * Math.min(1, 0.45 + k * 1.4), g = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, r);
+      g.addColorStop(0, `rgba(255,236,200,${0.55 * a})`); g.addColorStop(0.7, `rgba(233,116,84,${0.4 * a})`); g.addColorStop(1, `rgba(255,214,178,${0.75 * a})`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU); ctx.fill();
+    });
+  }
+
   function _drawWind(ctx) {
     const w = wind, k = _charge(), r = b.size, lock = !w.track || w.t <= w.max * 0.5, reach = Math.max(window.innerWidth, window.innerHeight) * 0.75;
     ctx.save(); ctx.lineCap = 'round';
@@ -589,8 +624,8 @@ const Boss = (() => {
         w.spots.forEach(q => {
           ctx.setLineDash([7, 8]); ctx.strokeStyle = WARN(0.25 + k * 0.35); ctx.lineWidth = 1.5;
           ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + (q.x - b.x) * k, b.y + (q.y - b.y) * k); ctx.stroke();
-          ctx.setLineDash([]); ctx.fillStyle = WARN(0.12 + k * 0.12); ctx.beginPath(); ctx.arc(q.x, q.y, 26, 0, TAU); ctx.fill();
-          ctx.strokeStyle = EDGE(0.4 + k * 0.4); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q.x, q.y, 26, 0, TAU); ctx.stroke();
+          ctx.setLineDash([]); ctx.fillStyle = WARN(0.12 + k * 0.12); ctx.beginPath(); ctx.arc(q.x, q.y, mineR() * 0.4, 0, TAU); ctx.fill();
+          ctx.strokeStyle = EDGE(0.4 + k * 0.4); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q.x, q.y, mineR() * 0.4, 0, TAU); ctx.stroke();
         });
         break;
       case 'ring':                   // střepy už visí; vyznač volný průlet
@@ -608,12 +643,13 @@ const Boss = (() => {
         }
         break;
       case 'blink':
-        ctx.fillStyle = WARN(0.08 + k * 0.14); ctx.beginPath(); ctx.arc(w.x, w.y, r * 1.15, 0, TAU); ctx.fill();
+        _zone(ctx, w.x, w.y, blinkR(), k);
         _rays(ctx, w.x, w.y, w.n, w.off, k, r);
         ctx.setLineDash([3, 12]); ctx.lineWidth = 3; ctx.strokeStyle = EDGE(0.35 * (1 - k) + 0.1);
         ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(w.x, w.y); ctx.stroke();
         break;
       case 'roar':
+        _zone(ctx, b.x, b.y, roarR(), k);
         _rays(ctx, b.x, b.y, w.n, w.off, k, r);
         ctx.setLineDash([5, 10]); ctx.lineWidth = 1.5; ctx.strokeStyle = WARN(0.15 + k * 0.3);   // druhý kruh jde mezerami prvního
         for (let i = 0; i < w.n; i++) _line(ctx, b.x, b.y, w.off + (i + 0.5) / w.n * TAU, r * 1.4, r * (1.4 + k * 2));
@@ -702,6 +738,7 @@ const Boss = (() => {
     ctx.save(); ctx.lineCap = 'round';
     ctx.strokeStyle = EDGE(0.3 + k * 0.6); ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(m.x, m.y, 15 + (1 - k) * 30, 0, TAU); ctx.stroke();
+    if (!(m.safe > 0)) _zone(ctx, m.x, m.y, mineR(), k);
     if (k > 0.5) {
       ctx.strokeStyle = WARN((k - 0.5) * 1.6); ctx.lineWidth = 3;
       for (let i = 0; i < 6; i++) _line(ctx, m.x, m.y, m.seed + i / 6 * TAU, 18, 18 + (k - 0.5) * 110);
@@ -722,7 +759,7 @@ const Boss = (() => {
   function draw(ctx, frameCount) {
     if (!active) return;
 
-    _drawBeams(ctx);
+    _drawBeams(ctx); _drawBlasts(ctx);
     if (wind) _drawWind(ctx);
 
     bullets.forEach(bul => {
@@ -763,6 +800,7 @@ const Boss = (() => {
     get phase()    { return phase; },
     get view()     { return active ? { b, bullets, phase, kind, beams, color: KINDS[kind].cream, wind, charge: _charge(), recoil, face: b.face, breath, dash } : null; },
     get name()     { return KINDS[kind].name; },
+    get hitBy()    { return hitBy; },
     get entering() { return active && !entryDone; },
   };
 })();

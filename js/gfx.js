@@ -65,6 +65,26 @@ const GFX = (() => {
     if (depth) { t.rb = [gl.createRenderbuffer()]; gl.bindRenderbuffer(gl.RENDERBUFFER, t.rb[0]); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, t.w, t.h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, t.rb[0]); }
     return t;
   }
+  // ── Stíny od bosse ────────────────────────────────────────────────────────
+  // Stálé světlo zleva shora (stejné jako u hráčovy lodi); mapa pokrývá celou obrazovku
+  const SUN = [-0.58, -0.56, 0.592], CAST = /^(boss|lev|tentacle|frill)/, SM = new Float32Array(16);
+  let shade = null, sun = 0, focus = [0, 0, 60];
+  function shadowMap() {
+    const n = [4, 4, 1024, 2048][tier]; if (shade && shade.n === n) return;
+    if (shade) { gl.deleteTexture(shade.tex); gl.deleteFramebuffer(shade.fbo); }
+    shade = { n, tex: gl.createTexture(), fbo: gl.createFramebuffer() };
+    gl.activeTexture(gl.TEXTURE0 + 4); gl.bindTexture(gl.TEXTURE_2D, shade.tex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, n, n);
+    [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shade.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shade.tex, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+  }
+  function shadowMatrix(w, h) {   // kolmý pohled od světla na střed obrazovky
+    const c = [(w / 2 - cam.x) / cam.k, (h / 2 - cam.y) / cam.k, 0], R = Math.hypot(w, h) * 0.54 / cam.k, Z = 3000, l = Math.hypot(SUN[0], SUN[1]);
+    const U = [SUN[1] / l, -SUN[0] / l, 0], V = [-SUN[2] * U[1], SUN[2] * U[0], SUN[0] * U[1] - SUN[1] * U[0]];
+    [[U, 1 / R], [V, 1 / R], [SUN, -1 / Z]].forEach(([a, k], r) => { for (let i = 0; i < 3; i++) SM[i * 4 + r] = a[i] * k; SM[12 + r] = -(a[0] * c[0] + a[1] * c[1] + a[2] * c[2]) * k; });
+    SM[3] = SM[7] = SM[11] = 0; SM[15] = 1;
+  }
+  function shadowed(u, k) { sampler(u.uSh, 4, shade.tex); gl.uniformMatrix4fv(u.uSM, false, SM); gl.uniform1f(u.uSun, k); }
+
   function multisampled(w, h, samples) {
     const fmt = hdr ? gl.RGBA16F : gl.RGBA8;
     const max = (gl.getInternalformatParameter(gl.RENDERBUFFER, fmt, gl.SAMPLES) || [0])[0] || 0;
@@ -98,10 +118,10 @@ const GFX = (() => {
       gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' });
       if (!gl) throw new Error('WebGL2 is not available');
       hdr = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-      T = {}; meshes = {}; batches = {};
+      T = {}; meshes = {}; batches = {}; shade = null;
       P = {
         tex: program(Shaders.QUAD_VS, Shaders.TEX_FS), bg: program(Shaders.QUAD_VS, Shaders.BG_FS), sky: program(Shaders.QUAD_VS, Shaders.SKY_FS), hyper: program(Shaders.QUAD_VS, Shaders.HYPER_FS), rift: program(Shaders.QUAD_VS, Shaders.RIFT_FS),
-        mesh: program(Shaders.MESH_VS, Shaders.mesh(LN)), fx: program(Shaders.FX_VS, Shaders.FX_FS), fog: program(Shaders.QUAD_VS, Shaders.FOG_FS(LN)),
+        shadow: program(Shaders.SHADOW_VS, Shaders.SHADOW_FS), mesh: program(Shaders.MESH_VS, Shaders.mesh(LN)), fx: program(Shaders.FX_VS, Shaders.FX_FS), fog: program(Shaders.QUAD_VS, Shaders.FOG_FS(LN)),
         down: program(Shaders.QUAD_VS, Shaders.DOWN_FS), up: program(Shaders.QUAD_VS, Shaders.UP_FS), out: program(Shaders.QUAD_VS, Shaders.OUT_FS),
       };
       P.empty = gl.createVertexArray();
@@ -155,6 +175,7 @@ const GFX = (() => {
     W = w; H = h; bw = Math.max(2, Math.round(w * d)); bh = Math.max(2, Math.round(h * d));
     cv.width = bw; cv.height = bh; cv.style.width = w + 'px'; cv.style.height = h + 'px';
     Object.values(T).flat().forEach(free); T = {};
+    shadowMap();
     T.scene = target(bw, bh, true, true); T.ms = q.msaa ? multisampled(bw, bh, q.msaa) : null;
     T.bg = target(bw * q.bg, bh * q.bg, true); T.fog = target(bw * q.fog, bh * q.fog, true);
     T.bloom = []; let x = bw / 2, y = bh / 2;
@@ -636,15 +657,6 @@ const GFX = (() => {
     gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uScroll, scroll); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uWarp, warp); gl.uniform1f(u.uMute, mute * (1 - 0.65 * sph)); sphere(); gl.uniform2f(u.uOff, ox, oy); quad();
     }
 
-    const into = helm ? T.refl : main;   // při záběru na helmu se boss kreslí jen do odrazu
-    if (helm) { gl.bindFramebuffer(gl.FRAMEBUFFER, into.fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
-    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clearDepth(1); u = bind(P.mesh, into); gl.clear(gl.DEPTH_BUFFER_BIT); sampler(u.uT, 0, tex, true);
-    gl.uniform4f(u.uV, w, h, cam.x, cam.y); gl.uniform1f(u.uK, cam.k); gl.uniform1f(u.uDeep, deep); gl.uniform1f(u.uLens, film && Arrival.boss ? 1 / Arrival.view.D : 0); gl.uniform1f(u.uPix, into.h); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uTime, now);
-    gl.uniform4f(u.uKey, bhx, bhy, 210, keyR); gl.uniform3fv(u.uKeyC, keyC); gl.uniform3f(u.uShC, 0.10, 0.20, 0.25); gl.uniform3f(u.uRimC, 0.16, 0.44, 0.52);
-    gl.uniform3f(u.uFogC, pal[3][0] * 0.55 + 0.01, pal[3][1] * 0.55 + 0.01, pal[3][2] * 0.55 + 0.012);
-    if (film && Arrival.boss) { const S = Math.min(w, h) / cam.k; gl.uniform4f(u.uKey, w * 0.5 - S * 0.75, h * 0.5 - S * 0.7, S * 0.8, S * 1.6); gl.uniform3f(u.uKeyC, 1.05, 0.8, 0.58); gl.uniform3f(u.uFogC, 0.010, 0.006, 0.004); }
-    if (hy) { gl.uniform3f(u.uFogC, 0.5, 0.46, 0.36); gl.uniform4f(u.uKey, w * 0.5, h * 0.35, 400, h); gl.uniform3f(u.uKeyC, 1.5, 1.3, 1); }
-    gl.uniform4fv(u.uLP, lp); gl.uniform3fv(u.uLC, lc); gl.uniform1i(u.uLN, n);
     const drawBatch = (k, b) => {
       if (!b.n) return;
       const m = meshes[k]; gl.bindVertexArray(m.vao); gl.bindBuffer(gl.ARRAY_BUFFER, m.ib);
@@ -652,6 +664,24 @@ const GFX = (() => {
       if (view.byteLength > m.cap) { gl.bufferData(gl.ARRAY_BUFFER, b.d.byteLength, gl.DYNAMIC_DRAW); m.cap = b.d.byteLength; }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, view); gl.drawArraysInstanced(gl.TRIANGLES, 0, m.n, b.n);
     };
+    const casts = tier > 1 && !hy && !cine && Object.keys(batches).some(k => batches[k].n && CAST.test(k)); sun += ((casts ? 1 : 0) - sun) * (film ? 1 : Math.min(1, dt * 3)); if (sun < 0.01) sun = 0;
+    shadowMatrix(w, h);
+    if (sun) {
+      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clearDepth(1); u = bind(P.shadow, { fbo: shade.fbo, w: shade.n, h: shade.n }); gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniformMatrix4fv(u.uSM, false, SM); gl.uniform1f(u.uTime, now); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 4);
+      Object.entries(batches).forEach(([k, b]) => { if (CAST.test(k)) drawBatch(k, b); }); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.DEPTH_TEST);
+    }
+
+    const into = helm ? T.refl : main;   // při záběru na helmu se boss kreslí jen do odrazu
+    if (helm) { gl.bindFramebuffer(gl.FRAMEBUFFER, into.fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clearDepth(1); u = bind(P.mesh, into); gl.clear(gl.DEPTH_BUFFER_BIT); sampler(u.uT, 0, tex, true);
+    gl.uniform4f(u.uV, w, h, cam.x, cam.y); gl.uniform1f(u.uK, cam.k); gl.uniform1f(u.uDeep, deep); gl.uniform1f(u.uLens, film && Arrival.boss ? 1 / Arrival.view.D : 0); gl.uniform1f(u.uPix, into.h); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uTime, now);
+    shadowed(u, sun);
+    { const D = 1500, a = sun * sun * (3 - 2 * sun), mixv = (p, q) => p + (q - p) * a; gl.uniform4f(u.uKey, mixv(bhx, w / 2 + SUN[0] * D), mixv(bhy, h / 2 + SUN[1] * D), mixv(210, SUN[2] * D), mixv(keyR, D * 1.4)); } gl.uniform3fv(u.uKeyC, keyC); gl.uniform3f(u.uShC, 0.10, 0.20, 0.25); gl.uniform3f(u.uRimC, 0.16, 0.44, 0.52);
+    gl.uniform3f(u.uFogC, pal[3][0] * 0.55 + 0.01, pal[3][1] * 0.55 + 0.01, pal[3][2] * 0.55 + 0.012);
+    if (film && Arrival.boss) { const S = Math.min(w, h) / cam.k; gl.uniform4f(u.uKey, w * 0.5 - S * 0.75, h * 0.5 - S * 0.7, S * 0.8, S * 1.6); gl.uniform3f(u.uKeyC, 1.05, 0.8, 0.58); gl.uniform3f(u.uFogC, 0.010, 0.006, 0.004); }
+    if (hy) { gl.uniform3f(u.uFogC, 0.5, 0.46, 0.36); gl.uniform4f(u.uKey, w * 0.5, h * 0.35, 400, h); gl.uniform3f(u.uKeyC, 1.5, 1.3, 1); }
+    gl.uniform4fv(u.uLP, lp); gl.uniform3fv(u.uLC, lc); gl.uniform1i(u.uLN, n);
     Object.entries(batches).forEach(([k, b]) => { if (k !== 'me' && k !== 'halo') drawBatch(k, b); });
 
     if (fxN) {   // efekty nemění masku kontur (alfa)
@@ -666,7 +696,7 @@ const GFX = (() => {
       bind(P.mesh, main); sampler(P.mesh.u.uT, 0, tex, true); gl.uniform1f(P.mesh.u.uDeep, 1); gl.uniform1f(P.mesh.u.uLens, 0);
       // Vlastní stálé světlo: ani blízká díra, ani výbuchy loď nevybělí
       gl.uniform4f(P.mesh.u.uKey, Player.x - 260, Player.y - 320, 300, 600); gl.uniform3f(P.mesh.u.uKeyC, 1.15, 1.1, 1); gl.uniform1i(P.mesh.u.uLN, 0); gl.uniform3f(P.mesh.u.uFogC, 0.004, 0.008, 0.012);
-      drawBatch('halo', batches.halo); gl.clear(gl.DEPTH_BUFFER_BIT); drawBatch('me', batches.me);
+      gl.uniform1f(P.mesh.u.uSun, 0); drawBatch('halo', batches.halo); gl.uniform1f(P.mesh.u.uSun, sun * 0.6); gl.clear(gl.DEPTH_BUFFER_BIT); drawBatch('me', batches.me);
       if (jets.length) {
         fxN = 0; jets.forEach(([x, y, r, c, i]) => { fx(0, x, y, r * 1.25, r * 1.25, 1, 0, 0, c, 0.6); fx(0, x, y, r * 0.42, r * 0.42, 1, 0, 0, [1, 1, 1], 0.9); });
         gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
@@ -684,7 +714,7 @@ const GFX = (() => {
 
     u = bind(P.fog, T.fog); sampler(u.uT, 0, tex, true); sampler(u.uS, 1, T.scene.tex);
     gl.uniform2f(u.uRes, w, h); gl.uniform4f(u.uBH, bx, by, unit, bv); gl.uniform2f(u.uOff, ox + Drift.flow.x, oy + Drift.flow.y); gl.uniform3fv(u.uKeyC, rayC); gl.uniform3fv(u.uFogC, pal[3].map(v => v * (1 - mute * 0.5))); gl.uniform1f(u.uTime, now); gl.uniform1f(u.uScroll, scroll);
-    gl.uniform1f(u.uRays, q.rays); gl.uniform1f(u.uDens, hy || helm ? 0.15 : film ? 0.5 : 1); gl.uniform4fv(u.uLP, ls); gl.uniform3fv(u.uLC, lc); gl.uniform1i(u.uLN, n); quad();
+    shadowed(u, helm ? 0 : sun); gl.uniform3f(u.uCam, cam.x, cam.y, cam.k); if (Boss.view) { const b = Boss.view.b; focus = [b.x, b.y, b.size]; } gl.uniform3f(u.uFoc, focus[0] * cam.k + cam.x, focus[1] * cam.k + cam.y, film ? 1 : focus[2] * cam.k); gl.uniform1f(u.uRays, q.rays); gl.uniform1f(u.uDens, hy || helm ? 0.15 : film ? 0.5 : 1); gl.uniform4fv(u.uLP, ls); gl.uniform3fv(u.uLC, lc); gl.uniform1i(u.uLN, n); quad();
 
     let src = T.scene;
     T.bloom.forEach((b, i) => { u = bind(P.down, b); sampler(u.uS, 1, src.tex); gl.uniform2f(u.uPx, 0.5 / b.w, 0.5 / b.h); gl.uniform1f(u.uTh, i ? 0 : 0.75); quad(); src = b; });
@@ -748,6 +778,7 @@ const GFX = (() => {
     },
     sparks(x, y, color, n, power) { Burst.spark(x + off.x, y + off.y, hex(color), Math.round(n * [0, 0.7, 1.6, 2.6][tier]), power, 1.25 * Particles.calm(x, y, 0)); },
     get pieces() { return Burst.count; },
+    get leviathan() { return on && lev && lev.b === (Boss.view && Boss.view.b) ? lev.p : null; },   // články těla, i ty zraňují
     // Ruční volba v nastavení platí — hlídač ji pak nepřebíjí
     setTier(n) { watching = false; setTier(n); }, impact,
     set showroom(v) { showroom = v; },
