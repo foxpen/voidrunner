@@ -394,7 +394,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
   }
   function paintWindow() {   // nejvzdálenější vrstva je scéna z menu; čím dál ses dostal, tím je díra blíž
     winT -= dt; if (winT > 0) return; winT = lookK > 0 && q > 1 ? 0 : q > 2 ? 0.05 : q > 1 ? 0.15 : 9;
-    const g = document.getElementById('gfx'), far = Utils.loadJSON('vr_scores', []).some(s => s.round >= 5);
+    const g = document.getElementById('gfx'), far = Utils.loadJSON('vr_scores', []).some(s => s.round >= 5 || s.system > 1);
     GFX.render(W, H, 0, 0, { k: 1, x: 0, y: 0, still: true, cine: far ? 'void' : 'signal' }); gl.bindTexture(gl.TEXTURE_2D, T.win); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, g); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   }
   function render() {
@@ -457,7 +457,7 @@ void main(){ vec4 A=texture(uA,v),N=texture(uN,v); vec3 c=A.rgb; float d=N.w<.1?
     { id: 'guardian', name: 'Leviathan of the Horizon', where: 'Waits at the end of the story' },
   ];
   // Dřív se výhry neukládaly; kdo se dostal aspoň do 6. kola, první boss mu padnout musel
-  function wins() { const w = Utils.loadJSON('vr_bosses', {}); if (!w.cruiser && Utils.loadJSON('vr_scores', []).some(s => s.round >= 6)) w.cruiser = 1; return w; }
+  function wins() { const w = Utils.loadJSON('vr_bosses', {}); if (!w.cruiser && Utils.loadJSON('vr_scores', []).some(s => s.round >= 6 && !s.system)) w.cruiser = 1; return w; }
   let trophyKey = '';
   function loadTrophies() { const w = wins(), k = BOSSES.map(b => w[b.id] ? 1 : 0).join(''); if (k === trophyKey) return; trophyKey = k; BOSSES.forEach(b => upload('trophy_' + b.id, LobbyModels.trophy(b.id, !!w[b.id]))); }
   function trophies() {

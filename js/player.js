@@ -56,7 +56,7 @@ const Player = (() => {
 
   function applyHangarBonus(id, level) {
     switch (id) {
-      case 'hull':      stats.lives  += level; stats.maxLives += level; break;
+      case 'hull':      if (!stats.single) { stats.lives  += level; stats.maxLives += level; } break;
       case 'engine':    stats.speed  *= Math.pow(1.09, level); break;
       case 'armor':     stats.armorMax = stats.armor = level; break;
       case 'scavenger': stats.scavengerLevel = level; break;
@@ -81,7 +81,7 @@ const Player = (() => {
     if (window.innerWidth < 560) stats.lives += 1;
 
     // Apply mode
-    if (vr.mode === 'hardcore') stats.lives = 1;
+    stats.single = vr.mode === 'hardcore'; if (stats.single) stats.lives = 1;   // jeden život a nic ho nepřidá
 
     stats.maxLives = stats.lives;
   }
@@ -112,6 +112,8 @@ const Player = (() => {
     if (++stats.nanoT < [0, 75, 55, 40][stats.nano] * 60) return false;
     stats.nanoT = 0; stats.lives++; return true;
   }
+
+  function mendArmor() { if (stats.armor >= stats.armorMax) return false; stats.armor = stats.armorMax; return true; }
 
   function absorbHit() {
     if (stats.armor < 1) return false;
@@ -451,7 +453,7 @@ const Player = (() => {
     get w() { return p.W; },
     get h() { return p.H; },
     get invincible() { return invincible; },
-    get lives() { return stats.lives; },
+    get lives() { return stats.lives; }, get single() { return !!stats.single; },
     get maxLives() { return stats.maxLives || 3; },
     get armor() { return stats.armor; }, get armorMax() { return stats.armorMax; },
     get armorPct() { return stats.armorT / p.ARMOR_REGEN; },
@@ -466,6 +468,6 @@ const Player = (() => {
     set invincible(v) { invincible = v; },
     set lives(v) { stats.lives = v; },
 
-    reset, resetStats, applyHangarBonus, applyUpgrade, absorbHit, repairTick, update, draw, drawLivesHUD,
+    reset, resetStats, applyHangarBonus, applyUpgrade, absorbHit, repairTick, mendArmor, update, draw, drawLivesHUD,
   };
 })();

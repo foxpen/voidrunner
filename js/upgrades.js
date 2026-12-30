@@ -15,6 +15,8 @@ const Upgrades = (() => {
   const ownedStats = new Set();  // stat klíče vlastněných modulů (podmínky evolucí)
   // Zapnuto/vypnuto efekty — podruhé by karta nic neudělala
   const ONE_TIME = new Set(['burnProc', 'explodeProc', 'permMagnet', 'dualFire', 'sideGuns', 'rearGun', 'dashHit', 'split', 'seeker', 'retaliate']);
+  const LIFE = new Set(['lives', 'repair', 'nano']);   // v HARDCORE se nenabízejí
+  const _needs = evo => Player.single && LIFE.has(evo.needs) ? 'armor' : evo.needs;   // evoluce na životy tam stojí na pancíři
   const taken = {};              // id → kolikrát si hráč kartu vzal (karty s max)
 
   // ── Rozměry karet ───────────────────────────────────────────────────────────
@@ -66,8 +68,8 @@ const Upgrades = (() => {
     if (card.type === 'weapon') {
       const evo = CFG.EVOLUTIONS[card.weaponId];
       if (card.isLevel && evo) {
-        const need = CFG.UPGRADE_CARDS.find(c => c.stat === evo.needs);
-        const has  = ownedStats.has(evo.needs);
+        const need = CFG.UPGRADE_CARDS.find(c => c.stat === _needs(evo));
+        const has  = ownedStats.has(_needs(evo));
         return { text: `EVOLUTION: LVL 3 + ${need.name}${has ? ' ✓' : ''}`, color: '#f2c75c' };
       }
       return { text: `NEW WEAPON ${Weapons.equipped.length + 1}/${CFG.MAX_WEAPONS}`, color: '#ea8f6c' };
@@ -75,7 +77,7 @@ const Upgrades = (() => {
     if (card.type === 'active')   return { text: 'ACTIVE ITEM', color: '#f0c24a' };
     if (card.type === 'ultimate') return { text: 'ULTIMATE', color: '#f2c75c' };
     const id = Object.keys(CFG.EVOLUTIONS).find(k =>
-      CFG.EVOLUTIONS[k].needs === card.stat && Weapons.equipped.includes(k) && !Weapons.isEvolved(k));
+      _needs(CFG.EVOLUTIONS[k]) === card.stat && Weapons.equipped.includes(k) && !Weapons.isEvolved(k));
     if (id && !ownedStats.has(card.stat)) return { text: `EVOLUTION: ${CFG.WEAPONS[id].name}`, color: '#f2c75c' };
     return { text: 'PASSIVE ITEM', color: '#8fb9c4' };
   }
@@ -105,12 +107,13 @@ const Upgrades = (() => {
           });
         } else if (lv === 3) {
           const evo = CFG.EVOLUTIONS[c.weaponId];
-          if (evo && ownedStats.has(evo.needs)) pool.push(_evoCard(c, evo));
+          if (evo && ownedStats.has(_needs(evo))) pool.push(_evoCard(c, evo));
         }
         continue;
       }
       if ((c.minRound || 1) > round) continue;
       if (ONE_TIME.has(c.stat) && ownedStats.has(c.stat)) continue;
+      if (Player.single && LIFE.has(c.stat)) continue;
       if (c.max && (taken[c.id] || 0) >= c.max) continue;
       if (c.stat === 'dualFire'   && Weapons.dualFire) continue;
       if (c.stat === 'repair'     && Player.lives >= Player.maxLives) continue;   // není co opravovat

@@ -1,20 +1,22 @@
 // ─── VOID RUNNER — LET ZA HRANICÍ ───────────────────────────────────────────
-// Navazuje na konec příběhu. Žádná kola: nepřátel pořád přibývá a mění se jejich složení,
+// Navazuje na konec příběhu, v režimu Endless začíná rovnou. Žádná kola: nepřátel pořád přibývá a mění se jejich složení,
 // hráč mezitím sílí a hledá palivo a díly. S plným nákladem se otevře brána. Kdy do ní
 // vletí a přivolá bosse, je na něm. Za bossem je skok do dalšího, těžšího systému.
 
 const Voyage = (() => {
   const C = CFG.VOYAGE, GOOD = '#7fe6a0', PART = '#8fd3ea', GOLD = '#f2c75c', INK = 'rgba(6,16,20,0.8)';
   let on = false, n = 0, t = 0, late = 0, fuel = 0, parts = 0, levels = 0, bought = 0, things = [], gate = null, called = false;
-  let elite = 0, event = 0, titan = 0, crate = 0, rush = null, hinted = {};
+  let elite = 0, event = 0, titan = 0, crate = 0, rush = null, hinted = {}, fresh = false, total = 0;
 
-  function reset() { on = false; n = 0; levels = bought = 0; hinted = {}; _clear(); }
+  function reset() { on = fresh = false; n = total = 0; levels = bought = 0; hinted = {}; _clear(); }
   function _clear() { t = late = fuel = parts = 0; things = []; gate = null; rush = null; called = false; elite = C.ELITE_FIRST; event = C.EVENT_FIRST; titan = C.TITAN_FIRST; crate = C.CRATE_FIRST; }
-  function start() { on = true; }
+  function start(zero) { on = true; fresh = !!zero; }
   function begin() { n++; _clear(); }
 
   const min = () => t / 3600;
-  const need = { get fuel() { return Math.min(C.FUEL_MAX, C.FUEL + (n - 1) * C.FUEL_GROW); }, get parts() { return Math.min(C.PARTS_MAX, C.PARTS + (n >> 1)); } };
+  // Endless: ramp 0–1 jak daleko je let od slabého začátku k plné síle, sys systém bez náskoku, který hráči po příběhu chybí
+  const F = C.FRESH, rank = () => Math.min(10 + n, 1 + total / 3600 * F.RANK_MIN + Math.max(0, n - 1) * F.RANK_SYSTEM), ramp = () => fresh ? Math.min(1, (rank() - 1) / 9) : 1, from = a => a + (1 - a) * ramp(), sys = () => fresh ? Math.max(0, n - 1 - F.LAG) : n - 1;
+  const need = { get fuel() { return Math.min(C.FUEL_MAX, (fresh ? F.FUEL : C.FUEL) + (n - 1) * C.FUEL_GROW); }, get parts() { return Math.min(C.PARTS_MAX, (fresh ? F.PARTS : C.PARTS) + (n >> 1)); } };
   const small = () => W < 560 ? 0.8 : 1;
 
   // Místo pro věc: mimo obraz, ale v doletu, a ne na sobě
@@ -62,7 +64,7 @@ const Voyage = (() => {
       const poor = o.kind === 'crate' && crystalsThisRun < price();
       o.in = d < o.r; o.q = Utils.clamp(o.q + (o.in && !poor ? 1 : -0.4) * k / (o.sec * 60), 0, 1);
       if (o.in && poor && o.age % 100 === 0) UI.showNotify(`YOU NEED ${price()} CRYSTALS`, GOLD);
-      if (o.kind === 'hulk' && o.in && !o.guard) { o.guard = true; _ring(C.GUARD + n * 2); _hint('hulk', 'HOLD THE RING TO SALVAGE PARTS', PART); }
+      if (o.kind === 'hulk' && o.in && !o.guard) { o.guard = true; _ring(Math.round((C.GUARD + n * 2) * from(F.RUSH))); _hint('hulk', 'HOLD THE RING TO SALVAGE PARTS', PART); }
       if (o.q < 1) return true;
       if (o.kind === 'hulk') { Particles.spawnExplosion(o.x, o.y, 110); _got('part'); }
       else { crystalsThisRun -= price(); bought++; pendingChests++; Particles.spawn(o.x, o.y, GOLD, 30); }
@@ -82,24 +84,24 @@ const Voyage = (() => {
   function _ring(count) { const gap = Math.random() * Math.PI * 2; for (let i = 0; i < count; i++) _minion(gap + 0.7 + i / count * (Math.PI * 2 - 1.4), false); }
 
   function _event(room) {
-    const a = Math.random() * Math.PI * 2, size = Math.round(Math.min(60, C.RUSH + min() * 6 + n * 3) * room), r = Math.random();
+    const a = Math.random() * Math.PI * 2, size = Math.round(Math.min(60, C.RUSH + min() * 6 + n * 3) * room * from(F.RUSH)), r = Math.random();
     if (r < 0.34) { _ring(Math.round(size * 0.7)); UI.showNotify('⚠ THEY ARE CLOSING IN', '#f0953c'); }
     else { rush = { left: size, dirs: r < 0.7 ? [a] : [a, a + Math.PI] }; UI.showNotify(r < 0.7 ? '⚠ SWARM INCOMING' : '⚠ SWARM FROM BOTH SIDES', '#f0953c'); }
     Audio.sfx('horde');
   }
 
   function update(room, slow) {
-    const k = slow ? 0.35 : 1, m = min(); t++;
+    const k = slow ? 0.35 : 1, m = min(); t++; total++;
     _stock(); _loot(1);
     if (called) return;
     if (t === 60) _hint('fuel', 'FOLLOW THE GREEN ARROWS TO FUEL', GOOD);
 
     if (gate) late++;   // po otevření brány vlna sílí každou vteřinou: zůstat se vyplatí, ale čím dál hůř
     // Počet na scéně roste s časem; co padne, to se doplní
-    const want = Math.min(C.CAP - 12, (C.START + m * C.PER_MIN + (n - 1) * C.PER_SYSTEM + late / 3600 * C.SURGE * 2) * room * Heat.crowd), gapT = Math.max(3, Math.round((C.PACE - m * 1.3 - n - Heat.level * 0.6 - late / 1200) / room / k));
+    const want = Math.min(C.CAP - 12, ((C.START + m * C.PER_MIN + (n - 1) * C.PER_SYSTEM) * from(F.CROWD) + late / 3600 * C.SURGE * 2) * room * Heat.crowd), gapT = Math.max(3, Math.round((C.PACE / from(0.7) - m * 1.3 - n - Heat.level * 0.6 - late / 1200) / room / k));
     if (t % gapT === 0 && Enemies.list.length < want) {
       // Čím víc jich hráč postřílí, tím rychleji přiletí další: klid si nevystřílí
-      for (let i = Math.ceil((want - Enemies.list.length) / C.REFILL * (1 + (n - 1) * 0.25)); i > 0; i--) if (Math.random() < C.SMALL) _minion(Math.random() * Math.PI * 2, slow); else Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), slow);
+      for (let i = Math.ceil((want - Enemies.list.length) / C.REFILL * (1 + sys() * 0.25)); i > 0; i--) if (Math.random() < C.SMALL) _minion(Math.random() * Math.PI * 2, slow); else Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), slow);
     }
     if (rush && t % 5 === 0) { _minion(rush.dirs[rush.left % rush.dirs.length], slow); if (--rush.left <= 0) rush = null; }
     if (--event <= 0) { event = Math.max(C.EVENT_MIN, C.EVENT - m * 90 - n * 60); _event(room); }
@@ -159,14 +161,15 @@ const Voyage = (() => {
     reset, start, begin, update, killed, shift, draw, marks, role,
     get on() { return on; }, get system() { return n; }, get things() { return live() ? things : []; }, get gate() { return live() ? gate : null; },
     get fuel() { return fuel; }, get parts() { return parts; }, get need() { return need; }, get minutes() { return min(); },
-    get hp() { return on ? (C.HP + min() * C.HP_MIN) * Math.pow(C.HP_SYSTEM, n - 1) : 1; }, get bossHp() { return on ? C.BOSS_HP * Math.pow(C.BOSS_SYSTEM, n - 1) : 1; }, get speed() { return Math.min(3, C.SPEED + n * 0.12 + min() * 0.04); },
+    get hp() { return on ? (C.HP * from(F.HP) + min() * C.HP_MIN * ramp()) * Math.pow(C.HP_SYSTEM, sys()) : 1; }, get bossHp() { return on ? C.BOSS_HP * from(F.BOSS * (W < 560 ? 0.6 : 1)) * Math.pow(C.BOSS_SYSTEM, sys()) : 1; }, get speed() { return Math.min(3, C.SPEED + n * 0.12 + min() * 0.04) * from(F.SLOW); },
+    get fresh() { return fresh; }, get rank() { return Math.floor(rank()); },
     get boss() { return ['crystal', 'cruiser', 'guardian'][(n - 1) % 3]; },
     // Zkušenosti: v dlouhém letu přichází karta zhruba po stejném počtu sestřelů, jen zvolna řidčeji
-    xp(v) { return on ? v * (gate ? 2 : 1) * xpToNext / (C.LEVEL + levels * C.LEVEL_GROW) : v; }, levelled(k) { if (on) levels += k; },
+    xp(v) { return on ? v * (gate ? 2 : 1) * xpToNext / (fresh ? (F.LEVEL + levels * F.LEVEL_GROW + levels * levels * F.LEVEL_SQ) * (W < 560 ? 0.6 : 1) : C.LEVEL + levels * C.LEVEL_GROW) : v; }, levelled(k) { if (on) levels += k; },
     gift(k) { for (let i = 0; i < k; i++) if (!gate) _got('fuel'); }, get wantsFuel() { return on && !gate && fuel < need.fuel; },
     get music() { return 0.5 + Math.min(0.16, min() * 0.05) + Math.min(0.06, (n - 1) * 0.02) + (gate ? 0.06 : 0); },
     get progress() { return (Math.min(1, fuel / need.fuel) + Math.min(1, parts / need.parts)) / 2; },
-    get info() { return [n === 1 ? 'BEYOND THE EDGE' : `SYSTEM ${n}`, n === 1 ? 'Find fuel and ship parts to open the jump gate' : 'Refuel, grow stronger, open the next gate']; },
+    get info() { return [n === 1 && !fresh ? 'BEYOND THE EDGE' : `SYSTEM ${n}`, n === 1 ? 'Find fuel and ship parts to open the jump gate' : 'Refuel, grow stronger, open the next gate']; },
     get clock() { const s = Math.floor(t / 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; },
   };
 })();

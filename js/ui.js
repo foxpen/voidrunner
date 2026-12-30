@@ -54,7 +54,7 @@ const UI = (() => {
   // r: { score, highScore, isNew, won, crystals, kills, level, round, frames, damage }
   function showGameOver(r) {
     finalScore.textContent = r.score.toLocaleString('en-US');
-    document.getElementById('go-title').textContent = r.won ? 'VICTORY' : r.system ? 'LOST BEYOND THE EDGE' : 'GAME OVER';
+    document.getElementById('go-title').textContent = r.won ? 'VICTORY' : r.system ? (Voyage.fresh ? 'LOST IN THE VOID' : 'LOST BEYOND THE EDGE') : 'GAME OVER';
     gameOverScreen.classList.toggle('won', !!r.won);
     const sec  = Math.floor(r.frames / 60);
     const time = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -97,7 +97,6 @@ const UI = (() => {
   function updateRound(round, total, timeLeft, phase) {
     if (!roundDisp) return;
     // Voláno každý frame — do DOM sahat jen při změně
-    const inf  = Rounds.endless;
     const time = phase === 'PLAYING' ? (Sectors.kind ? Sectors.hud(timeLeft) : `${timeLeft}s`) : '';
     const V = Voyage.on && Voyage, N = V && V.need;
     const html = V && phase === 'PLAYING'
@@ -105,7 +104,7 @@ const UI = (() => {
       : V ? `<span class="label">SYSTEM ${V.system}</span><span class="value boss">${phase === 'BOSS' ? 'BOSS' : ''}</span>`
       : phase === 'BOSS'
       ? `<span class="label">ROUND ${round}</span><span class="value boss">BOSS</span>`
-      : `<span class="label">ROUND</span><span class="value">${round}<span class="of"> / ${inf ? '∞' : total}</span></span><span id="round-timer">${time}</span>`;
+      : `<span class="label">ROUND</span><span class="value">${round}<span class="of"> / ${total}</span></span><span id="round-timer">${time}</span>`;
     if (html !== _roundHtml) { _roundHtml = html; roundDisp.innerHTML = html; }
   }
 
@@ -333,7 +332,7 @@ const UI = (() => {
       `<div class="lb-row">
         <span class="lb-rank">#${i + 1}</span>
         <span class="lb-score">${s.score.toLocaleString('en-US')}</span>
-        <span class="lb-meta">ROUND ${s.round} \u00B7 ${s.date}</span>
+        <span class="lb-meta">${s.system ? `SYSTEM ${s.system}` : `ROUND ${s.round}`} \u00B7 ${s.date}</span>
       </div>`
     ).join('');
   }

@@ -67,7 +67,7 @@ const Boss = (() => {
     // HP škáluje s počtem sebraných upgrade karet — slabý build potká slabšího
     // bosse, nabušený build nedostane 15s pushover
     const pickedCards = (typeof Upgrades !== 'undefined') ? (Upgrades.pickedCount || 0) : 0;
-    // Endless: boss v kole 20, 30… je násobně tužší
+    // Od kola 10 výš je boss násobně tužší
     // a bossové před kolem 10 slabší, build ještě není hotový
     const rnd  = (typeof Rounds !== 'undefined') ? Rounds.current : 10;
     const loop = rnd >= CFG.ROUNDS.TOTAL ? Math.pow(rnd / CFG.ROUNDS.TOTAL, 1.7) : rnd <= 5 ? 0.36 : 0.7;

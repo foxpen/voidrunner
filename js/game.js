@@ -165,7 +165,7 @@ function startGame() {
   Particles.clear();
   Wrecks.reset(); Squad.reset(); Sectors.reset(); Rounds.reset();
   Upgrades.reset();
-  if (Voyage.on) { Upgrades.kit(22, applyUpgradeCard); Player.lives = Player.maxLives; crystalsThisRun = 60; }
+  if (Voyage.on && !Voyage.fresh) { Upgrades.kit(22, applyUpgradeCard); Player.lives = Player.maxLives; crystalsThisRun = 60; }
   Boss.clear();
   BG.clear(); Arrival.reset();
   BG.setRound(1);
@@ -249,8 +249,9 @@ function takeDamage(by) {
   }
 
   const plate = Player.absorbHit();
-  if (plate && beam) UI.showNotify('BEAM CUT THROUGH THE ARMOR', '#e2604c');   // paprsek desku rozřízne a vezme i život
-  if (plate && !beam) {
+  const cut = beam && !Player.single;   // v HARDCORE by říznutí znamenalo konec, tam pancíř drží všechno
+  if (plate && cut) UI.showNotify('BEAM CUT THROUGH THE ARMOR', '#e2604c');   // paprsek desku rozřízne a vezme i život
+  if (plate && !cut) {
     Player.invincible = 90;
     shakeTime = 10; shakeIntensity = 5;
     Particles.spawn(Player.x, Player.y, '#6db7d8', 22);
@@ -270,7 +271,7 @@ function takeDamage(by) {
     Player.invincible = 130;
     shakeTime = 15; shakeIntensity = 8;
     Particles.spawn(Player.x, Player.y, '#e2604c', 20);
-    if (!(plate && beam) || Player.lives === 1) UI.showNotify(Player.lives === 1 ? 'LAST LIFE!' : `♥ LIVES: ${Player.lives}`, '#e2604c');
+    if (!(plate && cut) || Player.lives === 1) UI.showNotify(Player.lives === 1 ? 'LAST LIFE!' : `♥ LIVES: ${Player.lives}`, '#e2604c');
     screenFlash = { a: 0.22, r: 226, g: 96, b: 76 };
     Audio.sfx('hit');
   }
@@ -283,7 +284,7 @@ function saveRunResults() {
   if (isNew) { highScore = score; localStorage.setItem('vr_highscore', highScore); }
 
   const lb = Utils.loadJSON('vr_scores', []);
-  lb.push({ score, round: Rounds.current, date: new Date().toLocaleDateString('en-GB') });
+  lb.push({ score, round: Rounds.current, system: Voyage.on ? Voyage.system : 0, date: new Date().toLocaleDateString('en-GB') });
   lb.sort((a, b) => b.score - a.score);
   lb.splice(5);
   localStorage.setItem('vr_scores', JSON.stringify(lb));
@@ -373,7 +374,8 @@ function update() {
     warpFlash = 50;
     // Regen synergy: restore 1 HP if survived round without taking damage
     if (typeof Synergies !== 'undefined' && Synergies.has('regen')) {
-      if (!hitThisRound && Player.lives < Math.max(5, Player.maxLives)) {
+      if (Player.single) { if (Player.mendArmor()) UI.showNotify('REGENERATION, ARMOR RESTORED', '#6db7d8'); }
+      else if (!hitThisRound && Player.lives < Math.max(5, Player.maxLives)) {
         Player.lives += 1;
         UI.showNotify('💙 REGENERATION +1 HP', '#6db7d8');
       }
@@ -487,7 +489,7 @@ function update() {
   }
 
   // Hazards (planets, pillars, clusters — can't be destroyed)
-  if (Rounds.shouldSpawnEnemies() && !Rounds.isBossRound() && !Sectors.kind) Hazards.spawnForRound(Voyage.on ? 4 : Rounds.current, W, H);
+  if (Rounds.shouldSpawnEnemies() && !Rounds.isBossRound() && !Sectors.kind) Hazards.spawnForRound(Voyage.on ? Math.min(4, Rounds.current) : Rounds.current, W, H);
   Hazards.update(W, H, activePU.slow > 0);
   if (!Drift.on && !Rounds.isBossRound()) { const free = Rounds.shouldSpawnEnemies() && !Sectors.kind && !Horde.phase; Wrecks.step(free); Squad.step(free, activePU.slow > 0 ? 0.35 : 1); }
   if (Hazards.checkPlayerCollision(activePU)) takeDamage();

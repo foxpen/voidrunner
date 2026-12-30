@@ -92,7 +92,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
       storm:  ['SOLAR STORM', 'Hide behind a big rock before each wave'],
     },
   },
-  // Let za hranicí (voyage.js), po konci příběhu. Časy ve snímcích, SEC v sekundách.
+  // Let za hranicí (voyage.js), po konci příběhu a v režimu Endless. Časy ve snímcích, SEC v sekundách.
   // START nepřátel na scéně, PER_MIN a PER_SYSTEM kolik přibývá, SMALL podíl malých, SHIFT jak často se mění složení, HP_MIN růst výdrže za minutu
   VOYAGE: {
     FUEL: 22, FUEL_MAX: 52, FUEL_GROW: 6, PARTS: 3, PARTS_MAX: 6, HULK_SEC: 5, GUARD: 14, GATE_SEC: 2.5, LOST: 3000,
@@ -100,6 +100,9 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
     START: 38, PER_MIN: 13, PER_SYSTEM: 11, PACE: 11, SURGE: 14, REFILL: 9, SMALL: 0.62, CAP: 95, SPEED: 1.7, HP: 1.25, HP_MIN: 0.35, HP_SYSTEM: 2.3, BOSS_HP: 1, BOSS_SYSTEM: 1.55, CRYSTALS: 0.12, MAX_CRYSTALS: 24, SHIFT: 1800,
     EVENT_FIRST: 1500, EVENT: 2100, EVENT_MIN: 1080, RUSH: 26, TITAN_FIRST: 2400, TITAN: 2100, ELITE_FIRST: 2700, ELITE: 4200,
     LEVEL: 110, LEVEL_GROW: 7,
+    // Endless: stejný let, ale od nuly se slabou lodí. RANK sílu nepřátel (jako číslo kola v příběhu) zvedá čas a systém,
+    // LAG kolik systémů trvá, než se dorovná letu po příběhu, CROWD, RUSH a SLOW začátek davu, vln a rychlosti (1 = plná síla), BOSS výdrž prvního bosse, prvních pár karet přijde rychle a dál zdražují
+    FRESH: { RANK_MIN: 1.5, RANK_SYSTEM: 1, LAG: 0.4, CROWD: 0.45, RUSH: 0.45, SLOW: 0.6, HP: 0.8, BOSS: 0.45, FUEL: 12, PARTS: 2, LEVEL: 9, LEVEL_GROW: 6, LEVEL_SQ: 0.3 },
   },
   // Žár: STEPS body pro stupně 1–5, STORY kolik bodů za zabití v příběhu, COOL chladnutí za snímek; HARDER o kolik je to v každém dalším systému těžší; za stupeň RATE rychlejší palba, GAIN víc bodů a XP, CROWD víc nepřátel; PRIZE zabití na odměnu
   HEAT: { STEPS: [18, 50, 110, 195, 300], HARDER: 0.2, STORY: 6, COOL: 0.0025, RATE: 0.04, GAIN: 0.08, CROWD: 0.06, PRIZE: 140, PRIZE_GROW: 40 },
@@ -420,7 +423,7 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
   ],
 
   // Boss — HP škáluje: HP + 30 za každou sebranou upgrade kartu (boss.js),
-  // v endless módu navíc ×(kolo / 10); fáze 2 začíná na 50 % maxHp
+  // od kola 10 navíc ×(kolo / 10); fáze 2 začíná na 50 % maxHp
   BOSS: {
     HP: 200,
     SPEED: 1.5,

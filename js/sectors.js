@@ -21,7 +21,7 @@ const Sectors = (() => {
   const TRY = new URLSearchParams(location.search).get('try');   // ?try=drift: zkušební kolo hned na začátku
   function kindFor(r) {
     if (r === 1 && TRY && C.TEXT[TRY]) return TRY;
-    if (Rounds.endless) { const m = r % 5; return m === 2 || m === 4 ? order[(Math.floor(r / 5) * 2 + (m === 4 ? 1 : 0)) % order.length] : ''; }
+    if (Voyage.on) return '';
     const i = C.ROUNDS.indexOf(r); return i < 0 ? '' : order[i];
   }
 

@@ -44,14 +44,14 @@ const Onboarding = (() => {
       id: 'endless',
       name: 'ENDLESS',
       icon: '♾️',
-      desc: 'An endless void.\nSurvive as long as you can.\nNo mercy.',
+      desc: 'No rounds, no end.\nFuel, parts, boss, jump.\nThe swarm only grows.',
       color: '#f0953c',
     },
     {
       id: 'hardcore',
       name: 'HARDCORE',
       icon: '💀',
-      desc: 'One life.\nNo mistakes.\nOnly for the brave.',
+      desc: 'The story on one life.\nNothing adds another.\nOnly armor and shields.',
       color: '#e2604c',
     },
   ];
