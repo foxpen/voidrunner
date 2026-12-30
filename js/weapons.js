@@ -121,7 +121,7 @@ const Weapons = (() => {
       case 'split':     split = true; break;
       case 'seeker':    seeker = true; break;
       case 'retaliate': retaliate = true; break;
-      case 'shotSize':  sizeMult += card.value; sizeDmg += 0.25; _rebuildOrbits(); break;
+      case 'shotSize':  sizeMult += card.value; sizeDmg += 0.25 * (card.k || 1); _rebuildOrbits(); break;
       case 'overdrive':
         dmgMult *= 1.5;
         _rebuildOrbits();

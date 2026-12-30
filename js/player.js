@@ -90,7 +90,7 @@ const Player = (() => {
     switch (card.stat) {
       case 'pickupRange': stats.pickupRange *= (1 + card.value); break;
       case 'shipSpeed':  stats.speed    *= (1 + card.value); break;
-      case 'lives':      stats.lives    += card.value; stats.maxLives += card.value; break;
+      case 'lives': { const v = Voyage.on ? Utils.clamp(CFG.VOYAGE.LIVES - stats.maxLives, 0, card.value) : card.value; stats.lives += v; stats.maxLives += v; break; }   // v letu bez konce je strop
       case 'armor':      stats.armorMax += card.value; stats.armor += card.value; break;
       case 'dashCd':     stats.dashCd *= 1 - card.value; break;
       case 'dashMax':    stats.dashMax += card.value; dash.n += card.value; break;

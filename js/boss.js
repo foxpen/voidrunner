@@ -71,7 +71,7 @@ const Boss = (() => {
     // a bossové před kolem 10 slabší, build ještě není hotový
     const rnd  = (typeof Rounds !== 'undefined') ? Rounds.current : 10;
     const loop = rnd >= CFG.ROUNDS.TOTAL ? Math.pow(rnd / CFG.ROUNDS.TOTAL, 1.7) : rnd <= 5 ? 0.36 : 0.7;
-    const scaledHp = Math.round((CFG_B.HP + pickedCards * 60) * loop * Voyage.bossHp * KINDS[kind].hp * CFG.BALANCE.BOSS_HP[kind]);
+    const scaledHp = Voyage.on ? Voyage.bossHp : Math.round((CFG_B.HP + pickedCards * 60) * loop * KINDS[kind].hp * CFG.BALANCE.BOSS_HP[kind]);
 
     delete _target._orbitHitFrame;
     b = {
@@ -494,7 +494,7 @@ const Boss = (() => {
   // ─── Damage & hit ─────────────────────────────────────────────────────────
   function takeDamage(dmg) {
     if (!active) return;
-    b.hp = Math.max(0, b.hp - dmg);
+    b.hp = Math.max(0, b.hp - dmg * Power.pace(b.hp / b.maxHp));
     b.shakeX   = 8;
     b.hitFlash = 8;
     if (typeof Audio !== 'undefined') Audio.sfx('bossHit');

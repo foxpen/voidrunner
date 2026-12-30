@@ -93,19 +93,29 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
     },
   },
   // Let za hranicí (voyage.js), po konci příběhu a v režimu Endless. Časy ve snímcích, SEC v sekundách.
-  // START nepřátel na scéně, PER_MIN a PER_SYSTEM kolik přibývá, SMALL podíl malých, SHIFT jak často se mění složení, HP_MIN růst výdrže za minutu
+  // START nepřátel na scéně, PER_MIN a PER_SYSTEM kolik přibývá, SMALL podíl malých, SHIFT jak často se mění složení
   VOYAGE: {
-    FUEL: 22, FUEL_MAX: 52, FUEL_GROW: 6, PARTS: 3, PARTS_MAX: 6, HULK_SEC: 5, GUARD: 14, GATE_SEC: 2.5, LOST: 3000,
+    FUEL: 18, FUEL_MAX: 52, FUEL_GROW: 6, PARTS: 3, PARTS_MAX: 6, HULK_SEC: 5, GUARD: 14, GATE_SEC: 2.5, LOST: 3000,
     CRATE_FIRST: 600, CRATE_EVERY: 1500, CRATE_SEC: 1, PRICE: 15, PRICE_GROW: 8,
-    START: 38, PER_MIN: 13, PER_SYSTEM: 11, PACE: 11, SURGE: 14, REFILL: 9, SMALL: 0.62, CAP: 95, SPEED: 1.7, HP: 1.25, HP_MIN: 0.35, HP_SYSTEM: 2.3, BOSS_HP: 1, BOSS_SYSTEM: 1.55, CRYSTALS: 0.12, MAX_CRYSTALS: 24, SHIFT: 1800,
+    START: 38, PER_MIN: 13, PER_SYSTEM: 11, PACE: 11, SURGE: 14, REFILL: 9, SMALL: 0.62, CAP: 95, SPEED: 1.7, HP: 0.8, HP_PHONE: 1.25, HP_SYSTEM: 1.3, CRYSTALS: 0.12, MAX_CRYSTALS: 24, SHIFT: 1800,
     EVENT_FIRST: 1500, EVENT: 2100, EVENT_MIN: 1080, RUSH: 26, TITAN_FIRST: 2400, TITAN: 2100, ELITE_FIRST: 2700, ELITE: 4200,
-    LEVEL: 110, LEVEL_GROW: 7,
+    // HP násobí výdrž odvozenou ze síly lodi (POWER), HP_PHONE o kolik víc na telefonu, kde jich je míň, HP_SYSTEM o kolik je tužší každý další systém, ELITE_HP elita proti běžnému nepříteli, BOSS_SEC jak dlouho má boss vydržet
+    // LEVEL cena první karty v XP, LEVEL_GROW a LEVEL_SQ o kolik zdražuje, SKIP a AHEAD o kolik karet a systémů dál začíná loď po příběhu, WORTH kolik XP nese který nepřítel, LIVES strop životů, BOSS_CHESTS truhly za bosse
+    LEVEL: 12, LEVEL_GROW: 17, LEVEL_SQ: 0.6, SKIP: 14, AHEAD: 1.5, LIVES: 8, BOSS_CHESTS: 2, ELITE_HP: 25, BOSS_SEC: 40, BOSS_GROW: 0.08,
+    WORTH: { minion: 1, chaser: 2, shooter: 3, splitter: 3, bomber: 3, tank: 6, titan: 30, elite: 25 },
+    // Maják: kdo ho zapálí, má do konce systému víc nepřátel (CROWD), rychlejších (RUN) a tužších (HP), a víc zkušeností (XP)
+    RISK: { FIRST: 1200, EVERY: 2100, SEC: 1.6, MAX: 3, CROWD: 0.3, RUN: 0.06, HP: 0.15, XP: 0.25 },
+    // Každá další karta na totéž přidá méně: FREE kolik jich má plnou sílu, FADE jak rychle pak slábnou
+    SOFT: { FREE: 2, FADE: 0.6 },
     // Endless: stejný let, ale od nuly se slabou lodí. RANK sílu nepřátel (jako číslo kola v příběhu) zvedá čas a systém,
-    // LAG kolik systémů trvá, než se dorovná letu po příběhu, CROWD, RUSH a SLOW začátek davu, vln a rychlosti (1 = plná síla), BOSS výdrž prvního bosse, prvních pár karet přijde rychle a dál zdražují
-    FRESH: { RANK_MIN: 1.5, RANK_SYSTEM: 1, LAG: 0.4, CROWD: 0.45, RUSH: 0.45, SLOW: 0.6, HP: 0.8, BOSS: 0.45, FUEL: 12, PARTS: 2, LEVEL: 9, LEVEL_GROW: 6, LEVEL_SQ: 0.3 },
+    // LAG kolik systémů trvá, než se dorovná letu po příběhu, CROWD, RUSH a SLOW začátek davu, vln a rychlosti (1 = plná síla), BOSS výdrž prvního bosse
+    FRESH: { RANK_MIN: 1.5, RANK_SYSTEM: 1, LAG: 0.4, CROWD: 0.45, RUSH: 0.45, SLOW: 0.6, BOSS: 0.65, FUEL: 12, FUEL_GROW: 4, PARTS: 2 },
   },
-  // Žár: STEPS body pro stupně 1–5, STORY kolik bodů za zabití v příběhu, COOL chladnutí za snímek; HARDER o kolik je to v každém dalším systému těžší; za stupeň RATE rychlejší palba, GAIN víc bodů a XP, CROWD víc nepřátel; PRIZE zabití na odměnu
-  HEAT: { STEPS: [18, 50, 110, 195, 300], HARDER: 0.2, STORY: 6, COOL: 0.0025, RATE: 0.04, GAIN: 0.08, CROWD: 0.06, PRIZE: 140, PRIZE_GROW: 40 },
+  // Síla lodi: AVG vteřin průměru, SPIKE strop jedné vteřiny proti průměru, FADE jak pomalu se zapomíná, EXP kolik ze síly lodi doženou nepřátelé (1 = všechno),
+  // SHARE odhad pro prvního bosse, LEARN jak rychle se opravuje, TRY po kolika vteřinách se výdrž bosse srovná se skutečnou palbou a FIT jak moc, BOSS_MIN a BOSS_MAX vteřiny souboje, RESIST kolik pustí spěchajícímu, TIRED jak rychle slábne po limitu
+  POWER: { START: 2.5, KILLS: 3, AVG: 12, SPIKE: 3, FADE: 0.996, EXP: 0.6, SHARE: 0.6, LEARN: 0.7, TRY: 4, FIT: 0.85, BOSS_MIN: 28, BOSS_MAX: 45, RESIST: 0.3, TIRED: 10 },
+  // Žár: STEPS body pro stupně 1–5, STORY kolik bodů za zabití v příběhu, COOL chladnutí za snímek; HARDER o kolik je to v každém dalším systému těžší; za stupeň RATE rychlejší palba, GAIN víc bodů a XP, CROWD víc nepřátel; BEYOND kolik bodů za zabití v letu bez konce, PRIZE_SEC po kolika vteřinách má přijít odměna, PRIZE_MIN nejmíň zabití na ni
+  HEAT: { STEPS: [18, 50, 110, 195, 300], HARDER: 0.2, STORY: 6, COOL: 0.0025, RATE: 0.04, GAIN: 0.08, CROWD: 0.06, BEYOND: 1.6, PRIZE_SEC: 15, PRIZE_MIN: 30 },
   // Vraky v normálních kolech: každých EVERY snímků, nejvýš COUNT; SHOT a DASH jak silně je odpálí střela a loď, od rychlosti CRUSH drtí
   WRECKS: { FIRST: 240, EVERY: 420, COUNT: 3, SHOT: 2.4, DASH: 15, MAX: 17, DRAG: 0.985, CRUSH: 3.2, HIT: 5, HIT_GROW: 2.2 },
   // Beztíže: GATES bran po DIST, FLIP délka otočky do protisměru ve snímcích, odkop KICK jednou za EVERY snímků, strop rychlosti MAX, SPIN a PITCH otočení vesmíru za snímek (doprava/doleva a přes hlavu)

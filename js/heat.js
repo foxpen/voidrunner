@@ -8,11 +8,11 @@ const Heat = (() => {
   let p = 0, level = 0, best = 0, left = 0, won = 0, last = '', flash = 0;
 
   const step = i => C.STEPS[i] * (Voyage.on ? 1 + (Voyage.system - 1) * C.HARDER : 1);
-  const size = () => Math.round((C.PRIZE + won * C.PRIZE_GROW) * (W < 560 ? 0.5 : 1));
+  const size = () => Math.round(Utils.clamp(Power.kps * C.PRIZE_SEC, C.PRIZE_MIN, 1500));   // kdo střílí rychleji, má ji dřív, než se tempo přepočítá
   function reset() { p = level = best = won = flash = 0; last = ''; left = size(); }
 
   function kills(n) {
-    p = Math.min(step(4) * 1.15, p + n * (Voyage.on ? (W < 560 ? 2 : 1) : C.STORY));
+    p = Math.min(step(4) * 1.15, p + n * (Voyage.on ? C.BEYOND * (W < 560 ? 2 : 1) : C.STORY));
     if (!Voyage.on || Rounds.phase !== 'PLAYING') return;
     left -= n; if (left <= 0) _prize();
   }
@@ -26,8 +26,7 @@ const Heat = (() => {
       ['nova', Ultimate.isReady() ? 0 : 1, 'NOVA CHARGED', () => Ultimate.addCharge(Ultimate.max)],
       ['magnet', 2, 'EVERYTHING COMES TO YOU', () => { activePU.magnet = Math.max(activePU.magnet, 360); }],
       ['fuel', Voyage.wantsFuel ? 3 : 0, 'FUEL +2', () => Voyage.gift(2)],
-      ['life', Player.lives < Player.maxLives ? 3 : 0, '+1 LIFE', () => { Player.lives++; }],
-      ['chest', 2, 'FREE CHEST', () => { pendingChests++; }],
+      ['life', Player.lives >= Player.maxLives ? 0 : Player.lives < 3 ? 3 : 1, '+1 LIFE', () => { Player.lives++; }],
     ].filter(o => o[1] && o[0] !== last);
     let r = Math.random() * list.reduce((s, o) => s + o[1], 0); const o = list.find(q => (r -= q[1]) < 0) || list[0];
     last = o[0]; o[3](); flash = 60;

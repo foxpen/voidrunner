@@ -17,6 +17,14 @@ const Upgrades = (() => {
   const ONE_TIME = new Set(['burnProc', 'explodeProc', 'permMagnet', 'dualFire', 'sideGuns', 'rearGun', 'dashHit', 'split', 'seeker', 'retaliate']);
   const LIFE = new Set(['lives', 'repair', 'nano']);   // v HARDCORE se nenabízejí
   const _needs = evo => Player.single && LIFE.has(evo.needs) ? 'armor' : evo.needs;   // evoluce na životy tam stojí na pancíři
+  // V letu bez konce každá další karta na totéž přidá méně, ať se síla nenásobí donekonečna
+  const SOFT = { damage: 'damage', fireRate: 'rate', fireRateMult: 'rate', critChance: 'crit', shotSize: 'size' }, stacks = {};
+  function _soft(c) {
+    const S = CFG.VOYAGE.SOFT, n = Voyage.on && SOFT[c.stat] ? (stacks[SOFT[c.stat]] || 0) : 0; if (n < S.FREE) return c;
+    const k = 1 / (1 + (n - S.FREE + 1) * S.FADE);
+    return { ...c, k, value: c.value * k, desc: c.desc.replace(/\d+(?=%)/g, v => Math.max(1, Math.round(v * k))).replace(/^\+(\d+) /, (m, v) => `+${(v * k).toFixed(1)} `) };
+  }
+  function _own(c) { pickedTotal++; taken[c.id] = (taken[c.id] || 0) + 1; if (c.stat) ownedStats.add(c.stat); if (SOFT[c.stat]) stacks[SOFT[c.stat]] = (stacks[SOFT[c.stat]] || 0) + 1; }
   const taken = {};              // id → kolikrát si hráč kartu vzal (karty s max)
 
   // ── Rozměry karet ───────────────────────────────────────────────────────────
@@ -115,6 +123,7 @@ const Upgrades = (() => {
       if (ONE_TIME.has(c.stat) && ownedStats.has(c.stat)) continue;
       if (Player.single && LIFE.has(c.stat)) continue;
       if (c.max && (taken[c.id] || 0) >= c.max) continue;
+      if (Voyage.on && (c.stat === 'lives' && Player.maxLives >= CFG.VOYAGE.LIVES && ownedStats.has('lives') || SOFT[c.stat] === 'rate' && Weapons.fireRateMult <= 0.25 || c.stat === 'critChance' && Player.critChance >= 0.8)) continue;   // už by nic nepřidala
       if (c.stat === 'dualFire'   && Weapons.dualFire) continue;
       if (c.stat === 'repair'     && Player.lives >= Player.maxLives) continue;   // není co opravovat
       if (c.stat === 'armor'      && Player.armorMax >= CFG.PLAYER.ARMOR_MAX) continue;
@@ -122,7 +131,7 @@ const Upgrades = (() => {
       if (c.stat === 'dashMax'    && Player.dashExtra >= 2) continue;
       if (c.stat === 'orbitCount' && !Weapons.equipped.includes('orbit'))  continue;
       if (c.stat === 'overdrive'  && Weapons.equipped.length < 2)          continue;
-      pool.push(c);
+      pool.push(_soft(c));
     }
     if (round >= 2) pool.push(...Abilities.cards());
     return pool;
@@ -231,7 +240,7 @@ const Upgrades = (() => {
   function kit(n, apply) {
     for (let i = 0; i < n; i++) {
       const c = _weightedPick(_buildPool(Math.min(10, 1 + i)), 1)[0]; if (!c) return;
-      pickedTotal++; taken[c.id] = (taken[c.id] || 0) + 1; if (c.stat) ownedStats.add(c.stat); Synergies.addTags(c.tags || []); apply(c);
+      _own(c); Synergies.addTags(c.tags || []); apply(c);
     }
   }
 
@@ -283,8 +292,7 @@ const Upgrades = (() => {
     picked = true;
     hovered = i;
     const card = cards[i];
-    pickedTotal++; taken[card.id] = (taken[card.id] || 0) + 1;
-    if (card.stat) ownedStats.add(card.stat);
+    _own(card);
 
     // Register card tags with the synergy system
     if (typeof Synergies !== 'undefined') Synergies.addTags(card.tags || []);
@@ -366,7 +374,7 @@ const Upgrades = (() => {
   // Celá karta je jeden sprite — za snímek se jen zkopíruje
   function _cardSprite(card, i, w, h, vertical, hot) {
     const kind = _kindLabel(card);
-    const key  = `card|${card.id}|${kind.text}|${i}|${vertical}|${hot}|${Utils.fontVer}`;
+    const key  = `card|${card.id}|${card.desc}|${kind.text}|${i}|${vertical}|${hot}|${Utils.fontVer}`;
     return Utils.sprite(key, w, h, 18, g => {
       const R = RARITY[card.rarity] || RARITY.common, I = Utils.INK;
       if (card.rarity === 'legendary') {   // ještě třetí, zlatá vrstva pod krémovou
@@ -460,7 +468,7 @@ const Upgrades = (() => {
 
   function _tagText(card) { return (card.tags || []).map(t => TAG_NAMES[t] || t.toUpperCase()).join(' + '); }
 
-  function reset() { pickedTotal = 0; Object.keys(taken).forEach(k => { delete taken[k]; }); ownedStats.clear(); hide(); cards = []; picked = false; }
+  function reset() { pickedTotal = 0; Object.keys(taken).forEach(k => { delete taken[k]; }); Object.keys(stacks).forEach(k => { delete stacks[k]; }); ownedStats.clear(); hide(); cards = []; picked = false; }
 
   return {
     show, showShop, hide, update, draw, reset, kit,

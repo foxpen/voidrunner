@@ -83,7 +83,7 @@ canvas { display: block; position: absolute; top: 0; left: 0; touch-action: none
 #round-display .of { font-size: 0.7em; font-weight: 700; color: var(--cream-dim); }
 #round-display .load { display: block; font-size: 13px; line-height: 1.25; white-space: nowrap; }
 #round-display .load b { font-weight: 700; margin: 0 3px; }
-#round-display .load .fuel { color: #7fe6a0; } #round-display .load .part { color: #8fd3ea; } #round-display .load .go { color: var(--gold); }
+#round-display .load .fuel { color: #7fe6a0; } #round-display .load .part { color: #8fd3ea; } #round-display .load .go { color: var(--gold); } #round-display .load .risk { color: #f0953c; }
 @media (max-width: 560px) { #round-display .load b { display: block; } }
 @media (max-width: 560px) { #score-display, #highscore-display { min-width: 0; padding-left: 9px; padding-right: 9px; } #score-display .value, #highscore-display .value { font-size: 15px; letter-spacing: 0; } }
 #round-timer { font-size: 13px; font-weight: 700; color: var(--gold); display: block; line-height: 1.1; }

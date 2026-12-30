@@ -100,7 +100,7 @@ const UI = (() => {
     const time = phase === 'PLAYING' ? (Sectors.kind ? Sectors.hud(timeLeft) : `${timeLeft}s`) : '';
     const V = Voyage.on && Voyage, N = V && V.need;
     const html = V && phase === 'PLAYING'
-      ? `<span class="label">SYSTEM ${V.system}</span><span class="value">${V.clock}</span><span class="load">${V.gate ? '<b class="go">GATE OPEN</b>' : `<b class="fuel">FUEL ${V.fuel}/${N.fuel}</b> <b class="part">PARTS ${V.parts}/${N.parts}</b>`}</span>`
+      ? `<span class="label">SYSTEM ${V.system}</span><span class="value">${V.clock}</span><span class="load">${V.gate ? '<b class="go">GATE OPEN</b>' : `<b class="fuel">FUEL ${V.fuel}/${N.fuel}</b> <b class="part">PARTS ${V.parts}/${N.parts}</b>`}${V.risk ? ` <b class="risk">RISK ${V.risk}</b>` : ''}</span>`
       : V ? `<span class="label">SYSTEM ${V.system}</span><span class="value boss">${phase === 'BOSS' ? 'BOSS' : ''}</span>`
       : phase === 'BOSS'
       ? `<span class="label">ROUND ${round}</span><span class="value boss">BOSS</span>`

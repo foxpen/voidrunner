@@ -147,7 +147,7 @@ function startGame() {
   activePU = { shield: 0, slow: 0, speed: 0, magnet: 0, double: 0, emp: 0 };
   empFlash = 0;
   screenFlash = { a: 0, r: 226, g: 96, b: 76 };
-  comboCount = 0; comboTimer = 0; Heat.reset();
+  comboCount = 0; comboTimer = 0; Power.reset(); Heat.reset();
   roundKillStart = 0; roundTargetHit = false; lastRoundsPhase = '';
   _bossDefeatedHandled = false; Hurt.at = Hurt.heavy = -999;
   pendingChests = 0; hitThisRound = false; eliteSpawned = false; runFrames = 0; deadFrames = 0;
@@ -550,7 +550,7 @@ function update() {
     const novaTap = Input.takeNovaTap();
     if (Input.isDown('Space') || Input.pad.a || novaTap) _fireNova();
   }
-  Heat.update();
+  Power.update(); Heat.update();
   if (comboTimer > 0) {
     comboTimer--;
     if (comboTimer <= 0) comboCount = 0;

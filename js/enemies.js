@@ -47,6 +47,7 @@ const Enemies = (() => {
   }
 
   function _xpValue(o) {
+    if (Voyage.on && !_isLoot(o)) return Voyage.worth(o);   // čím nebezpečnější, tím víc
     if (o.role === 'elite') return CFG.XP.ELITE;
     if (o.role === 'freighter') return 3 + Math.round(Rounds.current / 2);
     return CFG.XP.PER_TIER[o.tier - 1] || 1;
@@ -103,7 +104,7 @@ const Enemies = (() => {
   // ── ELITA — jednou za kolo, zlatá, tuhá, nese truhlu ─────────────────────
   function spawnElite(W, H, round, cards) {
     const E  = CFG.ELITE;
-    const hp = Math.round(E.HP + round * E.HP_PER_ROUND + cards * E.HP_PER_CARD);
+    const hp = Voyage.on ? Voyage.eliteHp : Math.round(E.HP + round * E.HP_PER_ROUND + cards * E.HP_PER_CARD);
     const e = edge(W, H), v = _inward(e, E.SPEED, 0.3);
     list.push({
       ..._baseLootFields(),
@@ -205,7 +206,7 @@ const Enemies = (() => {
 
     // Výdrž roste s kolem, aby vylepšená loď pořád měla s čím bojovat
     const BL = CFG.BALANCE;
-    hp = Math.max(1, Math.round(hp * Voyage.hp * (nar < 0.8 ? 0.7 : 1) * (1 + (round - 1) * BL.ENEMY_HP + (round - 1) * (round - 1) * BL.ENEMY_HP_SQ + Math.pow(Math.max(0, round - 10), 2) * BL.ENEMY_HP_LATE)));
+    hp = Math.max(1, Math.round(hp * (nar < 0.8 && !Voyage.on ? 0.7 : 1) * (Voyage.on ? Voyage.hp : 1 + (round - 1) * BL.ENEMY_HP + (round - 1) * (round - 1) * BL.ENEMY_HP_SQ + Math.pow(Math.max(0, round - 10), 2) * BL.ENEMY_HP_LATE)));
 
     const e = edge(W, H), v = _inward(e, spd, 0.9);
     x = e.x; y = e.y; vx = v.vx; vy = v.vy;
@@ -244,7 +245,7 @@ const Enemies = (() => {
   function spawnMinion(W, H, dir, difficulty, slow, hpBase) {
     const B = CFG.BALANCE, C = CFG.HORDE, r = Rounds.current, nar = Utils.clamp(W / 800, 0.74, 1);
     const size = (12 + Math.random() * 4) * nar, spd = C.SPEED * (0.85 + Math.random() * 0.35) * Math.sqrt(difficulty) * nar;
-    const hp = Math.max(1, Math.round((hpBase || C.HP) * Voyage.hp * (1 + (r - 1) * B.ENEMY_HP + (r - 1) * (r - 1) * B.ENEMY_HP_SQ)));
+    const hp = Math.max(1, Math.round((hpBase || C.HP) * (Voyage.on ? Voyage.hp : 1 + (r - 1) * B.ENEMY_HP + (r - 1) * (r - 1) * B.ENEMY_HP_SQ)));
     const a = dir + (Math.random() - 0.5) * 0.75, c = Math.cos(a), s = Math.sin(a), pad = 50 + Math.random() * 120;
     const t = Math.min((W * 0.55 + pad) / (Math.abs(c) || 1e-6), (H * 0.55 + pad) / (Math.abs(s) || 1e-6));
     const e = { x: W / 2 + c * t, y: H / 2 + s * t }, v = _inward(e, spd, 0.5), k = slow ? 0.35 : 1;

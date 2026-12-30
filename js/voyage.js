@@ -4,19 +4,20 @@
 // vletí a přivolá bosse, je na něm. Za bossem je skok do dalšího, těžšího systému.
 
 const Voyage = (() => {
-  const C = CFG.VOYAGE, GOOD = '#7fe6a0', PART = '#8fd3ea', GOLD = '#f2c75c', INK = 'rgba(6,16,20,0.8)';
+  const C = CFG.VOYAGE, GOOD = '#7fe6a0', PART = '#8fd3ea', GOLD = '#f2c75c', FIRE = '#f0953c', INK = 'rgba(6,16,20,0.8)';
   let on = false, n = 0, t = 0, late = 0, fuel = 0, parts = 0, levels = 0, bought = 0, things = [], gate = null, called = false;
-  let elite = 0, event = 0, titan = 0, crate = 0, rush = null, hinted = {}, fresh = false, total = 0;
+  let elite = 0, event = 0, titan = 0, crate = 0, rush = null, hinted = {}, fresh = false, total = 0, risk = 0, flare = 0;
 
   function reset() { on = fresh = false; n = total = 0; levels = bought = 0; hinted = {}; _clear(); }
-  function _clear() { t = late = fuel = parts = 0; things = []; gate = null; rush = null; called = false; elite = C.ELITE_FIRST; event = C.EVENT_FIRST; titan = C.TITAN_FIRST; crate = C.CRATE_FIRST; }
+  function _clear() { t = late = fuel = parts = risk = 0; flare = C.RISK.FIRST; things = []; gate = null; rush = null; called = false; elite = C.ELITE_FIRST; event = C.EVENT_FIRST; titan = C.TITAN_FIRST; crate = C.CRATE_FIRST; }
   function start(zero) { on = true; fresh = !!zero; }
-  function begin() { n++; _clear(); }
+  // Nový systém. Za poraženého bosse čekají truhly.
+  function begin() { n++; _clear(); if (n > 1) { pendingChests += C.BOSS_CHESTS; UI.showNotify(`BOSS REWARD: ${C.BOSS_CHESTS} CHESTS`, GOLD); } }
 
   const min = () => t / 3600;
   // Endless: ramp 0–1 jak daleko je let od slabého začátku k plné síle, sys systém bez náskoku, který hráči po příběhu chybí
   const F = C.FRESH, rank = () => Math.min(10 + n, 1 + total / 3600 * F.RANK_MIN + Math.max(0, n - 1) * F.RANK_SYSTEM), ramp = () => fresh ? Math.min(1, (rank() - 1) / 9) : 1, from = a => a + (1 - a) * ramp(), sys = () => fresh ? Math.max(0, n - 1 - F.LAG) : n - 1;
-  const need = { get fuel() { return Math.min(C.FUEL_MAX, (fresh ? F.FUEL : C.FUEL) + (n - 1) * C.FUEL_GROW); }, get parts() { return Math.min(C.PARTS_MAX, (fresh ? F.PARTS : C.PARTS) + (n >> 1)); } };
+  const need = { get fuel() { return Math.min(C.FUEL_MAX, (fresh ? F.FUEL : C.FUEL) + (n - 1) * (fresh ? F.FUEL_GROW : C.FUEL_GROW)); }, get parts() { return Math.min(C.PARTS_MAX, (fresh ? F.PARTS : C.PARTS) + (n >> 1)); } };
   const small = () => W < 560 ? 0.8 : 1;
 
   // Místo pro věc: mimo obraz, ale v doletu, a ne na sobě
@@ -36,11 +37,14 @@ const Voyage = (() => {
     if (fuel + _count('cell') < need.fuel + 1 && _count('cell') < 2) _add('cell', 1200, 2000);
     if (parts < need.parts && _count('hulk') < 1) _add('hulk', 900, 1500, { r: 135 * small(), sec: C.HULK_SEC });
     if (--crate <= 0 && !_count('crate')) { crate = C.CRATE_EVERY; _add('crate', 700, 1300, { r: 85 * small(), sec: C.CRATE_SEC }); }
+    if (risk < C.RISK.MAX && !gate && --flare <= 0 && !_count('flare')) { flare = C.RISK.EVERY; _add('flare', 600, 1100, { r: 95 * small(), sec: C.RISK.SEC }); _hint('flare', 'OPTIONAL: TOUGHER SWARM, MORE XP', FIRE); }
     things.forEach(o => {   // co zůstalo daleko vzadu, objeví se zase v doletu
       if (Math.hypot(o.x - Player.x, o.y - Player.y) > C.LOST) { const p = _spot(800 * small(), 1300 * small()); o.x = p.x; o.y = p.y; o.q = 0; }
     });
   }
   const price = () => C.PRICE + bought * C.PRICE_GROW;
+  // Kolik XP stojí další karta. Každá o něco víc než ta předchozí.
+  function cost() { const k = levels + (fresh ? 0 : C.SKIP); return (C.LEVEL + k * C.LEVEL_GROW + k * k * C.LEVEL_SQ) * (W < 560 ? 0.75 : 1); }
 
   function _got(what) {
     if (what === 'fuel') { fuel = Math.min(need.fuel, fuel + 1); score += 40; Audio.sfx('pickup'); }
@@ -67,6 +71,7 @@ const Voyage = (() => {
       if (o.kind === 'hulk' && o.in && !o.guard) { o.guard = true; _ring(Math.round((C.GUARD + n * 2) * from(F.RUSH))); _hint('hulk', 'HOLD THE RING TO SALVAGE PARTS', PART); }
       if (o.q < 1) return true;
       if (o.kind === 'hulk') { Particles.spawnExplosion(o.x, o.y, 110); _got('part'); }
+      else if (o.kind === 'flare') { risk++; flare = C.RISK.EVERY; Particles.spawnExplosion(o.x, o.y, 90); Audio.sfx('horde'); _ring(Math.round(C.GUARD * from(F.RUSH))); UI.showNotify(`RISK ${risk}: A TOUGHER SWARM, +${Math.round(risk * C.RISK.XP * 100)}% XP`, FIRE); }
       else { crystalsThisRun -= price(); bought++; pendingChests++; Particles.spawn(o.x, o.y, GOLD, 30); }
       return false;
     });
@@ -98,7 +103,7 @@ const Voyage = (() => {
 
     if (gate) late++;   // po otevření brány vlna sílí každou vteřinou: zůstat se vyplatí, ale čím dál hůř
     // Počet na scéně roste s časem; co padne, to se doplní
-    const want = Math.min(C.CAP - 12, ((C.START + m * C.PER_MIN + (n - 1) * C.PER_SYSTEM) * from(F.CROWD) + late / 3600 * C.SURGE * 2) * room * Heat.crowd), gapT = Math.max(3, Math.round((C.PACE / from(0.7) - m * 1.3 - n - Heat.level * 0.6 - late / 1200) / room / k));
+    const want = Math.min(C.CAP - 12, ((C.START + m * C.PER_MIN + (n - 1) * C.PER_SYSTEM) * from(F.CROWD) + late / 3600 * C.SURGE * 2) * room * Heat.crowd * (1 + risk * C.RISK.CROWD)), gapT = Math.max(3, Math.round((C.PACE / from(0.7) - m * 1.3 - n - Heat.level * 0.6 - late / 1200) / room / k));
     if (t % gapT === 0 && Enemies.list.length < want) {
       // Čím víc jich hráč postřílí, tím rychleji přiletí další: klid si nevystřílí
       for (let i = Math.ceil((want - Enemies.list.length) / C.REFILL * (1 + sys() * 0.25)); i > 0; i--) if (Math.random() < C.SMALL) _minion(Math.random() * Math.PI * 2, slow); else Enemies.spawnObstacle(W, H, Rounds.getDifficulty(), slow);
@@ -132,7 +137,7 @@ const Voyage = (() => {
     if (!live()) return;
     ctx.save(); ctx.textAlign = 'center'; ctx.lineJoin = 'round';
     (gate ? [...things, gate] : things).forEach(o => {
-      const c = o.kind === 'cell' ? GOOD : o.kind === 'hulk' ? PART : GOLD, p = 0.5 + 0.5 * Math.sin(frameCount * 0.08 + o.seed * 6);
+      const c = o.kind === 'cell' ? GOOD : o.kind === 'hulk' ? PART : o.kind === 'flare' ? FIRE : GOLD, p = 0.5 + 0.5 * Math.sin(frameCount * 0.08 + o.seed * 6);
       if (o.kind === 'cell') {
         [[INK, 6], [c, 2.5]].forEach(([s, w]) => { ctx.strokeStyle = s; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(o.x, o.y, 21 + p * 3, 0, Math.PI * 2); ctx.stroke(); });
         if (!GFX.on) { ctx.fillStyle = c; ctx.fillRect(o.x - 6, o.y - 10, 12, 20); }
@@ -143,7 +148,7 @@ const Voyage = (() => {
       [[INK, 7], [c, 3]].forEach(([s, w]) => { ctx.strokeStyle = s; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2); ctx.stroke(); });
       ctx.setLineDash([]); ctx.globalAlpha = 1;
       if (o.q > 0) [[INK, 13, 1], [c, 7, o.q]].forEach(([s, w, q]) => { ctx.strokeStyle = s; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(o.x, o.y, o.r - 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * q); ctx.stroke(); });
-      const s = o.kind === 'hulk' ? 'SHIP PART' : o.kind === 'gate' ? 'JUMP GATE' : `CHEST: ${price()} CRYSTALS`;
+      const s = o.kind === 'hulk' ? 'SHIP PART' : o.kind === 'gate' ? 'JUMP GATE' : o.kind === 'flare' ? 'RISK BEACON' : `CHEST: ${price()} CRYSTALS`;
       ctx.font = `700 17px ${Utils.WORD}`; ctx.lineWidth = 5; ctx.strokeStyle = INK; ctx.strokeText(s, o.x, o.y - o.r - 12); ctx.fillStyle = o.kind === 'crate' && crystalsThisRun < price() ? '#b9ab8c' : c; ctx.fillText(s, o.x, o.y - o.r - 12);
     });
     ctx.restore();
@@ -152,7 +157,7 @@ const Voyage = (() => {
   // Šipky na okraji obrazu
   function marks() {
     if (!live()) return [];
-    const list = things.map(o => [{ x: o.x, y: o.y, size: (o.r || 16) * 1.4 }, o.kind === 'cell' ? GOOD : o.kind === 'hulk' ? PART : '#c9a65a', o.kind === 'hulk' ? 14 : 11]);
+    const list = things.map(o => [{ x: o.x, y: o.y, size: (o.r || 16) * 1.4 }, o.kind === 'cell' ? GOOD : o.kind === 'hulk' ? PART : o.kind === 'flare' ? FIRE : '#c9a65a', o.kind === 'hulk' ? 14 : 11]);
     if (gate) list.push([{ x: gate.x, y: gate.y, size: gate.r }, GOLD, 19]);
     return list;
   }
@@ -161,11 +166,13 @@ const Voyage = (() => {
     reset, start, begin, update, killed, shift, draw, marks, role,
     get on() { return on; }, get system() { return n; }, get things() { return live() ? things : []; }, get gate() { return live() ? gate : null; },
     get fuel() { return fuel; }, get parts() { return parts; }, get need() { return need; }, get minutes() { return min(); },
-    get hp() { return on ? (C.HP * from(F.HP) + min() * C.HP_MIN * ramp()) * Math.pow(C.HP_SYSTEM, sys()) : 1; }, get bossHp() { return on ? C.BOSS_HP * from(F.BOSS * (W < 560 ? 0.6 : 1)) * Math.pow(C.BOSS_SYSTEM, sys()) : 1; }, get speed() { return Math.min(3, C.SPEED + n * 0.12 + min() * 0.04) * from(F.SLOW); },
+    // Výdrž se odvíjí od toho, kolik poškození loď opravdu dává; základ typu nepřítele se jí násobí
+    get hp() { return C.HP * (W < 560 ? C.HP_PHONE : 1) * Power.grow * Math.pow(C.HP_SYSTEM, n - 1 + (fresh ? 0 : C.AHEAD)) * (1 + risk * C.RISK.HP); }, get eliteHp() { return Math.round(this.hp * C.ELITE_HP); }, get bossHp() { return Math.round(Math.max(60, Power.single * C.BOSS_SEC * this.ease * (1 + (n - 1) * C.BOSS_GROW))); },
+    get speed() { return Math.min(3, C.SPEED + n * 0.12 + min() * 0.04) * from(F.SLOW) * (1 + risk * C.RISK.RUN); }, get risk() { return risk; }, get ease() { return fresh && n === 1 ? F.BOSS : 1; },   // první boss v Endless je kratší
     get fresh() { return fresh; }, get rank() { return Math.floor(rank()); },
     get boss() { return ['crystal', 'cruiser', 'guardian'][(n - 1) % 3]; },
     // Zkušenosti: v dlouhém letu přichází karta zhruba po stejném počtu sestřelů, jen zvolna řidčeji
-    xp(v) { return on ? v * (gate ? 2 : 1) * xpToNext / (fresh ? (F.LEVEL + levels * F.LEVEL_GROW + levels * levels * F.LEVEL_SQ) * (W < 560 ? 0.6 : 1) : C.LEVEL + levels * C.LEVEL_GROW) : v; }, levelled(k) { if (on) levels += k; },
+    xp(v) { return on ? v * (gate ? 2 : 1) * (1 + risk * C.RISK.XP) * xpToNext / cost() : v; }, worth(o) { return C.WORTH[o.titan ? 'titan' : o.minion ? 'minion' : o.role] || 1; }, levelled(k) { if (on) levels += k; },
     gift(k) { for (let i = 0; i < k; i++) if (!gate) _got('fuel'); }, get wantsFuel() { return on && !gate && fuel < need.fuel; },
     get music() { return 0.5 + Math.min(0.16, min() * 0.05) + Math.min(0.06, (n - 1) * 0.02) + (gate ? 0.06 : 0); },
     get progress() { return (Math.min(1, fuel / need.fuel) + Math.min(1, parts / need.parts)) / 2; },

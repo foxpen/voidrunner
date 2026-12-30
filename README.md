@@ -85,7 +85,7 @@ On top of that you get one **ultimate** (Nova, Star Beam or Black Hole) and one 
 
 ### Game modes
 
-**Story** has ten rounds and an ending, and then the void opens up: no more rounds, just a swarm that keeps growing. Hunt for fuel and ship parts, grow stronger, open the jump gate when you feel ready, beat what comes through and jump to a harder system. **Endless** skips the story and starts that flight from zero, with a bare ship. **Hardcore** is the story on a single life: no upgrade adds another one, only armor and shields can save you.
+**Story** has ten rounds and an ending, and then the void opens up: no more rounds, just a swarm that keeps growing. Hunt for fuel and ship parts, grow stronger, open the jump gate when you feel ready, beat what comes through and jump to a harder system. The swarm toughens up with your real firepower, bigger threats drop more XP, and optional risk beacons trade a tougher swarm for faster upgrades. **Endless** skips the story and starts that flight from zero, with a bare ship. **Hardcore** is the story on a single life: no upgrade adds another one, only armor and shields can save you.
 
 ## Controls
 
