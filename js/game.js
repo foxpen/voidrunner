@@ -445,7 +445,7 @@ function update() {
   _followShip();
 
   // Spawn enemies — stálé kapání + vlny nájezdů (s FPS stropem)
-  if (Voyage.on) { if (Rounds.shouldSpawnEnemies()) Voyage.update(Utils.clamp(Math.sqrt(W * H / 1024000), 0.68, 1), activePU.slow > 0); }
+  if (Voyage.on) { if (Rounds.shouldSpawnEnemies()) Voyage.update(Utils.clamp(Math.sqrt(W * H / 1024000), 0.68, 1), activePU.slow > 0); else if (Rounds.phase === 'BOSS') Voyage.fight(); }
   else if (Rounds.shouldSpawnEnemies()) {
     const cap = CFG.MAX_ENEMIES || 70;
     // Menší plocha = řidší vlny, jinak by na telefonu nebylo kam uhnout
@@ -735,6 +735,7 @@ function _drawEdgeArrows(cam) {
     ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * 0.7, -s * 0.8); ctx.lineTo(-s * 0.3, 0); ctx.lineTo(-s * 0.7, s * 0.8); ctx.closePath();
     ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(6,16,20,0.8)'; ctx.stroke(); ctx.fillStyle = c; ctx.fill();
     ctx.restore();
+    if (o.life) { const g = Math.atan2(y - py, x - px); Lives.heart(px - Math.cos(g) * (s + 15), py - Math.sin(g) * (s + 15), 20 + 3 * Math.sin(frameCount * 0.12), '#e2694f', '#ffc7ae'); }   // opravná sada: srdce za šipkou
   });
 }
 

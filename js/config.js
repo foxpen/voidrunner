@@ -105,6 +105,8 @@ ENEMY_HP: 0.2, ENEMY_HP_SQ: 0.09, ENEMY_HP_LATE: 0.05,   // výdrž nepřátel: 
     WORTH: { minion: 1, chaser: 2, shooter: 3, splitter: 3, bomber: 3, tank: 6, titan: 30, elite: 25 },
     // Maják: kdo ho zapálí, má do konce systému víc nepřátel (CROWD), rychlejších (RUN) a tužších (HP), a víc zkušeností (XP)
     RISK: { FIRST: 1200, EVERY: 2100, SEC: 1.6, MAX: 3, CROWD: 0.3, RUN: 0.06, HP: 0.15, XP: 0.25 },
+    // Opravná sada pro toho, kdo přišel o život: EVERY po kolika snímcích, HURRY kolikrát dřív na posledním a předposledním životě, GROW kolikrát řidčeji v každém dalším systému
+    REPAIR: { EVERY: 1700, HURRY: [1, 3, 2], GROW: 1.4 },
     // Každá další karta na totéž přidá méně: FREE kolik jich má plnou sílu, FADE jak rychle pak slábnou
     SOFT: { FREE: 2, FADE: 0.6 },
     // Endless: stejný let, ale od nuly se slabou lodí. RANK sílu nepřátel (jako číslo kola v příběhu) zvedá čas a systém,

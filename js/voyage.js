@@ -4,12 +4,13 @@
 // vletí a přivolá bosse, je na něm. Za bossem je skok do dalšího, těžšího systému.
 
 const Voyage = (() => {
-  const C = CFG.VOYAGE, GOOD = '#7fe6a0', PART = '#8fd3ea', GOLD = '#f2c75c', FIRE = '#f0953c', INK = 'rgba(6,16,20,0.8)';
+  const C = CFG.VOYAGE, GOOD = '#7fe6a0', PART = '#8fd3ea', GOLD = '#f2c75c', FIRE = '#f0953c', LIFE = '#fff0dc', INK = 'rgba(6,16,20,0.8)';
   let on = false, n = 0, t = 0, late = 0, fuel = 0, parts = 0, levels = 0, bought = 0, things = [], gate = null, called = false;
-  let elite = 0, event = 0, titan = 0, crate = 0, rush = null, hinted = {}, fresh = false, total = 0, risk = 0, flare = 0;
+  let elite = 0, event = 0, titan = 0, crate = 0, rush = null, hinted = {}, fresh = false, total = 0, risk = 0, flare = 0, kit = 0;
 
   function reset() { on = fresh = false; n = total = 0; levels = bought = 0; hinted = {}; Realms.reset(); _clear(); }
-  function _clear() { t = late = fuel = parts = risk = 0; flare = C.RISK.FIRST; things = []; gate = null; rush = null; called = false; elite = C.ELITE_FIRST; event = C.EVENT_FIRST; titan = C.TITAN_FIRST; crate = C.CRATE_FIRST; }
+  function _clear() { t = late = fuel = parts = risk = 0; flare = C.RISK.FIRST; things = []; gate = null; rush = null; called = false; elite = C.ELITE_FIRST; event = C.EVENT_FIRST; titan = C.TITAN_FIRST; crate = C.CRATE_FIRST; kit = _kitGap() * 0.6; }
+  function _kitGap() { return C.REPAIR.EVERY * Math.pow(C.REPAIR.GROW, Math.max(0, n - 1) + (fresh ? 0 : C.AHEAD)); }   // za kolik snímků přijde další opravná sada
   function start(zero) { on = true; fresh = !!zero; }
   // Nový systém. Za poraženého bosse čekají truhly.
   function begin() { n++; _clear(); Realms.enter(n, fresh); if (n > 1) { pendingChests += C.BOSS_CHESTS; UI.showNotify(`BOSS REWARD: ${C.BOSS_CHESTS} CHESTS`, GOLD); } }
@@ -38,8 +39,11 @@ const Voyage = (() => {
     if (parts < need.parts && _count('hulk') < 1) _add('hulk', 900, 1500, { r: 135 * small(), sec: C.HULK_SEC });
     if (--crate <= 0 && !_count('crate')) { crate = C.CRATE_EVERY; _add('crate', 700, 1300, { r: 85 * small(), sec: C.CRATE_SEC }); }
     if (risk < C.RISK.MAX && !gate && --flare <= 0 && !_count('flare')) { flare = C.RISK.EVERY; _add('flare', 600, 1100, { r: 95 * small(), sec: C.RISK.SEC }); _hint('flare', 'OPTIONAL: TOUGHER SWARM, MORE XP', FIRE); }
+    // Kdo přišel o život, tomu se kousek od obrazu objeví opravná sada. Čím je na tom hůř, tím dřív
+    if (Player.lives < Player.maxLives && !_count('kit') && (kit -= C.REPAIR.HURRY[Player.lives] || 1) <= 0) { kit = _kitGap(); _add('kit', 650, 950); _hint('kit', 'REPAIR KIT NEARBY. FOLLOW THE HEART', LIFE); }
     things.forEach(o => {   // co zůstalo daleko vzadu, objeví se zase v doletu
-      if (Math.hypot(o.x - Player.x, o.y - Player.y) > C.LOST) { const p = _spot(800 * small(), 1300 * small()); o.x = p.x; o.y = p.y; o.q = 0; }
+      const k = o.kind === 'kit';   // sada nesmí zůstat daleko za zády, dokud leží, další nepřijde
+      if (Math.hypot(o.x - Player.x, o.y - Player.y) > (k ? 1700 : C.LOST)) { const p = _spot((k ? 650 : 800) * small(), (k ? 950 : 1300) * small()); o.x = p.x; o.y = p.y; o.q = 0; }
     });
   }
   const price = () => C.PRICE + bought * C.PRICE_GROW;
@@ -51,7 +55,7 @@ const Voyage = (() => {
     else { parts = Math.min(need.parts, parts + 1); score += 300; Audio.sfx('emp'); UI.showNotify(`SHIP PART ${parts} OF ${need.parts}`, PART); }
     if (!gate && fuel >= need.fuel && parts >= need.parts) {
       const p = _spot(700 * small(), 900 * small()); gate = { kind: 'gate', x: p.x, y: p.y, q: 0, r: 130 * small(), sec: C.GATE_SEC, seed: 0.5 };
-      things = things.filter(o => o.kind === 'crate');
+      things = things.filter(o => o.kind === 'crate' || o.kind === 'kit');
       UI.showNotify('GATE OPEN. STAY FOR DOUBLE XP, OR LEAVE', GOLD); Audio.sfx('legendary');
     }
   }
@@ -60,9 +64,11 @@ const Voyage = (() => {
     things = things.filter(o => {
       o.age++;
       const dx = Player.x - o.x, dy = Player.y - o.y, d = Math.hypot(dx, dy) || 1;
-      if (o.kind === 'cell') {
+      if (o.kind === 'cell' || o.kind === 'kit') {
+        if (o.kind === 'kit' && Player.lives >= Player.maxLives) { o.pull = 0; return true; }   // počká, až bude co opravit
         if (o.pull || d < Player.pickupRange * 1.3) { o.pull = Math.min(22, (o.pull || 3) + 0.5); const s = Math.min(d, o.pull); o.x += dx / d * s; o.y += dy / d * s; }
         if (d > Player.w + 14) return true;
+        if (o.kind === 'kit') { Player.lives++; Particles.spawn(o.x, o.y, LIFE, 28); Audio.sfx('rare'); UI.showNotify('HULL REPAIRED, +1 LIFE', LIFE); return false; }
         Particles.spawn(o.x, o.y, GOOD, 12); _got('fuel'); return false;
       }
       const poor = o.kind === 'crate' && crystalsThisRun < price();
@@ -75,7 +81,7 @@ const Voyage = (() => {
       else { crystalsThisRun -= price(); bought++; pendingChests++; Particles.spawn(o.x, o.y, GOLD, 30); }
       return false;
     });
-    if (!gate) return;
+    if (!gate || called) return;
     if (Math.hypot(gate.x - Player.x, gate.y - Player.y) > C.LOST) { const p = _spot(800, 1100); gate.x = p.x; gate.y = p.y; }
     gate.in = Math.hypot(gate.x - Player.x, gate.y - Player.y) < gate.r;
     gate.q = Utils.clamp(gate.q + (gate.in ? 1 : -0.5) / (gate.sec * 60), 0, 1);
@@ -130,18 +136,31 @@ const Voyage = (() => {
   }
 
   function shift(dx, dy) { things.forEach(o => { o.x -= dx; o.y -= dy; }); if (gate) { gate.x -= dx; gate.y -= dy; } }
-  const live = () => on && (Rounds.phase === 'PLAYING' || Rounds.phase === 'INTERMISSION');
+  // Boss v půlce souboje ztratí opravnou sadu, je jen na hráči, jestli se pro ni odváží
+  function fight() {
+    const V = Boss.view; if (!V || V.b.dying) return;
+    if (V.phase === 2 && !V.b.kit) { V.b.kit = true; if (Player.lives < Player.maxLives) {   // odletí stranou, ať se pro ni nemusí skrz něj
+        const g = Math.atan2(Player.y - V.b.y, Player.x - V.b.x) + (Math.random() < 0.5 ? 1.2 : -1.2), d = V.b.size + 190; things.push({ kind: 'kit', x: V.b.x + Math.cos(g) * d, y: V.b.y + Math.sin(g) * d, q: 0, age: 0, seed: Math.random() });
+      } }
+    _loot(1);
+  }
+
+  const open = () => on && (Rounds.phase === 'PLAYING' || Rounds.phase === 'INTERMISSION'), live = () => open() || on && Rounds.phase === 'BOSS';
 
   // Do světa: kruhy, ve kterých se čeká, a cedulky
   function draw(ctx) {
     if (!live()) return;
     ctx.save(); ctx.textAlign = 'center'; ctx.lineJoin = 'round';
-    (gate ? [...things, gate] : things).forEach(o => {
+    (gate && open() ? [...things, gate] : things).forEach(o => {
       const c = o.kind === 'cell' ? GOOD : o.kind === 'hulk' ? PART : o.kind === 'flare' ? FIRE : GOLD, p = 0.5 + 0.5 * Math.sin(frameCount * 0.08 + o.seed * 6);
       if (o.kind === 'cell') {
         [[INK, 6], [c, 2.5]].forEach(([s, w]) => { ctx.strokeStyle = s; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(o.x, o.y, 21 + p * 3, 0, Math.PI * 2); ctx.stroke(); });
         if (!GFX.on) { ctx.fillStyle = c; ctx.fillRect(o.x - 6, o.y - 10, 12, 20); }
         return;
+      }
+      if (o.kind === 'kit') {   // srdce jako dole v řadě životů, ať je hned jasné, co dává
+        [[INK, 8], [LIFE, 3]].forEach(([s, w]) => { ctx.strokeStyle = s; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(o.x, o.y, 27 + p * 4, 0, Math.PI * 2); ctx.stroke(); });
+        Lives.heart(o.x, o.y, 27 + p * 4, '#e2694f', '#ffc7ae'); return;
       }
       ctx.globalAlpha = o.in ? 0.14 : 0.07; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = o.in ? 1 : 0.55 + 0.35 * p; ctx.setLineDash([14, 12]); ctx.lineDashOffset = -frameCount * 0.4;
@@ -157,14 +176,14 @@ const Voyage = (() => {
   // Šipky na okraji obrazu
   function marks() {
     if (!live()) return [];
-    const list = things.map(o => [{ x: o.x, y: o.y, size: (o.r || 16) * 1.4 }, o.kind === 'cell' ? GOOD : o.kind === 'hulk' ? PART : o.kind === 'flare' ? FIRE : '#c9a65a', o.kind === 'hulk' ? 14 : 11]);
-    if (gate) list.push([{ x: gate.x, y: gate.y, size: gate.r }, GOLD, 19]);
+    const list = things.map(o => [{ x: o.x, y: o.y, size: (o.r || 16) * 1.4, life: o.kind === 'kit' }, o.kind === 'cell' ? GOOD : o.kind === 'hulk' ? PART : o.kind === 'flare' ? FIRE : o.kind === 'kit' ? LIFE : '#c9a65a', o.kind === 'hulk' ? 14 : o.kind === 'kit' ? (Player.lives <= 2 ? 20 : 15) : 11]);
+    if (gate && open()) list.push([{ x: gate.x, y: gate.y, size: gate.r }, GOLD, 19]);
     return list;
   }
 
   return {
-    reset, start, begin, update, killed, shift, draw, marks, role,
-    get on() { return on; }, get system() { return n; }, get things() { return live() ? things : []; }, get gate() { return live() ? gate : null; },
+    reset, start, begin, update, fight, killed, shift, draw, marks, role,
+    get on() { return on; }, get system() { return n; }, get things() { return live() ? things : []; }, get gate() { return open() ? gate : null; },
     get fuel() { return fuel; }, get parts() { return parts; }, get need() { return need; }, get minutes() { return min(); },
     // Výdrž se odvíjí od toho, kolik poškození loď opravdu dává; základ typu nepřítele se jí násobí
     get hp() { return C.HP * (W < 560 ? C.HP_PHONE : 1) * Power.grow * Math.pow(C.HP_SYSTEM, n - 1 + (fresh ? 0 : C.AHEAD)) * (1 + risk * C.RISK.HP); }, get eliteHp() { return Math.round(this.hp * C.ELITE_HP); }, get bossHp() { return Math.round(Math.max(60, Power.single * C.BOSS_SEC * this.ease * (1 + (n - 1) * C.BOSS_GROW))); },

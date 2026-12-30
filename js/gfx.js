@@ -397,6 +397,7 @@ const GFX = (() => {
     Voyage.things.forEach(o => {   // palivo, vrak s díly a truhla na prodej
       const s = o.seed * 6;
       if (o.kind === 'cell') { const c = hex('#7fe6a0'); put('fuel', o.x, o.y, 6, Math.sin(now + s) * 0.4, 0.35, now * 1.4 + s, 13, 13, 13, c, [0.10, 0.18, 0.15], { seed: 0.3, glow: 1.3 }); fx(0, o.x, o.y, 46, 46, 1, 0, 0, c, 0.3); }
+      else if (o.kind === 'kit') { const c = hex('#fff0dc'); fx(0, o.x, o.y, 70, 70, 1, 0, 0, [1, 0.62, 0.45], 0.4); light(o.x, o.y, 40, 190, c, 0.8, 7); }
       else if (o.kind === 'hulk') { put('cargo', o.x, o.y, -6, s + now * 0.05, 0.25, now * 0.12 + s, 46, 46, 46, hex('#8fd3ea'), HULL_N, { seed: o.seed, heat: 0.15, glow: 0.6 + o.q }); light(o.x, o.y, 40, 190, hex('#8fd3ea'), 0.5 + o.q, 4); }
       else if (o.kind === 'flare') { const c = hex('#f0953c'), v = 1 + o.q * 5; for (let i = 0; i < 3; i++) { const a = now * v + i * Math.PI * 2 / 3; put('gem', o.x + Math.cos(a) * 26, o.y + Math.sin(a) * 26, 20, a, 0.5, now * 2 + i, 9, 21, 9, c, [0.2, 0.12, 0.06], { kind: 4, seed: 0.3, glow: 1.1 + o.q }); } fx(0, o.x, o.y, 70 + o.q * 60, 70 + o.q * 60, 1, 0, 0, c, 0.35); light(o.x, o.y, 40, 170, c, 0.6 + o.q, 7); }
       else { put('chest', o.x, o.y, 10, Math.sin(now) * 0.1, 0.25, Math.sin(now * 1.3) * 0.35, 25, 25, 25, hex('#c9a65a'), [0.16, 0.12, 0.08], { seed: 0.3, glow: 0.7 }); light(o.x, o.y, 30, 130, hex('#ffc23d'), 0.4, 3); }
